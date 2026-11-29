@@ -82,9 +82,9 @@
       },
       {
         "feature": "session_end",
-        "evidence": "DOCUMENTED_ONLY",
-        "availability": "available",
-        "basis": "terminals[].exitCause documented, never observed"
+        "evidence": "NOT_AVAILABLE",
+        "availability": "not_implemented",
+        "basis": "no real session-end evidence; PTY exit is separate"
       },
       {
         "feature": "identity_across_restart",
@@ -118,28 +118,64 @@
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
-        "invalid_items": 0
+        "invalid_items": 0,
+        "host_scope": {
+          "reported": [
+            "local"
+          ],
+          "complete": [
+            "local"
+          ],
+          "omitted": []
+        }
       },
       "terminals": {
         "availability": "available",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
-        "invalid_items": 0
+        "invalid_items": 0,
+        "host_scope": {
+          "reported": [
+            "local"
+          ],
+          "complete": [
+            "local"
+          ],
+          "omitted": []
+        }
       },
       "tabs": {
         "availability": "available",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
-        "invalid_items": 0
+        "invalid_items": 0,
+        "host_scope": {
+          "reported": [
+            "local"
+          ],
+          "complete": [
+            "local"
+          ],
+          "omitted": []
+        }
       },
       "agent_sessions": {
         "availability": "available",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
-        "invalid_items": 0
+        "invalid_items": 0,
+        "host_scope": {
+          "reported": [
+            "local"
+          ],
+          "complete": [
+            "local"
+          ],
+          "omitted": []
+        }
       },
       "git": {
         "availability": "available",
@@ -256,7 +292,7 @@
         "liveness": null,
         "role": "agent_session",
         "session_ids": [
-          "prov:362f9fafa348499e"
+          "prov:e7f80f8dd6fb42865e64ef0e1bafc094"
         ],
         "first_seen_at": "2026-11-29T03:00:00Z",
         "last_seen_at": "2026-11-29T03:00:00Z"
@@ -306,7 +342,7 @@
         }
       },
       {
-        "session_id": "prov:362f9fafa348499e",
+        "session_id": "prov:e7f80f8dd6fb42865e64ef0e1bafc094",
         "identity": {
           "basis": "pane_incarnation",
           "confirmed": false
@@ -487,9 +523,9 @@
       },
       {
         "feature": "session_end",
-        "evidence": "DOCUMENTED_ONLY",
-        "availability": "unknown",
-        "basis": "terminals[].exitCause documented, never observed"
+        "evidence": "NOT_AVAILABLE",
+        "availability": "not_implemented",
+        "basis": "no real session-end evidence; PTY exit is separate"
       },
       {
         "feature": "identity_across_restart",
@@ -588,9 +624,9 @@
         "first_seen_at": "2026-11-29T03:00:00Z",
         "last_seen_at": "2026-11-29T03:00:00Z",
         "git": {
-          "listed": true,
-          "prunable": false,
-          "branch_matches": true
+          "listed": null,
+          "prunable": null,
+          "branch_matches": null
         },
         "room": {
           "state": "unobservable"
@@ -630,7 +666,7 @@
         "leaf_id": "example-leaf-1-1",
         "worktree_id": "wt2:local:example-wt-1-1",
         "listed": null,
-        "connected": true,
+        "connected": null,
         "orphaned": false,
         "incarnation_id": "example-inc-a",
         "incarnation_changed": false,
@@ -651,7 +687,7 @@
         "leaf_id": "example-leaf-1-2",
         "worktree_id": "wt2:local:example-wt-1-1",
         "listed": null,
-        "connected": true,
+        "connected": null,
         "orphaned": false,
         "incarnation_id": "example-inc-b",
         "incarnation_changed": false,
@@ -661,7 +697,7 @@
         "liveness": null,
         "role": "agent_session",
         "session_ids": [
-          "prov:362f9fafa348499e"
+          "prov:e7f80f8dd6fb42865e64ef0e1bafc094"
         ],
         "first_seen_at": "2026-11-29T03:00:00Z",
         "last_seen_at": "2026-11-29T03:00:00Z"
@@ -711,7 +747,7 @@
         }
       },
       {
-        "session_id": "prov:362f9fafa348499e",
+        "session_id": "prov:e7f80f8dd6fb42865e64ef0e1bafc094",
         "identity": {
           "basis": "pane_incarnation",
           "confirmed": false
@@ -931,9 +967,9 @@
       },
       {
         "feature": "session_end",
-        "evidence": "DOCUMENTED_ONLY",
-        "availability": "available",
-        "basis": "terminals[].exitCause documented, never observed"
+        "evidence": "NOT_AVAILABLE",
+        "availability": "not_implemented",
+        "basis": "no real session-end evidence; PTY exit is separate"
       },
       {
         "feature": "identity_across_restart",
@@ -967,28 +1003,64 @@
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
-        "invalid_items": 0
+        "invalid_items": 0,
+        "host_scope": {
+          "reported": [
+            "local"
+          ],
+          "complete": [
+            "local"
+          ],
+          "omitted": []
+        }
       },
       "terminals": {
         "availability": "available",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
-        "invalid_items": 0
+        "invalid_items": 0,
+        "host_scope": {
+          "reported": [
+            "local"
+          ],
+          "complete": [
+            "local"
+          ],
+          "omitted": []
+        }
       },
       "tabs": {
         "availability": "available",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
-        "invalid_items": 0
+        "invalid_items": 0,
+        "host_scope": {
+          "reported": [
+            "local"
+          ],
+          "complete": [
+            "local"
+          ],
+          "omitted": []
+        }
       },
       "agent_sessions": {
         "availability": "available",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
-        "invalid_items": 0
+        "invalid_items": 0,
+        "host_scope": {
+          "reported": [
+            "local"
+          ],
+          "complete": [
+            "local"
+          ],
+          "omitted": []
+        }
       },
       "git": {
         "availability": "available",
@@ -1105,8 +1177,8 @@
         "liveness": null,
         "role": "agent_session",
         "session_ids": [
-          "prov:362f9fafa348499e",
-          "prov:bd932fd993c3948a"
+          "prov:e7f80f8dd6fb42865e64ef0e1bafc094",
+          "prov:0a10fcb1a24a6993dae1db3aaa9a8541"
         ],
         "first_seen_at": "2026-11-29T03:00:00Z",
         "last_seen_at": "2026-11-29T03:01:00Z"
@@ -1156,7 +1228,7 @@
         }
       },
       {
-        "session_id": "prov:362f9fafa348499e",
+        "session_id": "prov:e7f80f8dd6fb42865e64ef0e1bafc094",
         "identity": {
           "basis": "pane_incarnation",
           "confirmed": false
@@ -1198,7 +1270,7 @@
         }
       },
       {
-        "session_id": "prov:bd932fd993c3948a",
+        "session_id": "prov:0a10fcb1a24a6993dae1db3aaa9a8541",
         "identity": {
           "basis": "pane_incarnation",
           "confirmed": false
@@ -1232,7 +1304,7 @@
         "arrival": 3,
         "reappeared": false,
         "incarnation_changed": false,
-        "possible_predecessor": "prov:362f9fafa348499e",
+        "possible_predecessor": "prov:e7f80f8dd6fb42865e64ef0e1bafc094",
         "worker": null,
         "presentation": {
           "intent": "work",

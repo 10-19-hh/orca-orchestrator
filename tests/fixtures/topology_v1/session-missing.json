@@ -82,9 +82,9 @@
       },
       {
         "feature": "session_end",
-        "evidence": "DOCUMENTED_ONLY",
-        "availability": "available",
-        "basis": "terminals[].exitCause documented, never observed"
+        "evidence": "NOT_AVAILABLE",
+        "availability": "not_implemented",
+        "basis": "no real session-end evidence; PTY exit is separate"
       },
       {
         "feature": "identity_across_restart",
@@ -118,28 +118,64 @@
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
-        "invalid_items": 0
+        "invalid_items": 0,
+        "host_scope": {
+          "reported": [
+            "local"
+          ],
+          "complete": [
+            "local"
+          ],
+          "omitted": []
+        }
       },
       "terminals": {
         "availability": "available",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
-        "invalid_items": 0
+        "invalid_items": 0,
+        "host_scope": {
+          "reported": [
+            "local"
+          ],
+          "complete": [
+            "local"
+          ],
+          "omitted": []
+        }
       },
       "tabs": {
         "availability": "available",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
-        "invalid_items": 0
+        "invalid_items": 0,
+        "host_scope": {
+          "reported": [
+            "local"
+          ],
+          "complete": [
+            "local"
+          ],
+          "omitted": []
+        }
       },
       "agent_sessions": {
         "availability": "available",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
-        "invalid_items": 0
+        "invalid_items": 0,
+        "host_scope": {
+          "reported": [
+            "local"
+          ],
+          "complete": [
+            "local"
+          ],
+          "omitted": []
+        }
       },
       "git": {
         "availability": "available",
@@ -487,9 +523,9 @@
       },
       {
         "feature": "session_end",
-        "evidence": "DOCUMENTED_ONLY",
-        "availability": "available",
-        "basis": "terminals[].exitCause documented, never observed"
+        "evidence": "NOT_AVAILABLE",
+        "availability": "not_implemented",
+        "basis": "no real session-end evidence; PTY exit is separate"
       },
       {
         "feature": "identity_across_restart",
@@ -523,28 +559,64 @@
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
-        "invalid_items": 0
+        "invalid_items": 0,
+        "host_scope": {
+          "reported": [
+            "local"
+          ],
+          "complete": [
+            "local"
+          ],
+          "omitted": []
+        }
       },
       "terminals": {
         "availability": "available",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
-        "invalid_items": 0
+        "invalid_items": 0,
+        "host_scope": {
+          "reported": [
+            "local"
+          ],
+          "complete": [
+            "local"
+          ],
+          "omitted": []
+        }
       },
       "tabs": {
         "availability": "available",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
-        "invalid_items": 0
+        "invalid_items": 0,
+        "host_scope": {
+          "reported": [
+            "local"
+          ],
+          "complete": [
+            "local"
+          ],
+          "omitted": []
+        }
       },
       "agent_sessions": {
         "availability": "available",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
-        "invalid_items": 0
+        "invalid_items": 0,
+        "host_scope": {
+          "reported": [
+            "local"
+          ],
+          "complete": [
+            "local"
+          ],
+          "omitted": []
+        }
       },
       "git": {
         "availability": "available",
@@ -892,9 +964,9 @@
       },
       {
         "feature": "session_end",
-        "evidence": "DOCUMENTED_ONLY",
-        "availability": "available",
-        "basis": "terminals[].exitCause documented, never observed"
+        "evidence": "NOT_AVAILABLE",
+        "availability": "not_implemented",
+        "basis": "no real session-end evidence; PTY exit is separate"
       },
       {
         "feature": "identity_across_restart",
@@ -928,28 +1000,64 @@
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
-        "invalid_items": 0
+        "invalid_items": 0,
+        "host_scope": {
+          "reported": [
+            "local"
+          ],
+          "complete": [
+            "local"
+          ],
+          "omitted": []
+        }
       },
       "terminals": {
         "availability": "available",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
-        "invalid_items": 0
+        "invalid_items": 0,
+        "host_scope": {
+          "reported": [
+            "local"
+          ],
+          "complete": [
+            "local"
+          ],
+          "omitted": []
+        }
       },
       "tabs": {
         "availability": "available",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
-        "invalid_items": 0
+        "invalid_items": 0,
+        "host_scope": {
+          "reported": [
+            "local"
+          ],
+          "complete": [
+            "local"
+          ],
+          "omitted": []
+        }
       },
       "agent_sessions": {
         "availability": "available",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
-        "invalid_items": 0
+        "invalid_items": 0,
+        "host_scope": {
+          "reported": [
+            "local"
+          ],
+          "complete": [
+            "local"
+          ],
+          "omitted": []
+        }
       },
       "git": {
         "availability": "available",

@@ -119,15 +119,20 @@ class TopologyFeed:
 
         try:
             try:
-                raw_obs, links = self.source.collect()
+                source = self.source
+                if source.mode != self.tracker.mode:
+                    raise ValueError("source mode changed")
+                raw_obs, links = source.collect()
                 if self._closed:
                     return None
-                if isinstance(self.source, TimelineSource):
-                    self.tracker.demo = self.source.demo_meta()
+                if isinstance(source, TimelineSource):
+                    self.tracker.demo = source.demo_meta()
                 doc = topology_document(self.tracker.observe(parse_observation(raw_obs), links))
                 error = None
-            except Exception as exc:  # the screen keeps the last document and says the poll failed
-                doc, error = None, f"{type(exc).__name__}: {exc}"
+            except Exception as exc:  # The screen shows the last observation as stale.
+                category = next((cls.__name__ for cls in (TimeoutError, OSError) if isinstance(exc, cls)),
+                                "observation_failed")
+                doc, error = None, category
             if self._closed:
                 return None
             self.polls += 1

@@ -222,13 +222,15 @@ def allocate(room: Room, sessions: list[dict]) -> dict[str, dict]:
             pl["at"] = "station"
             continue
         primary = [p for p in AMBIENT_PRIMARY if p in names]
-        start = seed(sid) % len(primary)
+        start = seed(sid) % len(primary) if primary else 0
         order = primary[start:] + primary[:start] + [p for p in AMBIENT_SECONDARY if p in names]
         if "sofa-lie" in taken:  # one pet napping uses the whole sofa
             taken |= {"sofa-1", "sofa-2"}
-        choice = next(p for p in order if p not in taken and not (p == "sofa-lie" and taken & {"sofa-1", "sofa-2"}))
-        taken.add(choice)
-        pl["at"] = choice
+        choice = next((p for p in order if p not in taken
+                       and not (p == "sofa-lie" and taken & {"sofa-1", "sofa-2"})), None)
+        if choice is not None:
+            taken.add(choice)
+        pl["at"] = choice or "station"
     return placements
 
 

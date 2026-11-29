@@ -13,6 +13,8 @@ owners and user names, and error messages or argv. ``not_included`` lists them.
 
 from __future__ import annotations
 
+import hashlib
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -42,7 +44,7 @@ CAPABILITIES: tuple[tuple[str, str | None, str, str], ...] = (
     ("work_activity", "agent_sessions", "PARTIALLY_VERIFIED",
      "working and done observed; blocked and waiting documented"),
     ("activity_detail", None, "NOT_AVAILABLE", "no thinking, coding or building field"),
-    ("session_end", "terminals", "DOCUMENTED_ONLY", "terminals[].exitCause documented, never observed"),
+    ("session_end", None, "NOT_AVAILABLE", "no real session-end evidence; PTY exit is separate"),
     ("identity_across_restart", None, "UNVERIFIED", "no restart or reconnection observed"),
     ("events", None, "NOT_AVAILABLE", "the CLI offers no event stream; this build polls once per call"),
     ("worker_session_link", None, "NOT_AVAILABLE", "no Orca field ties a Worker Dispatch to a pane"),
@@ -75,29 +77,85 @@ def _v(member) -> Any:
     return None if member is None else member.value
 
 
+_ERROR_CATEGORIES = frozenset({
+    "invalid_response", "timeout", "outcome_unknown", "cli_unavailable", "runtime_unavailable",
+    "orca_error", "git_failed", "git_unavailable", "repos_unavailable", "unknown_worktree_ref",
+    "invalid_git_path", "response_too_large", "runtime_changed",
+})
+_ERROR_CODES = frozenset({
+    "runtime_unavailable", "shape:runtime", "shape:repos", "shape:worktrees", "shape:agents",
+    "shape:terminals", "shape:visualLayouts", "shape:truncated", "shape:hostScope",
+    "shape:hostIds", "shape:omittedHostIds",
+})
+
+
+def _error_values(category: str | None, code: str | None) -> dict:
+    safe_code = (code if isinstance(code, str) and (code in _ERROR_CODES
+                 or category == "git_failed" and re.fullmatch(r"exit:-?[0-9]{1,4}", code)) else None)
+    safe_category = category if isinstance(category, str) and category in _ERROR_CATEGORIES else "orca_error"
+    return {"category": safe_category if category is not None else None,
+            "code": safe_code}
+
+
 def _error(error) -> dict | None:
-    return None if error is None else {"category": error.category, "code": error.code}
+    return None if error is None else _error_values(error.category, error.code)
 
 
-def _pane(node: PaneNode | None) -> dict | None:
+def _opaque(domain: str, value: str | None, demo: bool) -> str | None:
+    if value is None or demo:
+        return value
+    digest = hashlib.sha256(f"{domain}\0{value}".encode("utf-8", errors="surrogatepass"))
+    return f"{domain}:{digest.hexdigest()[:32]}"
+
+
+def _part(domain: str, value: str | None, demo: bool) -> str | None:
+    opaque = _opaque(domain, value, demo)
+    return opaque if demo or opaque is None else opaque.replace(":", "-", 1)
+
+
+def _pane_key(value: str, demo: bool) -> str:
+    tab, sep, leaf = value.partition(":")
+    if not sep:
+        return _opaque("pane", value, demo)
+    return f"{_part('tab', tab, demo)}:{_part('leaf', leaf, demo)}"
+
+
+def _label(value: str | None, *, branch: bool = False) -> str | None:
+    # Repo/worktree display labels and branch names are deliberately public.
+    if not value or len(value) > 160 or not value.isprintable() or re.search(r"[\\:@=]", value):
+        return None
+    if "/" in value and (not branch or any(part in ("", ".", "..") for part in value.split("/"))):
+        return None
+    return value
+
+
+def _choice(value: str | None, options: tuple[str, ...]) -> str | None:
+    return value if value in options else None
+
+
+def _pane(node: PaneNode | None, demo: bool) -> dict | None:
     if node is None:
         return None
     if node.pane_key is not None:
-        return {"type": "pane", "pane_key": node.pane_key, "active": node.active}
-    return {"type": "split", "direction": node.direction, "first": _pane(node.first), "second": _pane(node.second)}
+        return {"type": "pane", "pane_key": _pane_key(node.pane_key, demo), "active": node.active}
+    return {"type": "split", "direction": _choice(node.direction, ("horizontal", "vertical")),
+            "first": _pane(node.first, demo), "second": _pane(node.second, demo)}
 
 
-def _session(s: SessionState, observed_at: datetime) -> dict[str, Any]:
+def _session(s: SessionState, observed_at: datetime, demo: bool) -> dict[str, Any]:
     return {
         "session_id": s.session_id,
         "identity": {"basis": s.identity_basis.value,
                      "confirmed": s.identity_basis is IdentityBasis.ORCA_SESSION_ID},
         "kind": s.kind,
-        "worktree_id": s.worktree_id,
+        "worktree_id": _worktree_id(s.worktree_id, demo),
         "provider": s.provider.value,
         "provider_basis": s.provider_basis.value,
-        "agent_type": s.agent_type,
-        "places": [{"pane_key": p.pane_key, "tab_id": p.tab_id, "incarnation_id": p.incarnation_id}
+        "agent_type": s.agent_type if demo else _choice(s.agent_type, ("codex", "claude")),
+        "places": [{"pane_key": _pane_key(p.pane_key, demo), "tab_id": _part("tab", p.tab_id, demo),
+                    "incarnation_id": _opaque("incarnation", p.incarnation_id, demo),
+                    **({"worktree_id": _worktree_id(p.worktree_id, demo)} if p.worktree_id != s.worktree_id else {}),
+                    **({"observed_now": False} if not p.observed_now else {})}
                    for p in s.places],
         "lifecycle": s.lifecycle.value,
         "missing_since": _iso(s.missing_since),
@@ -144,8 +202,35 @@ def _provenance(t: Topology) -> dict[str, Any]:
     return base
 
 
+def _worktree_id(value: str, demo: bool) -> str:
+    # A worktree identity key is explicitly public in v1, but only in its path-free shape.
+    if demo or re.fullmatch(r"(?:wt2:local:[a-zA-Z0-9_-]+|loc:[0-9a-f]{16,32})", value):
+        return value
+    return _opaque("worktree", value, False)
+
+
+
+def _host_id(value: str | None, demo: bool) -> str | None:
+    return value if value == "local" else _opaque("host", value, demo)
+
+
+def _source_document(view, demo: bool) -> dict:
+    document = {"availability": view.availability.value, "error": _error(view.error),
+                "truncated": view.truncated, "omitted_hosts": view.omitted_hosts,
+                "invalid_items": view.invalid_items}
+    if view.covered_host_ids or view.omitted_host_ids:
+        document["host_scope"] = {
+            "reported": sorted(_host_id(h, demo) for h in view.covered_host_ids),
+            "complete": sorted(_host_id(h, demo) for h in view.covered_host_ids if view.covers(h)),
+            "omitted": sorted(_host_id(h, demo) for h in view.omitted_host_ids),
+        }
+    return document
+
+
 def topology_document(t: Topology) -> dict[str, Any]:
     rt = t.runtime
+    demo = t.mode == "demo"
+    version = rt.app_version if rt.app_version and re.fullmatch(r"\d{1,4}\.\d{1,4}\.\d{1,4}", rt.app_version) else None
     capabilities = []
     for feature, source, grade, basis in CAPABILITIES:
         if feature == "worker_session_link":
@@ -158,43 +243,44 @@ def topology_document(t: Topology) -> dict[str, Any]:
     return {
         "schema": TOPOLOGY_SCHEMA,
         "mode": t.mode,
-        "demo": t.demo,
+        "demo": t.demo if demo else None,
         "observed_at": _iso(t.observed_at),
         "sequence": t.sequence,
-        "runtime": {"health": rt.health, "connected": rt.connected, "app_version": rt.app_version,
+        "runtime": {"health": rt.health, "connected": rt.connected, "app_version": version,
                     "version_verified": rt.app_version in PINNED_ORCA_VERSIONS, "error": _error(rt.error)},
         "capabilities": capabilities,
-        "sources": {name: {"availability": v.availability.value, "error": _error(v.error),
-                           "truncated": v.truncated, "omitted_hosts": v.omitted_hosts,
-                           "invalid_items": v.invalid_items}
-                    for name, v in t.sources.items()},
+        "sources": {name: _source_document(v, demo) for name, v in t.sources.items()},
         "summary": _summary(t),
-        "repositories": [{"repo_id": r.repo_id, "display_name": r.display_name, "kind": r.kind, "listed": r.listed,
+        "repositories": [{"repo_id": _opaque("repo", r.repo_id, demo), "display_name": _label(r.display_name),
+                          "kind": _choice(r.kind, ("git", "folder", "folder-workspace")), "listed": r.listed,
                           "first_seen_at": _iso(r.first_seen_at), "last_seen_at": _iso(r.last_seen_at)}
                          for r in t.repositories],
-        "worktrees": [{"worktree_id": w.worktree_id, "identity_basis": w.identity_basis, "repo_id": w.repo_id,
-                       "display_name": w.display_name, "branch": w.branch, "is_main": w.is_main,
-                       "archived": w.archived, "host": w.host, "lifecycle": w.lifecycle.value,
+        "worktrees": [{"worktree_id": _worktree_id(w.worktree_id, demo), "identity_basis": w.identity_basis,
+                       "repo_id": _opaque("repo", w.repo_id, demo),
+                       "display_name": _label(w.display_name), "branch": _label(w.branch, branch=True), "is_main": w.is_main,
+                       "archived": w.archived, "host": _host_id(w.host, demo), "lifecycle": w.lifecycle.value,
                        "missing_since": _iso(w.missing_since), "arrival": w.arrival,
                        "first_seen_at": _iso(w.first_seen_at), "last_seen_at": _iso(w.last_seen_at),
                        "git": {"listed": w.git_listed, "prunable": w.git_prunable,
                                "branch_matches": w.git_branch_matches},
                        "room": {"state": ROOM_STATE[w.lifecycle]}}
                       for w in t.worktrees],
-        "tabs": [{"tab_id": tab.tab_id, "worktree_id": tab.worktree_id, "group_id": tab.group_id,
-                  "active": tab.active, "listed": tab.listed, "panes": _pane(tab.panes)}
+        "tabs": [{"tab_id": _part("tab", tab.tab_id, demo), "worktree_id": _worktree_id(tab.worktree_id, demo),
+                  "group_id": _opaque("group", tab.group_id, demo),
+                  "active": tab.active, "listed": tab.listed, "panes": _pane(tab.panes, demo)}
                  for tab in t.tabs],
-        "terminals": [{"pane_key": term.pane_key, "tab_id": term.tab_id, "leaf_id": term.leaf_id,
-                       "worktree_id": term.worktree_id, "listed": term.listed, "connected": term.connected,
-                       "orphaned": term.orphaned, "incarnation_id": term.incarnation_id,
-                       "incarnation_changed": term.incarnation_changed, "agent_identity": term.agent_identity,
+        "terminals": [{"pane_key": f"{_part('tab', term.tab_id, demo)}:{_part('leaf', term.leaf_id, demo)}",
+                       "tab_id": _part("tab", term.tab_id, demo), "leaf_id": _part("leaf", term.leaf_id, demo),
+                       "worktree_id": _worktree_id(term.worktree_id, demo), "listed": term.listed, "connected": term.connected,
+                       "orphaned": term.orphaned, "incarnation_id": _opaque("incarnation", term.incarnation_id, demo),
+                       "incarnation_changed": term.incarnation_changed, "agent_identity": term.agent_identity if demo else _choice(term.agent_identity, ("codex", "claude")),
                        "exit_reported": term.exit_cause is not None, "exit_cause": term.exit_cause,
-                       "liveness": term.liveness, "role": "agent_session" if term.session_ids else "terminal_device",
+                       "liveness": _choice(term.liveness, ("live", "exited", "unverifiable")), "role": "agent_session" if term.session_ids else "terminal_device",
                        "session_ids": list(term.session_ids),
                        "first_seen_at": _iso(term.first_seen_at), "last_seen_at": _iso(term.last_seen_at)}
                       for term in t.terminals],
-        "agent_sessions": [_session(s, t.observed_at) for s in t.sessions],
-        "diagnostics": [dict(d) for d in t.diagnostics],
+        "agent_sessions": [_session(s, t.observed_at, demo) for s in t.sessions],
+        "diagnostics": [{**d, **_error_values(d["category"], d["code"])} for d in t.diagnostics],
         "provenance": _provenance(t),
         "not_included": [dict(item) for item in NOT_INCLUDED],
     }

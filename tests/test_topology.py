@@ -77,6 +77,15 @@ SENTINELS = ("secret", "PREVIEW TEXT", "ASSISTANT TEXT", "term_example", "/examp
              "@@", "::")
 
 
+def legacy_recording(raw: RawObservation) -> dict:
+    """Synthetic fixture in the former capture format; never saves observed data."""
+    replies = {}
+    for name, reply in raw.replies.items():
+        error = None if reply.error is None else {"category": reply.error.category, "code": reply.error.code}
+        replies[name] = {"result": reply.result, "error": error} if reply.asked else None
+    return {"observations": [{"at": raw.at.isoformat(), "replies": replies}]}
+
+
 def scene_docs(name: str) -> list[dict]:
     return topo_cli.demo_documents(name)
 
@@ -414,7 +423,7 @@ class RuleTest(unittest.TestCase):
         docs = run([sc.Step([sc.W1], [p], [sc.Agent("s1", "claude", "working", p)]), sc.Step([sc.W1], [replaced], [])])
         self.assertEqual(docs[1]["agent_sessions"][0]["lifecycle"], "missing")
 
-    def test_removed_worktree_needs_git_and_ends_its_sessions(self):
+    def test_removed_worktree_needs_git_and_does_not_end_its_sessions(self):
         p = sc.pane(sc.W2, 1, "codex")
         live = sc.Step([sc.W1, sc.W2], [p], [sc.Agent("s1", "codex", "working", p)])
         hidden = sc.Step([sc.W1], [], [], git_worktrees=[sc.W1, sc.W2])   # Git still has it
@@ -426,7 +435,7 @@ class RuleTest(unittest.TestCase):
                          ("removed", "closing"))
         s = docs[2]["agent_sessions"][0]
         self.assertEqual((s["lifecycle"], s["end_evidence"], s["presentation"]["intent"]),
-                         ("ended", "worktree_removed", "exit"))
+                         ("missing", None, "unobservable"))
         prunable = run([live, sc.Step([sc.W1], [], [], git_worktrees=[sc.W1, sc.W2],
                                       git_prunable=frozenset({sc.W2.key}))])[1]
         self.assertEqual(prunable["worktrees"][1]["lifecycle"], "removed")
@@ -571,8 +580,7 @@ class IsolationTest(unittest.TestCase):
         import tempfile
 
         raw = sc.raw(sc.Step([sc.W1]), sc.START)
-        data = {"observations": [{"at": raw.at.isoformat(), "replies": {
-            k: topo_cli._reply_to_json(v) for k, v in raw.replies.items()}}]}
+        data = legacy_recording(raw)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "capture.json"
             path.write_text(json.dumps(data), encoding="utf-8")

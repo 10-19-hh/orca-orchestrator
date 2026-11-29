@@ -24,6 +24,7 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Mapping, Sequence
 
 from .errors import (
@@ -49,6 +50,23 @@ RUN_ID_PATTERN = re.compile(r"^run_[A-Za-z0-9]+$")
 _STDERR_ERROR_PATTERN = re.compile(r"^error:\s*([a-z0-9_]+):\s*(.*)$", re.MULTILINE)
 
 DEFAULT_TIMEOUT_SECONDS = 30.0
+
+
+TOPOLOGY_READ_TAILS = MappingProxyType({
+    "status": ("status", "--json"),
+    "repos": ("repo", "list", "--json"),
+    "worktrees": ("worktree", "list", "--json"),
+    "terminals": ("terminal", "list", "--include-visual-layouts", "--json"),
+    "agents": ("agent", "list", "--json"),
+})
+
+
+class ReadRuntimeChanged(InvalidResponseError):
+    category = "runtime_changed"
+
+
+class ReadCommandRefused(PermissionError):
+    """The read adapter was asked to run a command outside its allowlist."""
 
 
 def resolve_cli(explicit: str | None = None, environ: Mapping[str, str] | None = None) -> str:
@@ -197,14 +215,12 @@ class OrcaCliAdapter:
         result = self._invoke(worker_show_args(dispatch_id), mutation=False)
         return worker_observation(result, dispatch_id, self._last_argv, expected_run=run_id)
 
-    def read(self, args: Sequence[str]) -> dict[str, Any]:
-        """One read-only query; returns its ``result`` object, or raises an adapter error.
-
-        Never retried. Callers pair it with an allowlist runner (``topology.discovery``
-        uses ``TopologyReadOnlyRunner``), so only listed read commands can run.
-        """
-
-        return self._invoke(list(args), mutation=False)
+    def read(self, args: Sequence[str], *, expected_runtime_id: str | None = None) -> dict[str, Any]:
+        """Run exactly one allowlisted topology query."""
+        tail = tuple(args)
+        if tail not in TOPOLOGY_READ_TAILS.values():
+            raise ReadCommandRefused("Orca read command refused")
+        return self._invoke(tail, mutation=False, expected_runtime_id=expected_runtime_id)
 
     # ---- mutation (Run namespace only) ------------------------------------
 
@@ -238,7 +254,8 @@ class OrcaCliAdapter:
                 code="coordinator_binding_missing",
             )
 
-    def _invoke(self, args: Sequence[str], *, mutation: bool) -> dict[str, Any]:
+    def _invoke(self, args: Sequence[str], *, mutation: bool,
+                expected_runtime_id: str | None = None) -> dict[str, Any]:
         cli = resolve_cli(self._cli_path, self._environ)
         argv = (cli, *args)
         self._last_argv = argv
@@ -301,6 +318,10 @@ class OrcaCliAdapter:
         result = payload.get("result")
         if not isinstance(result, dict):
             raise InvalidResponseError("ok=true without a result object", argv=argv, exit_code=0)
+        meta = payload.get("_meta")
+        runtime_id = meta.get("runtimeId") if isinstance(meta, dict) else None
+        if expected_runtime_id is not None and runtime_id is not None and runtime_id != expected_runtime_id:
+            raise ReadRuntimeChanged("read reply belongs to another runtime")
         return result
 
     def _run_ref(self, result: dict[str, Any]) -> RunRef:

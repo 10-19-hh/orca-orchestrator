@@ -467,6 +467,9 @@ class TopologyPreviewApp(App[int]):
         self.applied += 1
         if result.document is None:
             self.failed = (result.finished, result.error or "")
+            if self.doc is not None:
+                self.doc = self._stale_document(self.doc)
+                self.office.show(self.doc, self.room_id)
         else:
             self.doc, self.shown_at, self.failed = result.document, result.finished, None
             listed = {r.worktree_id for r in rooms(self.doc)}
@@ -474,6 +477,20 @@ class TopologyPreviewApp(App[int]):
                 self.room_id = default_room(self.doc)
             self.office.show(self.doc, self.room_id)
         self._paint()
+
+    @staticmethod
+    def _stale_document(doc: dict) -> dict:
+        sessions = [
+            {**s, "lifecycle": "unknown", "activity": "unknown", "connection": "unknown",
+             "freshness": {**s["freshness"], "observed_now": False},
+             "presentation": {"intent": "unobservable", "new": False}}
+            if s["lifecycle"] != "ended" else s
+            for s in doc["agent_sessions"]
+        ]
+        return {**doc, "agent_sessions": sessions,
+                "runtime": {**doc["runtime"], "connected": False, "health": "unknown"},
+                "terminals": [{**t, "listed": None, "connected": None} for t in doc["terminals"]],
+                "worktrees": [{**w, "room": {"state": "unobservable"}} for w in doc["worktrees"]]}
 
     # -- painting ----------------------------------------------------------------------------
 
