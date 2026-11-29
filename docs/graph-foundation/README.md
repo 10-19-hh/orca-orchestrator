@@ -2,6 +2,8 @@
 
 **판정: PARTIALLY FEASIBLE.** PRD v0.3의 요구사항–작업–검증 결과–사용자 승인 흐름은 기존 Core 판정을 사용해 읽기 전용으로 표시할 수 있다. 독립 리뷰의 구조화된 결과와 신뢰할 수 있는 Task–Agent Session 연결은 확인되지 않았다. 두 관계는 첫 그래프에 넣지 않는다.
 
+G1 구현은 [공개 계약과 CLI](g1-contract.md), [구현 및 독립 재검수 인계](g1-implementation-report.md)에 기록했다. 이 아래의 조사와 candidate schema는 당시 기준을 보존한다.
+
 [Architecture Addendum v1](architecture-addendum-v1.md)은 전역 Digest와 경로 영향, 실행 이력과 교차 연결, 비동기 캡처, React/PixiJS 상태 배분, 실제 Walnut 아트 대비와 반례를 추가한다.
 
 조사 기준은 `phase-2.7-living-workspace`의 `0184f8c`, `origin/main`의 `a5a85cc`, 로컬 비교 ref `integration/prd-v03`의 `0f8a021`이다. 작업 브랜치, 로컬·원격 추적 refs, 등록된 worktree의 `docs/`·`src/`에서 `topology@2` 계약 또는 구현을 찾지 못했다. 진행 중인 v2를 이 환경에서 검증할 수 없다. [PRD v0.3](../PRD.md) · [기존 독립 재검수 기록](../ORCA_STUDIO_PHASE_2_7_R.md)
