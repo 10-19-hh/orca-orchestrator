@@ -1,0 +1,902 @@
+{
+  "type": "object",
+  "required": [
+    "schema",
+    "capture_ref",
+    "mode",
+    "inputs",
+    "capabilities",
+    "nodes",
+    "edges"
+  ],
+  "properties": {
+    "schema": {
+      "const": "orca-orchestrator/orchestrator-graph@1"
+    },
+    "capture_ref": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]*:[A-Za-z0-9_.:-]+$",
+      "maxLength": 160
+    },
+    "mode": {
+      "enum": [
+        "recorded",
+        "live",
+        "demo"
+      ]
+    },
+    "inputs": {
+      "type": "object",
+      "required": [
+        "snapshot"
+      ],
+      "properties": {
+        "snapshot": {
+          "$ref": "#/$defs/snapshot"
+        },
+        "topology": {
+          "$ref": "#/$defs/topology"
+        }
+      },
+      "additionalProperties": false
+    },
+    "capabilities": {
+      "type": "object",
+      "required": [
+        "plan_graph",
+        "source_applicability",
+        "change_comparison",
+        "approval",
+        "independent_review",
+        "agent_task_binding"
+      ],
+      "properties": {
+        "plan_graph": {
+          "enum": [
+            "available",
+            "partial",
+            "unavailable",
+            "not_configured",
+            "not_implemented",
+            "unknown"
+          ]
+        },
+        "source_applicability": {
+          "enum": [
+            "available",
+            "partial",
+            "unavailable",
+            "not_configured",
+            "not_implemented",
+            "unknown"
+          ]
+        },
+        "change_comparison": {
+          "enum": [
+            "available",
+            "partial",
+            "unavailable",
+            "not_configured",
+            "not_implemented",
+            "unknown"
+          ]
+        },
+        "approval": {
+          "enum": [
+            "available",
+            "partial",
+            "unavailable",
+            "not_configured",
+            "not_implemented",
+            "unknown"
+          ]
+        },
+        "independent_review": {
+          "const": "not_implemented"
+        },
+        "agent_task_binding": {
+          "const": "not_implemented"
+        },
+        "execution_history": {
+          "enum": [
+            "partial",
+            "unknown",
+            "not_configured",
+            "unavailable"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/node"
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/edge"
+      },
+      "uniqueItems": true
+    },
+    "impact": {
+      "type": "object",
+      "required": [
+        "recheck_tasks"
+      ],
+      "properties": {
+        "recheck_tasks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*:[A-Za-z0-9_.:-]+$",
+            "maxLength": 160
+          },
+          "uniqueItems": true
+        },
+        "downstream_candidates": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*:[A-Za-z0-9_.:-]+$",
+            "maxLength": 160
+          },
+          "uniqueItems": true
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "task_id",
+              "basis"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "DIRECT_PATH_CHANGE",
+                  "GLOBAL_DIGEST_STALE",
+                  "CHECK_DIGEST_STALE",
+                  "DEPENDENCY_IMPACT",
+                  "PROTECTED_PATH_CHANGE"
+                ]
+              },
+              "task_id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*:[A-Za-z0-9_.:-]+$",
+                "maxLength": 160
+              },
+              "file_id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*:[A-Za-z0-9_.:-]+$",
+                "maxLength": 160
+              },
+              "evidence_id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*:[A-Za-z0-9_.:-]+$",
+                "maxLength": 160
+              },
+              "basis": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/basis"
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              }
+            }
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Orchestrator graph candidate",
+  "$defs": {
+    "basis": {
+      "type": "object",
+      "required": [
+        "input",
+        "pointer"
+      ],
+      "properties": {
+        "input": {
+          "enum": [
+            "snapshot",
+            "topology"
+          ]
+        },
+        "pointer": {
+          "type": "string",
+          "pattern": "^/(tasks|review|recovery|workers|worktrees|agent_sessions)(/[^\\s]*)?$",
+          "maxLength": 256
+        }
+      },
+      "additionalProperties": false
+    },
+    "snapshot": {
+      "type": "object",
+      "required": [
+        "schema",
+        "capture_ref",
+        "availability"
+      ],
+      "properties": {
+        "schema": {
+          "const": "orca-orchestrator/snapshot@1"
+        },
+        "capture_ref": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*:[A-Za-z0-9_.:-]+$",
+          "maxLength": 160
+        },
+        "availability": {
+          "enum": [
+            "available",
+            "partial",
+            "unavailable",
+            "not_configured",
+            "not_implemented",
+            "unknown"
+          ]
+        },
+        "revision": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "received_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "source_mode": {
+          "enum": [
+            "live",
+            "recorded",
+            "demo",
+            "unknown"
+          ]
+        },
+        "freshness": {
+          "enum": [
+            "fresh",
+            "stale",
+            "unknown"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "topology": {
+      "type": "object",
+      "required": [
+        "schema",
+        "capture_ref",
+        "availability"
+      ],
+      "properties": {
+        "schema": {
+          "const": "orca-orchestrator/topology@1"
+        },
+        "capture_ref": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*:[A-Za-z0-9_.:-]+$",
+          "maxLength": 160
+        },
+        "availability": {
+          "enum": [
+            "available",
+            "partial",
+            "unavailable",
+            "not_configured",
+            "not_implemented",
+            "unknown"
+          ]
+        },
+        "revision": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "received_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "source_mode": {
+          "enum": [
+            "live",
+            "recorded",
+            "demo",
+            "unknown"
+          ]
+        },
+        "freshness": {
+          "enum": [
+            "fresh",
+            "stale",
+            "unknown"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "requirement": {
+      "type": "object",
+      "required": [
+        "kind",
+        "id",
+        "label",
+        "basis",
+        "coverage",
+        "open_task_ids"
+      ],
+      "properties": {
+        "kind": {
+          "const": "requirement"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*:[A-Za-z0-9_.:-]+$",
+          "maxLength": 160
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "basis": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/basis"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "coverage": {
+          "enum": [
+            "satisfied",
+            "unsatisfied"
+          ]
+        },
+        "open_task_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*:[A-Za-z0-9_.:-]+$",
+            "maxLength": 160
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "task": {
+      "type": "object",
+      "required": [
+        "kind",
+        "id",
+        "label",
+        "basis",
+        "state",
+        "waiting_on"
+      ],
+      "properties": {
+        "kind": {
+          "const": "task"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*:[A-Za-z0-9_.:-]+$",
+          "maxLength": 160
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "basis": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/basis"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "state": {
+          "enum": [
+            "verified",
+            "failed",
+            "recheck",
+            "ready",
+            "waiting"
+          ]
+        },
+        "waiting_on": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "task",
+              "reason"
+            ],
+            "properties": {
+              "task": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*:[A-Za-z0-9_.:-]+$",
+                "maxLength": 160
+              },
+              "reason": {
+                "enum": [
+                  "prerequisite_failed",
+                  "prerequisite_recheck",
+                  "prerequisite_unverified"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "verification": {
+      "type": "object",
+      "required": [
+        "kind",
+        "id",
+        "label",
+        "basis",
+        "state",
+        "stale_reason"
+      ],
+      "properties": {
+        "kind": {
+          "const": "verification"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*:[A-Za-z0-9_.:-]+$",
+          "maxLength": 160
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "basis": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/basis"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "state": {
+          "enum": [
+            "passed",
+            "failed",
+            "stale",
+            "missing"
+          ]
+        },
+        "stale_reason": {
+          "enum": [
+            null,
+            "no_digest",
+            "changed",
+            "no_source",
+            "source_unknown",
+            "code_changed"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "evidence": {
+      "type": "object",
+      "required": [
+        "kind",
+        "id",
+        "label",
+        "basis",
+        "outcome",
+        "applicability",
+        "execution"
+      ],
+      "properties": {
+        "kind": {
+          "const": "evidence"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*:[A-Za-z0-9_.:-]+$",
+          "maxLength": 160
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "basis": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/basis"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "outcome": {
+          "enum": [
+            "passed",
+            "failed"
+          ]
+        },
+        "applicability": {
+          "enum": [
+            "current",
+            "stale",
+            "unknown"
+          ]
+        },
+        "execution": {
+          "enum": [
+            "recorded_local",
+            "unattributed"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "approval": {
+      "type": "object",
+      "required": [
+        "kind",
+        "id",
+        "label",
+        "basis",
+        "scope",
+        "state",
+        "blocker_kinds"
+      ],
+      "properties": {
+        "kind": {
+          "const": "approval"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*:[A-Za-z0-9_.:-]+$",
+          "maxLength": 160
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "basis": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/basis"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "scope": {
+          "const": "plan"
+        },
+        "state": {
+          "enum": [
+            "none",
+            "approved",
+            "held",
+            "reapprove"
+          ]
+        },
+        "blocker_kinds": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "record",
+              "run",
+              "code",
+              "task",
+              "requirement",
+              "compare",
+              "protected"
+            ]
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "required": [
+        "kind",
+        "id",
+        "label",
+        "basis",
+        "status"
+      ],
+      "properties": {
+        "kind": {
+          "const": "file"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*:[A-Za-z0-9_.:-]+$",
+          "maxLength": 160
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "basis": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/basis"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "status": {
+          "enum": [
+            "added",
+            "modified",
+            "deleted"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "worktree": {
+      "type": "object",
+      "required": [
+        "kind",
+        "id",
+        "label",
+        "basis",
+        "lifecycle"
+      ],
+      "properties": {
+        "kind": {
+          "const": "worktree"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*:[A-Za-z0-9_.:-]+$",
+          "maxLength": 160
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "basis": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/basis"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "lifecycle": {
+          "enum": [
+            "active",
+            "missing",
+            "removed",
+            "unknown"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "agent_session": {
+      "type": "object",
+      "required": [
+        "kind",
+        "id",
+        "label",
+        "basis",
+        "lifecycle",
+        "identity_confirmed",
+        "observed_now"
+      ],
+      "properties": {
+        "kind": {
+          "const": "agent_session"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*:[A-Za-z0-9_.:-]+$",
+          "maxLength": 160
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "basis": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/basis"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "lifecycle": {
+          "enum": [
+            "active",
+            "missing",
+            "ended",
+            "unknown"
+          ]
+        },
+        "identity_confirmed": {
+          "type": "boolean"
+        },
+        "observed_now": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "node": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/requirement"
+        },
+        {
+          "$ref": "#/$defs/task"
+        },
+        {
+          "$ref": "#/$defs/verification"
+        },
+        {
+          "$ref": "#/$defs/evidence"
+        },
+        {
+          "$ref": "#/$defs/approval"
+        },
+        {
+          "$ref": "#/$defs/file"
+        },
+        {
+          "$ref": "#/$defs/worktree"
+        },
+        {
+          "$ref": "#/$defs/agent_session"
+        },
+        {
+          "$ref": "#/$defs/execution"
+        }
+      ]
+    },
+    "edge": {
+      "type": "object",
+      "required": [
+        "kind",
+        "from",
+        "to",
+        "basis"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "implements",
+            "depends_on",
+            "verifies",
+            "produces",
+            "touches_path",
+            "protects_path",
+            "requires_approval",
+            "observed_in",
+            "attempt_of"
+          ]
+        },
+        "from": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*:[A-Za-z0-9_.:-]+$",
+          "maxLength": 160
+        },
+        "to": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*:[A-Za-z0-9_.:-]+$",
+          "maxLength": 160
+        },
+        "basis": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/basis"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "label",
+        "basis",
+        "executor_kind",
+        "state"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]*:[A-Za-z0-9_.:-]+$",
+          "maxLength": 160
+        },
+        "kind": {
+          "const": "execution"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "basis": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/basis"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "executor_kind": {
+          "enum": [
+            "local_verification",
+            "recorded_worker",
+            "other"
+          ]
+        },
+        "state": {
+          "enum": [
+            "running",
+            "ended",
+            "unknown"
+          ]
+        },
+        "recovery_state": {
+          "enum": [
+            "done",
+            "resumable",
+            "recheck",
+            "failed",
+            "waiting",
+            "blocked",
+            "running",
+            "finishing",
+            "check_run"
+          ]
+        }
+      }
+    }
+  }
+}

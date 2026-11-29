@@ -1,0 +1,132 @@
+{
+  "schema": "orca-orchestrator/orchestrator-graph@1",
+  "mode": "demo",
+  "capture_ref": "demo:check-edited",
+  "inputs": {
+    "snapshot": {
+      "schema": "orca-orchestrator/snapshot@1",
+      "capture_ref": "snapshot:check-edited",
+      "availability": "available"
+    },
+    "topology": {
+      "schema": "orca-orchestrator/topology@1",
+      "capture_ref": "topology:synthetic-office",
+      "availability": "available"
+    }
+  },
+  "capabilities": {
+    "plan_graph": "available",
+    "source_applicability": "available",
+    "change_comparison": "available",
+    "approval": "available",
+    "independent_review": "not_implemented",
+    "agent_task_binding": "not_implemented"
+  },
+  "impact": {
+    "recheck_tasks": [
+      "task:root"
+    ],
+    "downstream_candidates": [
+      "task:left",
+      "task:right",
+      "task:join"
+    ],
+    "findings": [
+      {
+        "kind": "DIRECT_PATH_CHANGE",
+        "task_id": "task:root",
+        "basis": [
+          {
+            "input": "snapshot",
+            "pointer": "/review/tasks/0/changes/0"
+          }
+        ],
+        "file_id": "file:logic"
+      },
+      {
+        "kind": "CHECK_DIGEST_STALE",
+        "task_id": "task:root",
+        "basis": [
+          {
+            "input": "snapshot",
+            "pointer": "/tasks/tasks/0/checks/0/stale_reason"
+          }
+        ],
+        "evidence_id": "evidence:root:result"
+      },
+      {
+        "kind": "DEPENDENCY_IMPACT",
+        "task_id": "task:left",
+        "basis": [
+          {
+            "input": "snapshot",
+            "pointer": "/tasks/tasks/1/dependencies"
+          }
+        ]
+      },
+      {
+        "kind": "DEPENDENCY_IMPACT",
+        "task_id": "task:right",
+        "basis": [
+          {
+            "input": "snapshot",
+            "pointer": "/tasks/tasks/2/dependencies"
+          }
+        ]
+      },
+      {
+        "kind": "DEPENDENCY_IMPACT",
+        "task_id": "task:join",
+        "basis": [
+          {
+            "input": "snapshot",
+            "pointer": "/tasks/tasks/3/dependencies"
+          }
+        ]
+      }
+    ]
+  },
+  "nodes": [
+    {"kind": "requirement", "id": "requirement:R1", "label": "Consistent task status", "basis": [{"input": "snapshot", "pointer": "/tasks/requirements/0"}], "coverage": "unsatisfied", "open_task_ids": ["task:root"]},
+    {"kind": "approval", "id": "approval:plan", "label": "Plan approval", "basis": [{"input": "snapshot", "pointer": "/review"}], "scope": "plan", "state": "reapprove", "blocker_kinds": ["task"]},
+    {"kind": "file", "id": "file:logic", "label": "src/example_logic.py", "basis": [{"input": "snapshot", "pointer": "/review/changes/files/0"}], "status": "modified"},
+    {"kind": "worktree", "id": "worktree:demo-room", "label": "Demo room", "basis": [{"input": "topology", "pointer": "/worktrees/0"}], "lifecycle": "active"},
+    {"kind": "agent_session", "id": "agent:demo-session", "label": "Demo session", "basis": [{"input": "topology", "pointer": "/agent_sessions/0"}], "lifecycle": "active", "identity_confirmed": true, "observed_now": true},
+    {"kind": "task", "id": "task:root", "label": "Root", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/0"}], "state": "recheck", "waiting_on": []},
+    {"kind": "verification", "id": "verification:root:unit-tests", "label": "Unit tests", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/0/checks/0"}], "state": "stale", "stale_reason": "changed"},
+    {"kind": "evidence", "id": "evidence:root:result", "label": "Recorded pass", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/0/checks/0/result"}], "outcome": "passed", "applicability": "stale", "execution": "unattributed"},
+    {"kind": "task", "id": "task:left", "label": "Left", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/1"}], "state": "verified", "waiting_on": []},
+    {"kind": "verification", "id": "verification:left:unit-tests", "label": "Unit tests", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/1/checks/0"}], "state": "passed", "stale_reason": null},
+    {"kind": "evidence", "id": "evidence:left:result", "label": "Recorded pass", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/1/checks/0/result"}], "outcome": "passed", "applicability": "current", "execution": "unattributed"},
+    {"kind": "task", "id": "task:right", "label": "Right", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/2"}], "state": "verified", "waiting_on": []},
+    {"kind": "verification", "id": "verification:right:unit-tests", "label": "Unit tests", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/2/checks/0"}], "state": "passed", "stale_reason": null},
+    {"kind": "evidence", "id": "evidence:right:result", "label": "Recorded pass", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/2/checks/0/result"}], "outcome": "passed", "applicability": "current", "execution": "unattributed"},
+    {"kind": "task", "id": "task:join", "label": "Join", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/3"}], "state": "verified", "waiting_on": []},
+    {"kind": "verification", "id": "verification:join:unit-tests", "label": "Unit tests", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/3/checks/0"}], "state": "passed", "stale_reason": null},
+    {"kind": "evidence", "id": "evidence:join:result", "label": "Recorded pass", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/3/checks/0/result"}], "outcome": "passed", "applicability": "current", "execution": "unattributed"}
+  ],
+  "edges": [
+    {"kind": "observed_in", "from": "agent:demo-session", "to": "worktree:demo-room", "basis": [{"input": "topology", "pointer": "/agent_sessions/0/worktree_id"}]},
+    {"kind": "implements", "from": "task:root", "to": "requirement:R1", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/0/requirement_ids/0"}]},
+    {"kind": "requires_approval", "from": "task:root", "to": "approval:plan", "basis": [{"input": "snapshot", "pointer": "/review"}]},
+    {"kind": "verifies", "from": "verification:root:unit-tests", "to": "task:root", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/0/checks/0"}]},
+    {"kind": "produces", "from": "verification:root:unit-tests", "to": "evidence:root:result", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/0/checks/0/result"}]},
+    {"kind": "implements", "from": "task:left", "to": "requirement:R1", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/1/requirement_ids/0"}]},
+    {"kind": "requires_approval", "from": "task:left", "to": "approval:plan", "basis": [{"input": "snapshot", "pointer": "/review"}]},
+    {"kind": "depends_on", "from": "task:left", "to": "task:root", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/1/dependencies/0"}]},
+    {"kind": "verifies", "from": "verification:left:unit-tests", "to": "task:left", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/1/checks/0"}]},
+    {"kind": "produces", "from": "verification:left:unit-tests", "to": "evidence:left:result", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/1/checks/0/result"}]},
+    {"kind": "implements", "from": "task:right", "to": "requirement:R1", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/2/requirement_ids/0"}]},
+    {"kind": "requires_approval", "from": "task:right", "to": "approval:plan", "basis": [{"input": "snapshot", "pointer": "/review"}]},
+    {"kind": "depends_on", "from": "task:right", "to": "task:root", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/2/dependencies/0"}]},
+    {"kind": "verifies", "from": "verification:right:unit-tests", "to": "task:right", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/2/checks/0"}]},
+    {"kind": "produces", "from": "verification:right:unit-tests", "to": "evidence:right:result", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/2/checks/0/result"}]},
+    {"kind": "implements", "from": "task:join", "to": "requirement:R1", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/3/requirement_ids/0"}]},
+    {"kind": "requires_approval", "from": "task:join", "to": "approval:plan", "basis": [{"input": "snapshot", "pointer": "/review"}]},
+    {"kind": "depends_on", "from": "task:join", "to": "task:left", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/3/dependencies/0"}]},
+    {"kind": "depends_on", "from": "task:join", "to": "task:right", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/3/dependencies/1"}]},
+    {"kind": "verifies", "from": "verification:join:unit-tests", "to": "task:join", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/3/checks/0"}]},
+    {"kind": "produces", "from": "verification:join:unit-tests", "to": "evidence:join:result", "basis": [{"input": "snapshot", "pointer": "/tasks/tasks/3/checks/0/result"}]},
+    {"kind": "touches_path", "from": "task:root", "to": "file:logic", "basis": [{"input": "snapshot", "pointer": "/review/tasks/0/changes/0"}]}
+  ]
+}
