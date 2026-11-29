@@ -127,7 +127,7 @@ React·TypeScript가 탐색과 선택 시 열리는 Inspector를, PixiJS가 Room
 - **개발 브랜치:** `phase-2.7-living-workspace`
   - 오늘 체크포인트 커밋까지 원격에 일반 push했다.
   - `main`에는 병합하지 않았다.
-- **Orca 준비 worktree:** `C:/Users/lee/orca/workspaces/.orca-preparing/…`
+- **Orca 준비 worktree:** `<ORCA_WORKSPACE_ROOT>/.orca-preparing/…`
   - `242a7a6`의 detached HEAD이며 잠겨 있고 변경이 없다.
   - 별도 아트 브랜치는 아니다. 건드리지 않았다.
 
