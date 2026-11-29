@@ -213,3 +213,8 @@ React·TypeScript가 탐색과 선택 시 열리는 Inspector를, PixiJS가 Room
 8. Navigation·Ambient Behavior Engine
 
 기존 픽셀 마당과 Preview는 기능 검증용으로 유지한다. TUI 그래픽 개선은 우선순위에서 제외한다.
+
+
+## 10. Phase 2.7-R 재검수 준비
+
+§9는 2.7-R 수정 전 체크포인트다. 결함별 수정, 회귀 결과, 남은 확인은 [2.7-R 재검수 기록](ORCA_STUDIO_PHASE_2_7_R.md)에 이어 기록한다. 독립 검수 Gate는 `BLOCKED`다.

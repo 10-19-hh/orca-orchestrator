@@ -4,7 +4,7 @@
 
 이 계약은 작업·검증·검토·복구 판정을 다루는 [`snapshot@1`](snapshot-v1.md)과 별도다. 두 문서는 근거 있는 식별자로만 잇는다. 현재 둘을 잇는 Orca 필드는 없어서 Worker 연결은 `not_implemented`다.
 
-- 상태: **후보 v1, Phase 2.7 구현.** 이름·필드는 사용자 검토 전이며 화면이나 콘솔은 아직 이 문서를 쓰지 않는다.
+- 상태: **후보 v1, Phase 2.7-R 재검수 대기.** Topology Preview가 이 문서를 읽는다.
 - 구현: `src/orca_orchestrator/topology/`
   - `parse.py`: 원본 응답 → 관측
   - `tracker.py`: 관측 사이의 동일성·생애 주기, 장면 의도
@@ -13,7 +13,7 @@
   - `scenarios.py`: 합성 DEMO 장면
 - CLI: `python -m orca_orchestrator.topology`
   - `--demo SCENE`, `--recorded FILE`, `--live` 가운데 하나를 고른다.
-  - 선택 인자: `--text`, `--step N`, `--no-git`, `--save-raw FILE`
+  - 선택 인자: `--text`, `--step N`, `--no-git`. 기존 `--recorded` 파일은 읽을 수 있으며 원본 응답 내보내기는 비활성화했다.
 - 고정 예시: `tests/fixtures/topology_v1/*.json` (18개 장면). 각 파일은 그 장면의 단계별 문서 배열이다.
   - 다시 만들기: `ORCA_UPDATE_GOLDEN=1 python -m unittest discover -s tests -p test_topology.py`
 - 실제 Orca에서 무엇을 확인했는지는 [조사 보고](workspace-topology-audit.md)에 있다. 장면 의도를 펫 행동으로 옮기는 규칙은 [Ambient Agent Behavior](ambient-agent-behavior.md)에 있다.
@@ -37,19 +37,19 @@ Observation ──► TopologyTracker (이전 관측을 기억: 동일성, 누�
                  topology@1 JSON ──► (Phase 3) Visual State Adapter → Room Composer → PixiJS
 ```
 
-`--live`는 한 번 조회해 문서 하나를 낸다. 이전 관측과 비교하는 규칙(누락, 재등장, 프로세스 교체, `work_done`)은 같은 tracker로 여러 번 관측할 때만 적용된다. 반복 조회와 로컬 API 연결은 Phase 6에서 한다.
+`--live`는 한 번 조회해 문서 하나를 낸다. 이전 관측과 비교하는 규칙(누락, 재등장, 프로세스 교체, `work_done`)은 같은 tracker로 여러 번 관측할 때만 적용된다. 반복 조회는 `--topology-preview`에서 한다. 같은 관측 시각의 재입력과 그보다 오래된 관측은 마지막 문서를 바꾸지 않는다.
 
 ## 문서 구조
 
 | 필드 | 내용 |
 | --- | --- |
 | `schema` | `"orca-orchestrator/topology@1"` |
-| `mode` | `live`(이번에 조회), `recorded`(저장한 원본 응답 재생), `demo`(합성 장면) |
+| `mode` | `live`(이번에 조회), `recorded`(기존 로컬 캡처의 공개 필드 재생), `demo`(합성 장면) |
 | `demo` | 데모면 `{scenario, label, step, steps, evidence, note}`, 아니면 `null` |
 | `observed_at` · `sequence` | 이 관측의 시각(UTC `Z`)과 tracker 안의 순번 |
 | `runtime` | `health`(`connected`·`disconnected`·`cli_missing`·`timed_out`·`unreadable`·`unknown`), `connected`, `app_version`, `version_verified`(1.4.264), `error{category, code}` |
 | `capabilities[]` | 기능별 `evidence` 등급(조사 보고 기준), 이번 관측의 `availability`, 근거 요약 |
-| `sources{}` | `repositories`·`worktrees`·`terminals`·`tabs`·`agent_sessions`·`git`별 `availability`, `error`, `truncated`, `omitted_hosts`, `invalid_items` |
+| `sources{}` | `repositories`·`worktrees`·`terminals`·`tabs`·`agent_sessions`·`git`별 `availability`, `error`, `truncated`, `omitted_hosts`, `invalid_items`. Orca가 범위를 제공하면 `host_scope{reported, complete, omitted}`에 호스트별 근거를 표시한다. |
 | `summary` | `rooms`, `sessions`(종료 제외), `working`(`work`+`finishing`), `attention`, `unobservable`, `ended` |
 | `repositories[]` | `repo_id`, `display_name`, `kind`, `listed`, 처음·마지막 확인 시각 |
 | `worktrees[]` | 아래 표 참고 |
@@ -64,8 +64,8 @@ Observation ──► TopologyTracker (이전 관측을 기억: 동일성, 누�
 
 | 필드 | 의미 |
 | --- | --- |
-| `worktree_id` | Orca의 `identity.key`(`wt2:<host>:<instanceId>`). 경로가 들어 있지 않고 폴더를 옮겨도 유지된다. 이 키가 없는 호스트에서는 locator 해시 `loc:<16 hex>`를 쓴다. 이때 `identity_basis = locator_hash`이며 폴더를 옮기면 값이 바뀐다. |
-| `repo_id` · `display_name` · `branch` · `is_main` · `archived` · `host` | Orca 응답 값. `branch`는 `refs/heads/`를 뗀 이름이다. |
+| `worktree_id` | Orca의 안정적인 `identity.key`를 사용한다. Live/Recorded에서 로컬의 경로 없는 키는 유지하고 원격 키는 불투명 ID로 내보낸다. 키가 없는 경우 호스트 범위와 locator의 해시를 사용하며 폴더 이동 뒤 유지가 보장되지 않는다. |
+| `repo_id` · `display_name` · `branch` · `is_main` · `archived` · `host` | 공개 허용된 표시 값. `branch`는 `refs/heads/`를 뗀 이름이다. 원격 `host`와 저장소 ID는 불투명한 참조로 내보낸다. |
 | `lifecycle` | `active` · `missing`(Orca 목록에서 빠짐) · `removed`(Orca와 Git 모두에서 없어짐, 또는 Git이 `prunable` 표시) · `unknown` |
 | `git` | `listed`, `prunable`, `branch_matches`. Git 교차 확인 결과이며 해당 저장소를 조회하지 못하면 `null`이다. |
 | `arrival` | 처음 관측된 순서. 방 배치를 안정적으로 유지하는 데 쓴다. |
@@ -75,11 +75,11 @@ Observation ──► TopologyTracker (이전 관측을 기억: 동일성, 누�
 
 | 필드 | 의미 |
 | --- | --- |
-| `pane_key` | `<tabId>:<leafId>`. Orca가 에이전트 행과 패널을 잇는 키 |
+| `pane_key` | `<tabId>:<leafId>`. Worktree로 범위가 정해진 패널 키. Live/Recorded의 탭·leaf ID는 불투명한 참조다. |
 | `listed` · `connected` · `orphaned` | 목록 포함 여부와 PTY 연결 |
 | `incarnation_id` · `incarnation_changed` | 그 패널에서 실행 중인 프로세스 세대. 바뀌었으면 새 프로세스다. |
 | `agent_identity` | 호스트가 본 **에이전트 종류**. 세션 식별이 아니며 같은 종류의 패널 둘이 같은 값을 갖는다. |
-| `exit_reported` · `exit_cause` | Orca가 `exitCause`를 보고했는지. 1.4.264 계약에만 있고 실제로는 관측하지 못했다. |
+| `exit_reported` · `exit_cause` | 현재 터미널 조회의 PTY 종료 원인 분류. `unknown` 등은 세션 종료 근거가 될 수 없다. |
 | `role` | `agent_session`(세션이 열려 있음) 또는 `terminal_device`(일반 터미널) |
 | `session_ids` | 이 패널에 열린 세션 |
 
@@ -87,12 +87,12 @@ Observation ──► TopologyTracker (이전 관측을 기억: 동일성, 누�
 
 | 필드 | 의미 |
 | --- | --- |
-| `session_id` · `identity` | Orca `orcaSessionId`면 `basis = orca_session_id`, `confirmed = true`다. ID가 아직 없으면 임시 ID `prov:<16 hex>`를 쓴다. 이때 `basis`는 `pane_incarnation`(패널과 프로세스 세대) 또는 `pane_only`이고 `confirmed = false`다. |
+| `session_id` · `identity` | 호스트·종류·Orca 세션 ID로 범위가 정해지면 `basis = orca_session_id`, `confirmed = true`다. Live/Recorded의 `session_id`는 화면용 불투명 참조다. 범위가 불명확하면 `host_unknown`, ID가 없으면 `pane_incarnation` 또는 `pane_only`이며 `confirmed = false`다. |
 | `kind` | `terminal` · `chat` |
 | `provider` · `provider_basis` · `agent_type` | `claude`·`codex`·`other`·`unknown`과 근거. 근거는 `orca_agent_type`(agent 행) 또는 `terminal_agent_identity`(패널의 종류 힌트), 없으면 `none`. 제목은 쓰지 않는다. |
-| `places[]` | 열린 패널(`pane_key`, `tab_id`, `incarnation_id`). 두 패널에서 재개된 세션은 두 곳이다. |
+| `places[]` | 패널 참조(`pane_key`, `tab_id`, `incarnation_id`). 기본 Worktree와 다른 경우 패널의 `worktree_id`를 포함한다. 부분 조회에서 유지한 과거 참조는 `observed_now: false`다. |
 | `lifecycle` | `active` · `missing` · `ended` · `unknown` (아래 규칙) |
-| `end_evidence` · `ended_at` | `terminal_exit` 또는 `worktree_removed`. `ended`일 때만 값이 있다. |
+| `end_evidence` · `ended_at` | Live/Recorded에서는 현재 `null`이다. 합성 Demo에서 `ended`일 때 `terminal_exit`를 사용한다. |
 | `activity` · `last_activity` | Orca가 보고한 `working`·`blocked`·`waiting`·`done`. 이번에 관측하지 못하면 `unknown`이고 마지막 값은 `last_activity`에 남는다. |
 | `activity_detail` | 항상 `null`. Thinking·Coding·Building을 구분하는 필드가 없다. |
 | `connection` | 패널 PTY와 Runtime 연결: `connected` · `disconnected` · `unknown` |
@@ -104,18 +104,13 @@ Observation ──► TopologyTracker (이전 관측을 기억: 동일성, 누�
 
 ## 동일성과 생애 주기 규칙
 
-1. 세션의 동일성은 Orca `orcaSessionId`다. 같은 ID의 행이 여러 개면 펫 하나에 `places`가 여럿이다.
-2. 같은 Provider의 세션은 Provider로 합치지 않는다. Codex 셋이면 자리와 펫이 셋이다.
-3. 에이전트 행이 없는 패널은 `terminal_device`다. `agentIdentity`가 있어도 세션을 만들지 않는다. 탭·패널 제목은 내보내지도 판정에 쓰지도 않는다.
-4. ID 없는 행의 임시 ID에는 패널의 프로세스 세대가 들어간다. 같은 패널에 새 세대가 오면 새 임시 세션이 된다. 이전 세션과 합치지 않고 `possible_predecessor`로만 남긴다.
-5. 같은 `orcaSessionId`가 누락이나 재연결 뒤 다시 보이면 같은 세션이다(`reappeared`). 프로세스 세대가 바뀌었으면 `incarnation_changed`를 표시한다.
-6. 완전한 목록에서 빠지면 `missing`, 실패하거나 잘린 목록에서 빠지면 `unknown`이다. 둘 다 종료가 아니며 자리와 펫을 유지한다.
-7. `ended`에는 명시적 근거가 필요하다.
-   - 세션이 열려 있던 모든 패널이 같은 프로세스 세대로 `exitCause`를 보고하거나,
-   - 그 Worktree가 삭제로 확인돼야 한다(Orca와 Git 모두에서 없어지거나 Git이 `prunable` 표시).
-8. Runtime 연결이 끊기면 목록 명령을 묻지 않는다. 모든 출처는 `unknown`, 모든 세션은 `unknown`·`disconnected`가 되고 자리는 유지된다.
-9. 종료된 세션은 기본 10분 동안 문서에 남는다. 화면이 퇴장 연출을 놓치지 않게 하기 위해서다.
-10. 이름이나 목록 순서로 ID를 만들지 않는다. 방 배치는 `arrival`로 안정적으로 유지한다.
+1. 명시된 agent 행의 `hostId`가 우선한다. 없으면 같은 패널의 명시된 `executionHostId` 또는 현재 조회에서 유일하고 범위가 확인된 Worktree 호스트를 사용한다. 불명확한 행은 다른 호스트나 패널의 세션으로 합치지 않는다.
+2. 확정 키는 고정 Live 조회 대상 안의 **호스트 + 세션 종류 + `orcaSessionId`**다. Worktree, 탭, 제목, Provider 및 PTY incarnation은 키에 포함하지 않는다. 같은 Provider라도 세션 ID가 다르면 별도다. Runtime ID는 일회 조회 중 응답 출처가 바뀌었는지 검사한다. 한 Live 피드의 고정 대상에서 같은 확정 키가 돌아오면 자리를 유지한다. Legacy Recorded의 보고된 Runtime ID가 바뀌면 별도 관측 구간으로 시작한다.
+3. ID 없는 행은 현재 위치와 관측된 PTY incarnation으로 임시 표현을 만든다. 터미널 조회가 실패해 incarnation이 비면 기존 자리를 관측 불가로 유지한다. 같은 위치와 incarnation에서 한 개의 확정 ID가 나타나면 자리 참조를 이어받을 수 있다. 이는 이전 대화의 ID가 확인됐다는 뜻이 아니다. 패널의 종류 힌트만으로 에이전트 행을 만들지 않는다.
+4. 성공한 행은 다른 호스트나 다른 조회가 실패해도 사용한다. 해당 호스트가 목록 범위에 있고 잘림·잘못된 항목이 없을 때의 부재는 `missing`이다. 범위가 누락·생략됐거나 목록이 잘렸거나 실패했으면 `unknown`이다. 서로 다른 호스트의 동일 패널 키는 각각의 Worktree로 구분한다.
+5. `exitCause`, 패널·Worktree 삭제, Agent 목록에서의 부재는 Live/Recorded 세션의 종료 증거로 사용하지 않는다. Orca의 관측 가능한 목록은 모든 대화의 수명 주기 이벤트를 제공하지 않는다. 실제 세션 수준의 증거가 제공될 때까지 `ended` 전이는 합성 Demo에만 있다. 합성 종료 결과는 기본 10분 보존한다.
+6. 현재 상태를 볼 수 없으면 `activity=unknown`과 `presentation.intent=unobservable`을 표시하고 마지막 상태·시각을 별도로 남긴다. 종료 근거가 없는 세션은 피드가 유지되는 동안 자리를 보존하되 작업 중으로 세지 않는다. 오래된 agent 상태는 마지막 상태를 덮어쓰지 않는다.
+7. Live/Recorded는 WorkerLink를 받지 않는다. Demo는 합성으로 표시된 연결만 쓴다. 로컬 검증은 topology 입력이 아니다.
 
 ## 장면 의도 (`presentation.intent`) — 위에서부터 처음 맞는 것
 
@@ -139,7 +134,7 @@ Observation ──► TopologyTracker (이전 관측을 기억: 동일성, 누�
 - Git 원격 주소, 소유자, 사용자 이름
 - 오류 메시지와 argv
 
-`--save-raw`로 저장한 원본 응답에는 이 값들이 그대로 들어 있다. 공유하지 않는다.
+Live CLI의 기존 `--save-raw` 옵션은 조회와 파일 쓰기 전에 거부한다. 기존 로컬 캡처는 크기를 제한하고 Recorded의 같은 공개 필드 검사를 거쳐 재생한다. 의미가 정의된 오류 코드만 내보내며 오류 원문, 실행 인자, 예상 밖 값은 그대로 전달하지 않는다. 저장소·Worktree 표시명과 브랜치는 계약상 공개 필드이므로 공유하려는 문서에 해당 이름을 포함해도 되는지 확인해야 한다.
 
 ## 고정 예시
 
@@ -155,7 +150,7 @@ Observation ──► TopologyTracker (이전 관측을 기억: 동일성, 누�
 | `terminals-and-agents` | 일반 터미널(종류 힌트만 있는 패널 포함)과 세션 혼재 |
 | `unknown-provider` | `agent` 없음 → `unknown`, 다른 종류 → `other` |
 | `new-session` | 새 세션의 `presentation.new` |
-| `session-ended` | `exitCause`로 종료 확인 → `exit` |
+| `session-ended` | 종료 이벤트를 가정한 합성 장면 → `exit` |
 | `disconnected` | 연결 끊김: 자리 유지, `unknown` |
 | `session-missing` | 누락(`missing`) 후 같은 ID 재등장 |
 | `reconnect-unconfirmed` | 재연결 후 ID 없는 세션은 합치지 않음, ID 있는 세션은 `incarnation_changed` |
@@ -165,7 +160,7 @@ Observation ──► TopologyTracker (이전 관측을 기억: 동일성, 누�
 
 ## Snapshot v1과의 관계
 
-- `snapshot@1`의 스키마·필드·고정 예시 12개는 바꾸지 않았다.
+- `snapshot@1`의 스키마·필드·고정 예시 12개를 유지한다. 비정형 CLI 오류 코드와 상태 문자열은 공개 허용 값이 아니면 `null`로 투영한다.
 - 상태 화면(`python -m orca_orchestrator`)과 콘솔은 topology 모듈을 불러오지 않는다. topology 조회 실패는 기존 화면에 영향을 주지 않는다(`IsolationTest`).
 - 마스코트 카탈로그(`snapshot.mascots`)는 계속 표현용 동반자다. 세션 펫은 이 문서의 `agent_sessions`에서만 생긴다.
 - 화면이 두 문서를 함께 쓸 때 Worker 기록(`snapshot.workers.recorded`)을 펫에 붙이려면 근거가 필요하다. Dispatch와 패널을 잇는 근거다. 1.4.264에는 없으므로 Worker 상태는 공용 검토 보드에 표시한다.
