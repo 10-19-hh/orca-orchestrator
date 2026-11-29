@@ -84,7 +84,7 @@ The [`phase-2.7-living-workspace`](https://github.com/10-19-hh/orca-orchestrator
 
 - **Workspace topology (`topology@1`).** Read-only discovery of the repositories, worktrees, tabs, terminal panes and agent sessions that Orca and Git report. It is exported as JSON with paths, terminal handles, titles and conversation text left out.
 - **Session identity and lifecycle tracking.** A tracker follows sessions across polls. A session that disappears is marked `missing` or `unknown` instead of being dropped, and is meant to count as ended only on explicit evidence. The independent review found cases where the current code breaks this rule, so this is still work in progress.
-- **Live / Recorded / Demo sources.** A single read-only live poll, replay of saved responses, and 18 synthetic demo scenes.
+- **Live / Recorded / Demo sources.** *Live* polls the running Orca read-only and is the only source that reflects real sessions. *Recorded* replays previously saved responses. *Demo* plays 18 synthetic scenes. Recorded and Demo output is never evidence of current live state.
 - **Topology Preview.** An experimental office view with one room per worktree, and one desk and one mascot per observed session.
 
 ## Orca Studio
@@ -293,7 +293,7 @@ For the file formats, see [`demo_task_plan.json`](src/orca_orchestrator/fixtures
 
 Run `python -m orca_orchestrator` in an Orca terminal tab. It runs only `status --json` and `orchestration run-current --json`. It finds the Orca CLI through `ORCA_CLI_COMMAND`, the Windows default install path, or the `ORCA_CLI_BIN_DIR` that Orca terminals set. It never looks on `PATH`. The coordinator binding comes from the `ORCA_TERMINAL_HANDLE` that Orca provides.
 
-The verified CLI version is Orca 1.4.264. A read-only `--once` check was also recorded in an Orca 1.4.268 terminal on macOS, which the screen labels as an unverified version. Live mode was not re-run for this README update.
+The verified CLI version is Orca 1.4.264. The project notes also report an earlier read-only `--once` check in an Orca 1.4.268 terminal on macOS, which the screen labels as an unverified version. Live mode was not re-run for this README update. All screenshots in this README come from demo mode; no live-session screenshot is published.
 
 ### Development branch preview
 
@@ -415,7 +415,12 @@ On the development branch only:
 
 ## Contributing
 
-There is no contributing guide yet. The project is in early development and its scope changes quickly, so please open an issue to discuss a change before sending a pull request.
+There is no separate contributing guide yet.
+
+- **Large changes** (new features, architecture, data contracts such as `snapshot@1` or `topology@1`): open an issue to discuss the change before sending a pull request.
+- **Small changes** (bug fixes, documentation fixes and clarifications): pull requests are welcome directly.
+
+Keep the project's safety boundaries in place. That means no code path that dispatches Workers without the existing gate and approvals, no committed credentials, and no machine-specific paths in documents or fixtures.
 
 ## License
 
