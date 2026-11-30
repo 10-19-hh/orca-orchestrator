@@ -73,8 +73,7 @@
 ```powershell
 # 읽기 전용 한 번 조회 (텍스트 요약)
 python -m orca_orchestrator.topology --live --text
-# 원본 응답 저장 후 재생: 저장 파일에는 경로·제목이 들어 있으니 공유하지 않는다
-python -m orca_orchestrator.topology --live --save-raw $env:TEMP\topology-raw.json
+# 기존 로컬 캡처가 있는 경우에만 공개 필드로 재생
 python -m orca_orchestrator.topology --recorded $env:TEMP\topology-raw.json --text
 ```
 
@@ -88,3 +87,8 @@ python -m orca_orchestrator.topology --recorded $env:TEMP\topology-raw.json --te
 6. **조회 비용**: 반복 조회 간격별 응답 시간, `truncated`가 나오는 Worktree 수(`--limit` 기본값)
 
 각 단계는 사용자가 직접 동작을 만들고, 이 도구는 읽기만 한다.
+
+
+## 8. Phase 2.7-R 관측 정책
+
+이 문서의 수량과 실행 기록은 1.4.264 당시의 기록이다. 2.7-R은 `exitCause`를 PTY 증거로만 사용하고, 호스트별 관측 범위와 세션 종료를 분리한다. 현재 동작과 macOS 1.4.280 실측 범위는 [2.7-R 재검수 기록](ORCA_STUDIO_PHASE_2_7_R.md)을 따른다.

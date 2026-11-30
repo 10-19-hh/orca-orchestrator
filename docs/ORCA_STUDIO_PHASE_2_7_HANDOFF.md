@@ -127,7 +127,7 @@ React·TypeScript가 탐색과 선택 시 열리는 Inspector를, PixiJS가 Room
 - **개발 브랜치:** `phase-2.7-living-workspace`
   - 오늘 체크포인트 커밋까지 원격에 일반 push했다.
   - `main`에는 병합하지 않았다.
-- **Orca 준비 worktree:** `C:/Users/lee/orca/workspaces/.orca-preparing/…`
+- **Orca 준비 worktree:** `<ORCA_WORKSPACE_ROOT>/.orca-preparing/…`
   - `242a7a6`의 detached HEAD이며 잠겨 있고 변경이 없다.
   - 별도 아트 브랜치는 아니다. 건드리지 않았다.
 
@@ -213,3 +213,20 @@ React·TypeScript가 탐색과 선택 시 열리는 Inspector를, PixiJS가 Room
 8. Navigation·Ambient Behavior Engine
 
 기존 픽셀 마당과 Preview는 기능 검증용으로 유지한다. TUI 그래픽 개선은 우선순위에서 제외한다.
+
+
+## 10. Phase 2.7-R 재검수 준비
+
+§9는 2.7-R 수정 전 체크포인트다. 결함별 수정, 회귀 결과, 남은 확인은 [2.7-R 재검수 기록](ORCA_STUDIO_PHASE_2_7_R.md)에 이어 기록한다. 독립 검수 Gate는 `BLOCKED`다.
+
+### 향후 main 병합 시 확인할 사항
+
+README 작업 완료 후 이 인계의 `main` 보고 기준은 `a5a85cc`다. §9의 `242a7a6`은 당시 통합 및 준비 worktree의 증거다. 독립 재검수 코드 기준선은 `784ec0d`, 기존 재검수 인계 기준선은 `e2ba93a`다. 이후 경로 비식별화와 이 체크리스트 반영은 문서 전용 변경이다. Phase 2.7-R은 `BLOCKED`이며 독립 재검수 통과 기록과 별도 사용자 병합 승인 후에만 일반 merge 또는 PR을 진행한다.
+
+[main 병합 체크리스트 (`a5a85cc`)](https://github.com/10-19-hh/orca-orchestrator/blob/a5a85ccedaa1980be615483a07b98e8be5ad9ca0/docs/PHASE_2_7_MERGE_CHECKLIST.md)를 병합 시점에 다시 확인한다.
+
+- `main`의 영문 `README.md` 구조를 유지하고, 개발 브랜치에서 추가한 한국어 Studio·Workspace Topology·Topology Preview 안내는 `README.ko.md`로 옮긴다. 영문 README의 개발 브랜치 안내, 절대 링크, 기능 상태 표와 로드맵은 실제 병합 결과에 맞춘다.
+- 이 문서의 §1 Worker 상태 및 복구 링크와 §8 실행·과금·승인 경계 링크를 `README.ko.md`로 바꾼다. 다른 한국어 링크도 검색하고 상대 링크, 앵커, 이미지 경로, Mermaid 구문을 검증한다.
+- 병합 결과에서 양쪽 README의 사용법과 `--help`를 대조한다. `--save-raw` 거부를 반영하고, Demo는 직접 실행해 확인한다. Live 확인은 별도 승인된 읽기 전용 조회로만 진행한다. 전체 회귀와 `git diff --check`를 실행하고 결과와 환경을 기록한다.
+- README의 게이트와 사용자에게 보이는 제약을 독립 검수 기록에 맞춘다. 화면 캡션에는 Demo·Recorded·Live 출처를 표시한다. Live 화면은 사용자 승인과 민감 정보 점검을 거쳐 사용하고, 제품 소개에는 승인된 콘셉트 아트만 출처와 함께 넣는다.
+- 최종 병합 결과에서 경로와 개인 식별자를 다시 점검한다. 비식별화 전 경로는 `3d59272` 이력에 남아 있다. 이력 재작성, force push, reset, 다른 작업자의 변경 stash는 하지 않는다.

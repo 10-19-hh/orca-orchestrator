@@ -23,26 +23,37 @@ Errors keep only their category and code; messages and argv are dropped.
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
-from ..orca.adapter import OrcaCliAdapter
+from ..orca.adapter import OrcaCliAdapter, TOPOLOGY_READ_TAILS, resolve_cli
 from ..orca.errors import OrcaAdapterError
-from ..orca.runner import CommandLaunchError, CommandResult, CommandRunner, CommandTimeout, SubprocessRunner
+from ..orca.runner import (
+    BoundedCommandRunner,
+    CommandLaunchError,
+    CommandOutputTooLarge,
+    CommandResult,
+    CommandRunner,
+    CommandTimeout,
+)
 from ..tasks.codebase import git_environment
 from .model import SourceError
 from .parse import RawObservation, Reply, parse_repos
 
-TOPOLOGY_TAILS: dict[str, tuple[str, ...]] = {
-    "status": ("status", "--json"),
-    "repos": ("repo", "list", "--json"),
-    "worktrees": ("worktree", "list", "--json"),
-    "terminals": ("terminal", "list", "--include-visual-layouts", "--json"),
-    "agents": ("agent", "list", "--json"),
-}
+TOPOLOGY_TAILS = TOPOLOGY_READ_TAILS
 GIT_TAIL = ("worktree", "list", "--porcelain")
 DEFAULT_TIMEOUT_SECONDS = 10.0
 GIT_TIMEOUT_SECONDS = 10.0
+MAX_REPLY_BYTES = 4 * 1024 * 1024
+
+
+def _bounded(result: CommandResult) -> CommandResult:
+    if any(len(pipe) > MAX_REPLY_BYTES or len(pipe.encode("utf-8")) > MAX_REPLY_BYTES
+           for pipe in (result.stdout, result.stderr)):
+        raise CommandOutputTooLarge()
+    return result
 
 
 class TopologyCommandRefused(PermissionError):
@@ -52,34 +63,38 @@ class TopologyCommandRefused(PermissionError):
 class TopologyReadOnlyRunner:
     """Lets exactly the topology read commands through; anything else raises before running."""
 
-    def __init__(self, inner: CommandRunner) -> None:
+    def __init__(self, inner: CommandRunner, executable: Callable[[], str] | None = None) -> None:
         self._inner = inner
+        self._executable = executable or (lambda: "orca")
 
     def run(self, argv: Sequence[str], *, timeout: float, cwd: str | None = None) -> CommandResult:
         tail = tuple(argv[1:])
-        if tail not in TOPOLOGY_TAILS.values():
-            raise TopologyCommandRefused(f"topology discovery refused: {' '.join(tail)}")
-        return self._inner.run(argv, timeout=timeout, cwd=cwd)
+        if not argv or argv[0] != self._executable() or tail not in TOPOLOGY_TAILS.values():
+            raise TopologyCommandRefused("topology discovery refused a command")
+        return _bounded(self._inner.run(argv, timeout=timeout, cwd=cwd))
 
 
 def is_git_worktree_list(argv: Sequence[str]) -> bool:
     return (len(argv) == 7 and tuple(argv[:4]) == ("git", "--no-optional-locks", "-C", argv[3])
-            and bool(argv[3]) and tuple(argv[4:]) == GIT_TAIL)
+            and os.path.isabs(argv[3]) and not argv[3].startswith(("//", "\\\\"))
+            and "\x00" not in argv[3] and tuple(argv[4:]) == GIT_TAIL)
 
 
 class GitWorktreeReader:
     """``git worktree list --porcelain`` in one repository; nothing else."""
 
     def __init__(self, runner: CommandRunner | None = None, timeout: float = GIT_TIMEOUT_SECONDS) -> None:
-        self._runner = runner if runner is not None else SubprocessRunner(git_environment())
+        self._runner = runner if runner is not None else BoundedCommandRunner(MAX_REPLY_BYTES, git_environment())
         self._timeout = timeout
 
     def read(self, repo_path: str) -> Reply:
         argv = ("git", "--no-optional-locks", "-C", repo_path, *GIT_TAIL)
         if not is_git_worktree_list(argv):
-            raise TopologyCommandRefused("git argv")
+            return Reply(error=SourceError("invalid_git_path"))
         try:
-            result = self._runner.run(argv, timeout=self._timeout)
+            result = _bounded(self._runner.run(argv, timeout=self._timeout))
+        except CommandOutputTooLarge:
+            return Reply(error=SourceError("response_too_large"))
         except CommandTimeout:
             return Reply(error=SourceError("timeout"))
         except CommandLaunchError:
@@ -103,16 +118,33 @@ class TopologyDiscovery:
                  timeout: float = DEFAULT_TIMEOUT_SECONDS, environ: Mapping[str, str] | None = None,
                  git: GitWorktreeReader | None | bool = True,
                  clock: Callable[[], datetime] | None = None) -> None:
-        inner = runner if runner is not None else SubprocessRunner()
-        self._adapter = OrcaCliAdapter(TopologyReadOnlyRunner(inner), cli_path, timeout=timeout, environ=environ)
+        env = dict(os.environ if environ is None else environ)
+        if cli_path is None and not any(env.get(k) for k in ("ORCA_CLI_COMMAND", "ORCA_CLI_BIN_DIR")):
+            bundled = Path("/Applications/Orca.app/Contents/Resources/bin/orca")
+            if bundled.is_file() and environ is None:
+                cli_path = str(bundled)
+        inner = runner if runner is not None else BoundedCommandRunner(MAX_REPLY_BYTES, env)
+
+        def executable() -> str:
+            return resolve_cli(cli_path, env)
+
+        self._adapter = OrcaCliAdapter(TopologyReadOnlyRunner(inner, executable), cli_path,
+                                       timeout=timeout, environ=env)
+        endpoint = env.get("ORCA_ENVIRONMENT")
+        if env.get("ORCA_PAIRING_CODE") or endpoint not in (None, "", "local"):
+            git = False  # A paired server's repo paths do not address this local filesystem.
         if git is True:
             git = GitWorktreeReader()
         self._git = git or None
         self._clock = clock or (lambda: datetime.now(timezone.utc).replace(microsecond=0))
 
-    def _ask(self, name: str) -> Reply:
+    def _ask(self, name: str, runtime_id: str | None = None) -> Reply:
         try:
-            return Reply(self._adapter.read(TOPOLOGY_TAILS[name]))
+            return Reply(self._adapter.read(TOPOLOGY_TAILS[name], expected_runtime_id=runtime_id))
+        except CommandOutputTooLarge:
+            return Reply(error=SourceError("response_too_large"))
+        except (ValueError, RecursionError):
+            return Reply(error=SourceError("invalid_response"))
         except OrcaAdapterError as exc:
             return Reply(error=_error(exc))
 
@@ -124,8 +156,9 @@ class TopologyDiscovery:
         connected = (isinstance(runtime, Mapping) and runtime.get("reachable") is True
                      and runtime.get("state") == "ready" and runtime.get("connectionState") == "connected")
         if connected:
+            runtime_id = runtime.get("runtimeId")
             for name in ("repos", "worktrees", "terminals", "agents"):
-                replies[name] = self._ask(name)
+                replies[name] = self._ask(name, runtime_id if isinstance(runtime_id, str) else None)
             if self._git is not None:
                 replies["git"] = self._git_replies(replies["repos"])
         return RawObservation(at, replies)

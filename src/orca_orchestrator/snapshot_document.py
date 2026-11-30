@@ -32,12 +32,14 @@ document lists them under ``not_included``.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from typing import Any
 
 from .console.sprites import PET_NAMES, WORKER_ACTIONS
 from .console.yard import MOOD_MARKS, YardInput, derive_requests, yard_model
 from .orca.dispatch import Provider
+from .orca.errors import BINDING_ERROR_CODES, RUNTIME_UNAVAILABLE_CODES
 from .tasks import BoardState, TaskBoard
 from .tasks.flow import STALE_TEXT
 from .tasks.handoff import EXECUTOR_LOCAL, WORKER_RUN_PREFIX
@@ -79,6 +81,15 @@ def _section(source: str, judgment: str, availability: str = AVAILABLE, **fields
 # --- Orca -------------------------------------------------------------------------------------
 
 
+_PUBLIC_CLI_CODES = BINDING_ERROR_CODES | RUNTIME_UNAVAILABLE_CODES | {"run_not_found", "run_unknown"}
+_RUNTIME_STATES = frozenset({"ready", "not_running", "starting", "graph_not_ready", "stale_bootstrap", "unreachable"})
+_CONNECTION_STATES = frozenset({"connected", "disconnected", "connecting", "unreachable", "unknown"})
+
+
+def _cli_code(code: str | None) -> str | None:
+    return code if code in _PUBLIC_CLI_CODES else None
+
+
 def _runtime(snap: s.Snapshot, source: str) -> dict[str, Any]:
     view = snap.runtime
     status = None
@@ -86,14 +97,16 @@ def _runtime(snap: s.Snapshot, source: str) -> dict[str, Any]:
         st = view.status
         status = {
             "app_running": st.app_running,
-            "runtime_state": st.runtime_state,
+            "runtime_state": st.runtime_state if st.runtime_state in _RUNTIME_STATES else None,
             "runtime_reachable": st.runtime_reachable,
-            "connection_state": st.connection_state,
-            "app_version": st.app_version,
+            "connection_state": st.connection_state if st.connection_state in _CONNECTION_STATES else None,
+            "app_version": (st.app_version if st.app_version and
+                            re.fullmatch(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(?:-(?:rc|beta)\.[0-9]{1,4})?",
+                                         st.app_version) else None),
             "version_verified": st.version_pinned,
             "connected": st.connected,
         }
-    error = None if view.error is None else {"category": view.error.category, "code": view.error.code}
+    error = None if view.error is None else {"category": view.error.category, "code": _cli_code(view.error.code)}
     availability = AVAILABLE if view.status is not None else UNAVAILABLE
     return _section(source, OBSERVED, availability, health=view.health, status=status, error=error)
 
@@ -110,7 +123,7 @@ def _run(snap: s.Snapshot, source: str) -> dict[str, Any]:
     return _section(source, OBSERVED, availability, state=view.state,
                     run_id=view.run.run_id if view.run else None,
                     objective=view.run.objective if view.run else None,
-                    error_code=view.error_code)
+                    error_code=_cli_code(view.error_code))
 
 
 def _dispatch(snap: s.Snapshot, source: str) -> dict[str, Any]:

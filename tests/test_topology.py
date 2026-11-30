@@ -77,6 +77,15 @@ SENTINELS = ("secret", "PREVIEW TEXT", "ASSISTANT TEXT", "term_example", "/examp
              "@@", "::")
 
 
+def legacy_recording(raw: RawObservation) -> dict:
+    """Synthetic fixture in the former capture format; never saves observed data."""
+    replies = {}
+    for name, reply in raw.replies.items():
+        error = None if reply.error is None else {"category": reply.error.category, "code": reply.error.code}
+        replies[name] = {"result": reply.result, "error": error} if reply.asked else None
+    return {"observations": [{"at": raw.at.isoformat(), "replies": replies}]}
+
+
 def scene_docs(name: str) -> list[dict]:
     return topo_cli.demo_documents(name)
 
@@ -585,7 +594,7 @@ class ProcessAndRoomEndTest(unittest.TestCase):
                 docs = run_mode([first, sc.Step([sc.W1], git_worktrees=[sc.W1])])
                 w = docs[1]["worktrees"][1]
                 self.assertIsNone(w["git"]["listed"])
-                self.assertEqual(w["lifecycle"], "missing")
+                self.assertEqual(w["lifecycle"], "unknown")
 
     def test_uncertain_path_forms_never_confirm_a_removal(self):
         for odd in ("//server/share/example-wt", "\\\\server\\share\\example-wt", "\\\\?\\C:\\example\\wt",
@@ -755,8 +764,7 @@ class IsolationTest(unittest.TestCase):
         import tempfile
 
         raw = sc.raw(sc.Step([sc.W1]), sc.START)
-        data = {"observations": [{"at": raw.at.isoformat(), "replies": {
-            k: topo_cli._reply_to_json(v) for k, v in raw.replies.items()}}]}
+        data = legacy_recording(raw)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "capture.json"
             path.write_text(json.dumps(data), encoding="utf-8")

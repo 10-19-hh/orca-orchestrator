@@ -438,3 +438,6 @@ https://github.com/surlymochan/swrm
 ### Orca Studio 체크포인트 (2026-11-29)
 
 Workspace Topology(`topology@1`, 읽기 전용)와 Topology Preview(`--topology-preview`)는 `phase-2.7-living-workspace` 브랜치에 있다. 독립 검수 Gate는 BLOCKED이며 Phase 2.7-R 복구가 남았다. 상세는 [ORCA_STUDIO_PHASE_2_7_HANDOFF.md §9](ORCA_STUDIO_PHASE_2_7_HANDOFF.md#9-end-of-day-checkpoint-2026-11-29).
+
+
+Phase 2.7-R의 수정 및 근거는 [재검수 기록](ORCA_STUDIO_PHASE_2_7_R.md)에 있다. Live의 PTY 종료와 Worktree 부재는 Agent Session 종료로 판정하지 않는다. 독립 검수 원문 대조와 실제 세션 수명 주기 검증은 아직 열려 있다.

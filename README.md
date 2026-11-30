@@ -952,6 +952,8 @@ python -m orca_orchestrator.topology --live --text                 # 실제 Orca
 
 ### Topology Preview (픽셀 사무실 미리보기)
 
+Phase 2.7-R 변경과 검증 범위는 [재검수 기록](docs/ORCA_STUDIO_PHASE_2_7_R.md)에 있습니다. Live에서는 패널 종료나 조회 실패를 세션 종료로 처리하지 않으며, 원본 조회 응답 내보내기는 지원하지 않습니다.
+
 기존 픽셀 마당의 그림과 움직임을 그대로 써서, Orca가 보고하는 세션을 사무실로 보여 주는 별도 화면입니다. 기존 마당(`python -m orca_orchestrator`)은 바뀌지 않습니다.
 
 ```powershell

@@ -116,6 +116,7 @@ class IdentityBasis(str, Enum):
     ORCA_SESSION_ID = "orca_session_id"      # Orca's own session ID: the identity
     PANE_INCARNATION = "pane_incarnation"    # no ID yet: provisional, pane + process incarnation
     PANE_ONLY = "pane_only"                  # no ID and no terminal row: provisional, pane only
+    HOST_UNKNOWN = "host_unknown"            # Orca ID without host scope: place-local only
 
 
 class ProviderBasis(str, Enum):
@@ -141,6 +142,13 @@ class SourceView:
     invalid_items: int = 0
     truncated: bool = False
     omitted_hosts: int = 0
+    covered_host_ids: frozenset[str] = frozenset()
+    omitted_host_ids: frozenset[str] = frozenset()
+    answered_repo_ids: frozenset[str] = frozenset()
+
+    def covers(self, host: str | None) -> bool:
+        return (self.usable and not self.truncated and not self.invalid_items
+                and host in self.covered_host_ids and host not in self.omitted_host_ids)
 
     @property
     def usable(self) -> bool:
@@ -157,6 +165,7 @@ class RuntimeView:
     app_version: str | None = None
     connected: bool = False
     error: SourceError | None = None
+    runtime_id: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -195,6 +204,7 @@ class TerminalObs:
     exit_proof: "ExitProof | None" = None
     liveness: str | None = None        # verdict, when the host reports it
     last_output_at: int | None = None
+    host: str | None = None
 
 
 @dataclass(frozen=True)
@@ -235,6 +245,7 @@ class AgentRowObs:
     locator: str = field(repr=False)
     pane_key: str = ""
     updated_at: int | None = None
+    host: str | None = None
 
 
 @dataclass(frozen=True)
@@ -338,6 +349,8 @@ class Place:
     pane_key: str
     tab_id: str | None
     incarnation_id: str | None
+    worktree_id: str | None = None
+    observed_now: bool = True
 
 
 @dataclass
@@ -358,6 +371,8 @@ class SessionState:
     last_activity: Activity = Activity.UNKNOWN
     previous_activity: Activity = Activity.UNKNOWN
     activity_updated_at: int | None = None
+    host: str | None = field(default=None, repr=False)
+    orca_id: str | None = field(default=None, repr=False)
     connection: Connection = Connection.UNKNOWN
     missing_since: datetime | None = None
     ended_at: datetime | None = None

@@ -20,8 +20,9 @@ Windows host on 2026-11-29) and the v1.4.264 contract sources named in
 
 from __future__ import annotations
 
-import hashlib
 import re
+
+import hashlib
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable, Mapping
@@ -43,6 +44,7 @@ from .model import (
 )
 
 SOURCES = ("status", "repos", "worktrees", "terminals", "agents", "git")
+MAX_LAYOUT_DEPTH = 64
 
 
 class Shape(Exception):
@@ -102,38 +104,42 @@ def _list(result: Mapping[str, Any], key: str) -> list:
     return value
 
 
-def _scope(result: Mapping[str, Any]) -> tuple[bool, int]:
+def _scope(result: Mapping[str, Any]) -> tuple[bool, frozenset[str], frozenset[str]]:
     truncated = result.get("truncated")
     if truncated is not None and not isinstance(truncated, bool):
         raise Shape("truncated")
-    omitted = 0
     scope = result.get("hostScope")
-    if scope is not None:
-        if not isinstance(scope, Mapping):
-            raise Shape("hostScope")
-        hosts = scope.get("omittedHostIds", [])
-        if not isinstance(hosts, list):
-            raise Shape("omittedHostIds")
-        omitted = len(hosts)
-    return bool(truncated), omitted
+    if scope is None:
+        return bool(truncated), frozenset(), frozenset()
+    if not isinstance(scope, Mapping):
+        raise Shape("hostScope")
+    return bool(truncated), _hosts(scope, "hostIds"), _hosts(scope, "omittedHostIds")
+
+
+def _hosts(scope: Mapping[str, Any], field: str) -> frozenset[str]:
+    hosts = scope.get(field, [])
+    if not isinstance(hosts, list) or not all(isinstance(h, str) and h for h in hosts):
+        raise Shape(field)
+    return frozenset(hosts)
 
 
 def locator_hash(locator: str) -> str:
     return "loc:" + hashlib.sha256(locator.encode("utf-8")).hexdigest()[:16]
 
 
-def _source(reply: Reply, parse_items: Callable[[Mapping[str, Any]], tuple[list, int, bool, int]]) -> SourceView:
+def _source(reply: Reply, parse_items: Callable[[Mapping[str, Any]], tuple[list, int, bool, frozenset[str], frozenset[str]]]) -> SourceView:
     if not reply.asked:
         return SourceView(Availability.UNKNOWN)
-    if reply.result is None:
+    if not isinstance(reply.result, Mapping):
         return SourceView(Availability.UNAVAILABLE, error=reply.error or SourceError("invalid_response"))
     try:
-        items, invalid, truncated, omitted = parse_items(reply.result)
+        items, invalid, truncated, covered, omitted = parse_items(reply.result)
     except Shape as exc:
         return SourceView(Availability.UNAVAILABLE, error=SourceError("invalid_response", f"shape:{exc}"))
     partial = bool(invalid or truncated or omitted)
     return SourceView(Availability.PARTIAL if partial else Availability.AVAILABLE, tuple(items),
-                      invalid_items=invalid, truncated=truncated, omitted_hosts=omitted)
+                      invalid_items=invalid, truncated=truncated, omitted_hosts=len(omitted),
+                      covered_host_ids=covered, omitted_host_ids=omitted)
 
 
 def _each(rows: list, parse_one: Callable[[Mapping[str, Any]], Any]) -> tuple[list, int]:
@@ -154,7 +160,7 @@ def _each(rows: list, parse_one: Callable[[Mapping[str, Any]], Any]) -> tuple[li
 def parse_runtime(reply: Reply) -> RuntimeView:
     if not reply.asked:
         return RuntimeView("unknown")
-    if reply.result is None:
+    if not isinstance(reply.result, Mapping):
         error = reply.error or SourceError("invalid_response")
         health = {"cli_unavailable": "cli_missing", "outcome_unknown": "timed_out", "timeout": "timed_out",
                   "invalid_response": "unreadable"}.get(error.category, "disconnected")
@@ -165,7 +171,9 @@ def parse_runtime(reply: Reply) -> RuntimeView:
     version = runtime.get("appVersion") if isinstance(runtime.get("appVersion"), str) else None
     connected = (runtime.get("reachable") is True and runtime.get("state") == "ready"
                  and runtime.get("connectionState") == "connected")
-    return RuntimeView("connected" if connected else "disconnected", version, connected)
+    runtime_id = runtime.get("runtimeId")
+    return RuntimeView("connected" if connected else "disconnected", version, connected,
+                       runtime_id=runtime_id if isinstance(runtime_id, str) and runtime_id else None)
 
 
 def _repo(row: Mapping[str, Any]) -> RepoObs:
@@ -176,7 +184,7 @@ def _repo(row: Mapping[str, Any]) -> RepoObs:
 def parse_repos(reply: Reply) -> SourceView:
     def items(result):
         rows, invalid = _each(_list(result, "repos"), _repo)
-        return rows, invalid, False, 0
+        return rows, invalid, False, frozenset(), frozenset()
     return _source(reply, items)
 
 
@@ -199,8 +207,7 @@ def _worktree(row: Mapping[str, Any]) -> WorktreeObs:
 def parse_worktrees(reply: Reply) -> SourceView:
     def items(result):
         rows, invalid = _each(_list(result, "worktrees"), _worktree)
-        truncated, omitted = _scope(result)
-        return rows, invalid, truncated, omitted
+        return rows, invalid, *_scope(result)
     return _source(reply, items)
 
 
@@ -212,7 +219,7 @@ def _terminal(row: Mapping[str, Any]) -> TerminalObs:
         connected=_req(row, "connected", bool), orphaned=_opt(row, "orphaned", bool),
         incarnation_id=_opt(row, "incarnationId", str), agent_identity=_opt(row, "agentIdentity", str),
         exit_cause=exit_kind, exit_proof=exit_proof, liveness=_opt(row, "verdict", str),
-        last_output_at=_opt(row, "lastOutputAt", int))
+        last_output_at=_opt(row, "lastOutputAt", int), host=_opt(row, "executionHostId", str))
 
 
 _EXIT_KINDS = ("operator_close", "signaled", "exited", "unknown")
@@ -252,26 +259,26 @@ def _exit_cause(value: Any) -> tuple[str | None, ExitProof | None]:
     return kind, ExitProof.UNVERIFIED  # operator_close
 
 
-def _pane(node: Any) -> PaneNode:
-    if not isinstance(node, Mapping):
+def _pane(node: Any, depth: int = 0) -> PaneNode:
+    if depth > MAX_LAYOUT_DEPTH or not isinstance(node, Mapping):
         raise Shape("pane")
     kind = node.get("type")
     if kind == "pane-split":
-        return PaneNode(direction=_opt(node, "direction", str), first=_pane(node.get("first")),
-                        second=_pane(node.get("second")))
+        return PaneNode(direction=_opt(node, "direction", str), first=_pane(node.get("first"), depth + 1),
+                        second=_pane(node.get("second"), depth + 1))
     if kind == "terminal":
         tab, leaf = _req(node, "tabId", str), _req(node, "leafId", str)
         return PaneNode(pane_key=f"{tab}:{leaf}", active=node.get("active") is True)
     raise Shape("pane.type")
 
 
-def _layout_tabs(node: Any, locator: str, out: list[TabObs]) -> None:
-    if not isinstance(node, Mapping):
+def _layout_tabs(node: Any, locator: str, out: list[TabObs], depth: int = 0) -> None:
+    if depth > MAX_LAYOUT_DEPTH or not isinstance(node, Mapping):
         raise Shape("layout")
     kind = node.get("type")
     if kind == "split":
-        _layout_tabs(node.get("first"), locator, out)
-        _layout_tabs(node.get("second"), locator, out)
+        _layout_tabs(node.get("first"), locator, out, depth + 1)
+        _layout_tabs(node.get("second"), locator, out, depth + 1)
         return
     if kind != "group":
         raise Shape("layout.type")
@@ -309,7 +316,9 @@ def parse_terminals(reply: Reply) -> tuple[SourceView, SourceView]:
             invalid += 1
     availability = terminals.availability if not invalid else Availability.PARTIAL
     return terminals, SourceView(availability, tuple(tabs), invalid_items=invalid,
-                                 truncated=terminals.truncated, omitted_hosts=terminals.omitted_hosts)
+                                 truncated=terminals.truncated, omitted_hosts=terminals.omitted_hosts,
+                                 covered_host_ids=terminals.covered_host_ids,
+                                 omitted_host_ids=terminals.omitted_host_ids)
 
 
 def _agent(row: Mapping[str, Any]) -> AgentRowObs:
@@ -320,7 +329,8 @@ def _agent(row: Mapping[str, Any]) -> AgentRowObs:
     if kind not in ("terminal", "chat"):
         raise Shape("kind")
     return AgentRowObs(session, kind, _opt(row, "agent", str), _req(row, "state", str),
-                       _req(row, "worktreeId", str), _req(row, "paneKey", str), _opt(row, "updatedAt", int))
+                       _req(row, "worktreeId", str), _req(row, "paneKey", str), _opt(row, "updatedAt", int),
+                       _opt(row, "hostId", str))
 
 
 def parse_agents(reply: Reply) -> SourceView:
@@ -349,30 +359,36 @@ def parse_porcelain(repo_id: str, text: str) -> list[GitWorktreeObs]:
 def parse_git(reply: Reply) -> SourceView:
     if not reply.asked:
         return SourceView(Availability.NOT_CONFIGURED)
-    if reply.result is None:
+    if not isinstance(reply.result, Mapping):
         return SourceView(Availability.UNAVAILABLE, error=reply.error or SourceError("invalid_response"))
     items: list[GitWorktreeObs] = []
     failed = 0
+    answered = set()
     for repo_id, answer in reply.result.items():
         text = answer.get("porcelain") if isinstance(answer, Mapping) else None
         if isinstance(text, str):
+            answered.add(repo_id)
             items.extend(parse_porcelain(repo_id, text))
         else:
             failed += 1
-    if failed and not items:
+    if failed and not answered:
         return SourceView(Availability.UNAVAILABLE, error=SourceError("git_failed"), invalid_items=failed)
-    return SourceView(Availability.PARTIAL if failed else Availability.AVAILABLE, tuple(items), invalid_items=failed)
+    return SourceView(Availability.PARTIAL if failed else Availability.AVAILABLE, tuple(items), invalid_items=failed,
+                      answered_repo_ids=frozenset(answered))
 
 
 def parse_observation(raw: RawObservation) -> Observation:
-    terminals, tabs = parse_terminals(raw.reply("terminals"))
+    runtime = parse_runtime(raw.reply("status"))
+    # Disconnected discovery never issued these commands. Ignore inconsistent legacy captures.
+    listing = raw.reply if runtime.connected else lambda name: NOT_ASKED
+    terminals, tabs = parse_terminals(listing("terminals"))
     return Observation(
         at=raw.at,
-        runtime=parse_runtime(raw.reply("status")),
-        repos=parse_repos(raw.reply("repos")),
-        worktrees=parse_worktrees(raw.reply("worktrees")),
+        runtime=runtime,
+        repos=parse_repos(listing("repos")),
+        worktrees=parse_worktrees(listing("worktrees")),
         terminals=terminals,
         tabs=tabs,
-        agents=parse_agents(raw.reply("agents")),
-        git=parse_git(raw.reply("git")),
+        agents=parse_agents(listing("agents")),
+        git=parse_git(listing("git")),
     )

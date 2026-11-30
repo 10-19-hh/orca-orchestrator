@@ -371,10 +371,11 @@ def rooms(doc: dict) -> list[RoomSummary]:
         mine = [s for s in doc["agent_sessions"] if s["worktree_id"] == w["worktree_id"] and s["lifecycle"] != "ended"]
         if w["lifecycle"] == "removed" and not mine:
             continue
+        state = w["room"]["state"]
         count = lambda *i: sum(1 for s in mine if s["presentation"]["intent"] in i)  # noqa: E731
         devices = sum(1 for t in doc["terminals"] if t["worktree_id"] == w["worktree_id"]
                       and t["role"] == "terminal_device" and t["listed"] and not t["exit_reported"])
-        out.append(RoomSummary(w["worktree_id"], w["display_name"] or w["worktree_id"], w["room"]["state"],
+        out.append(RoomSummary(w["worktree_id"], w["display_name"] or w["worktree_id"], state,
                                len(mine), count("work", "finishing"), count("attention"), count("unobservable"),
                                devices))
     return out

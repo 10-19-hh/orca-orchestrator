@@ -290,7 +290,8 @@ class FeedTest(unittest.TestCase):
                 calls.append(1)
                 if len(calls) == 2:
                     raise OSError("boom")
-                return sc.raw(sc.Step([sc.W1], *sc.sessions(sc.W1, [("codex", "working")])), sc.START), None
+                return sc.raw(sc.Step([sc.W1], *sc.sessions(sc.W1, [("codex", "working")])),
+                              sc.START + timedelta(seconds=len(calls))), None
 
         feed = TopologyFeed(Flaky())
         first = feed.poll_now()
@@ -532,7 +533,8 @@ class PreviewAppTest(AppTestCase):
                 collects.append(1)
                 entered.set()
                 gate.wait(10)
-                return sc.raw(sc.Step([sc.W1], *sc.sessions(sc.W1, [("codex", "working")])), sc.START), None
+                return sc.raw(sc.Step([sc.W1], *sc.sessions(sc.W1, [("codex", "working")])),
+                              sc.START + timedelta(seconds=len(calls))), None
 
         app, _ = self.app(Slow())
         async with app.run_test(size=(140, 40)) as pilot:
@@ -573,6 +575,7 @@ class PreviewAppTest(AppTestCase):
             await self.step(pilot, app, "r")
             self.assertIsNotNone(app.failed)
             self.assertEqual(set(app.office.actors), before)
+            self.assertTrue(all(actor.intent == "unobservable" for actor in app.office.actors.values()))
             self.assertIn("조회 실패", str(app.query_one("#pv-banner").render()))
             await self.step(pilot, app, "r")
             self.assertIsNone(app.failed)
