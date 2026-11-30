@@ -11,7 +11,7 @@ read-only interactive screen. Without Textual installed, the earlier screen
 opens with a note on how to install it.
 
 ``--topology-preview`` opens a separate office preview fed by read-only
-``topology@1`` polls (``console.office_screen``); with ``--demo`` it plays a
+``topology@2`` polls (``console.office_screen``); with ``--demo`` it plays a
 synthetic timeline. It never touches the yard, the console or Snapshot v1, and
 the topology modules are imported only on that path.
 """
@@ -102,7 +102,7 @@ PREVIEW_CONFLICTS = (("tasks", "--tasks"), ("results", "--results"), ("repo", "-
 
 
 def topology_preview(args, parser: argparse.ArgumentParser) -> int:
-    """``--topology-preview``: the office preview fed by ``topology@1`` (read-only). Imported only here."""
+    """``--topology-preview``: the office preview fed by ``topology@2`` (read-only). Imported only here."""
 
     for attr, flag in PREVIEW_CONFLICTS:
         if getattr(args, attr):

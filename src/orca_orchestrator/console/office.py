@@ -1,6 +1,6 @@
 """The live preview's office: seats, desk grid and one pet per observed agent session. No UI framework, no I/O.
 
-It turns ``topology@1`` documents into presentation state for ``office_screen``.
+It turns ``topology@2`` documents into presentation state for ``office_screen``.
 Every decision it reads comes from the document: a pet exists only for an
 ``agent_sessions[]`` entry, and what it does follows ``presentation.intent``.
 Nothing here judges a session again, and nothing picks the coding or building
@@ -55,8 +55,22 @@ def pet_kind(provider: str) -> str:
 # --- seats -----------------------------------------------------------------------------------
 
 
+def on_floor(s: dict) -> bool:
+    """Whether a session has a place in the office: DORMANT and DISMISSED are display policies, not ends."""
+
+    return s["presentation"].get("visibility", "VISIBLE") in ("VISIBLE", "AWAY")
+
+
+def _station(s: dict) -> str:
+    return s.get("station_id") or s["session_id"]
+
+
 class SeatBook:
-    """Stable seat slots per room (worktree). Positions come from ``OfficeGeometry.seat``."""
+    """Stable seat slots per room (worktree), one per station. Positions come from ``OfficeGeometry.seat``.
+
+    A station outlives one conversation: a new session that takes over the same pane inherits its ``station_id``
+    and with it the desk.
+    """
 
     def __init__(self) -> None:
         self.held: dict[str, dict[str, int]] = {}
@@ -64,17 +78,18 @@ class SeatBook:
 
     def sync(self, worktree_id: str, sessions: Iterable[dict]) -> dict[str, int]:
         held = self.held.setdefault(worktree_id, {})
-        alive = [s for s in sessions if s["worktree_id"] == worktree_id and s["lifecycle"] != "ended"]
-        present = {s["session_id"] for s in alive}
-        for sid in [sid for sid in held if sid not in present]:
-            del held[sid]
+        alive = [s for s in sessions
+                 if s["worktree_id"] == worktree_id and s["lifecycle"] != "ended" and on_floor(s)]
+        present = {_station(s) for s in alive}
+        for station in [k for k in held if k not in present]:
+            del held[station]
         for s in sorted(alive, key=lambda s: (s["arrival"], s["session_id"])):
-            if s["session_id"] not in held:
+            if _station(s) not in held:
                 taken = set(held.values())
-                held[s["session_id"]] = next(i for i in range(len(taken) + 1) if i not in taken)
+                held[_station(s)] = next(i for i in range(len(taken) + 1) if i not in taken)
         top = max(held.values()) + 1 if held else 0
         self.built[worktree_id] = max(self.built.get(worktree_id, 0), top)
-        return dict(held)
+        return {s["session_id"]: held[_station(s)] for s in alive}
 
     def desks(self, worktree_id: str) -> int:
         """Desks built in this room so far: they stay when a session leaves (a spare desk)."""
@@ -368,7 +383,8 @@ def rooms(doc: dict) -> list[RoomSummary]:
 
     out = []
     for w in doc["worktrees"]:
-        mine = [s for s in doc["agent_sessions"] if s["worktree_id"] == w["worktree_id"] and s["lifecycle"] != "ended"]
+        mine = [s for s in doc["agent_sessions"]
+                if s["worktree_id"] == w["worktree_id"] and s["lifecycle"] != "ended" and on_floor(s)]
         if w["lifecycle"] == "removed" and not mine:
             continue
         state = w["room"]["state"]

@@ -214,15 +214,19 @@ def parse_worktrees(reply: Reply) -> SourceView:
 def _terminal(row: Mapping[str, Any]) -> TerminalObs:
     tab, leaf = _req(row, "tabId", str), _req(row, "leafId", str)
     exit_kind, exit_proof = _exit_cause(row.get("exitCause"))
+    orphaned, recorded = _opt(row, "orphaned", bool), _opt(row, "recordedPaneKey", str)
     return TerminalObs(
         pane_key=f"{tab}:{leaf}", tab_id=tab, leaf_id=leaf, locator=_req(row, "worktreeId", str),
-        connected=_req(row, "connected", bool), orphaned=_opt(row, "orphaned", bool),
+        connected=_req(row, "connected", bool), orphaned=orphaned,
         incarnation_id=_opt(row, "incarnationId", str), agent_identity=_opt(row, "agentIdentity", str),
         exit_cause=exit_kind, exit_proof=exit_proof, liveness=_opt(row, "verdict", str),
-        last_output_at=_opt(row, "lastOutputAt", int), host=_opt(row, "executionHostId", str))
+        last_output_at=_opt(row, "lastOutputAt", int), host=_opt(row, "executionHostId", str),
+        # Orca names it only for an orphaned PTY (v1.4.264..1.4.283 pty-terminal-summary.ts).
+        recorded_pane=recorded if orphaned and recorded and _PANE_KEY.fullmatch(recorded) else None)
 
 
 _EXIT_KINDS = ("operator_close", "signaled", "exited", "unknown")
+_PANE_KEY = re.compile(r"[^:]+:[^:]+")  # <tabId>:<leafId>
 _WORD = re.compile(r"[a-z][a-z0-9_]{0,31}")
 
 

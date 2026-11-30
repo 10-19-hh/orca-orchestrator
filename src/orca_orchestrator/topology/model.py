@@ -1,4 +1,4 @@
-"""Values and records of the workspace topology (``orca-orchestrator/topology@1``).
+"""Values and records of the workspace topology (``orca-orchestrator/topology@2``).
 
 The topology says which repositories, worktrees, tabs, terminal panes and agent
 sessions Orca and Git report, and how sure that is. It is separate from
@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 
-TOPOLOGY_SCHEMA = "orca-orchestrator/topology@1"
+TOPOLOGY_SCHEMA = "orca-orchestrator/topology@2"
 
 
 class Availability(str, Enum):
@@ -119,6 +119,35 @@ class IdentityBasis(str, Enum):
     HOST_UNKNOWN = "host_unknown"            # Orca ID without host scope: place-local only
 
 
+class OpenPlace(str, Enum):
+    """Whether a place where the agent's conversation is open was seen. Never a statement about its end."""
+
+    CONFIRMED = "confirmed"      # a listed terminal pane at the agent's own pane key
+    ORPHAN_PTY = "orphan_pty"    # only an orphaned PTY that last recorded that pane: no pane shows it
+    NOT_LISTED = "not_listed"    # the complete terminal listing has no such pane (closed or sleeping)
+    UNVERIFIED = "unverified"    # the terminal listing cannot say
+    CHAT_LISTED = "chat_listed"  # a chat row: the agent listing itself lists open chats
+
+
+class ObservationStatus(str, Enum):
+    """What the latest collection says about a session row. Independent of identity and lifecycle."""
+
+    OBSERVED = "observed"
+    UNATTRIBUTED_ROW = "unattributed_row"      # a row is at its place, but not provably this session's
+    ABSENT = "absent"                          # not in a listing that covers its host completely
+    NOT_COVERED = "not_covered"                # the listing cannot prove an absence on its host
+    SOURCE_UNAVAILABLE = "source_unavailable"  # the listing failed or was not asked
+
+
+class Visibility(str, Enum):
+    """Display policy only. None of these says that a session ended."""
+
+    VISIBLE = "VISIBLE"      # observed now
+    AWAY = "AWAY"            # not observed: the seat is kept
+    DORMANT = "DORMANT"      # long unobserved or replaced at its place: listed apart, no seat
+    DISMISSED = "DISMISSED"  # the user cleared the entry
+
+
 class ProviderBasis(str, Enum):
     ORCA_AGENT_TYPE = "orca_agent_type"                  # agent list ``agent``
     TERMINAL_AGENT_IDENTITY = "terminal_agent_identity"  # terminal list ``agentIdentity`` (type only)
@@ -126,6 +155,13 @@ class ProviderBasis(str, Enum):
 
 
 # --- one parsed observation ------------------------------------------------------------------
+
+
+UNRESOLVED = "unresolved:"  # internal room key of rows whose host is not known; never a room
+
+
+def is_unresolved(worktree_id: str | None) -> bool:
+    return worktree_id is None or worktree_id.startswith(UNRESOLVED)
 
 
 @dataclass(frozen=True)
@@ -205,6 +241,7 @@ class TerminalObs:
     liveness: str | None = None        # verdict, when the host reports it
     last_output_at: int | None = None
     host: str | None = None
+    recorded_pane: str | None = None   # orphaned rows only: the pane the host last recorded for the PTY
 
 
 @dataclass(frozen=True)
@@ -332,6 +369,9 @@ class TerminalState:
     listed: bool | None = True
     incarnation_changed: bool = False
     session_ids: tuple[str, ...] = ()
+    recorded_pane: str | None = None
+    association: str | None = None  # how session_ids were joined: "pane" | "recorded_pane"
+    arrival: int = 0
 
 
 @dataclass
@@ -344,13 +384,15 @@ class TabState:
     listed: bool | None = True
 
 
-@dataclass
+@dataclass(frozen=True)
 class Place:
     pane_key: str
     tab_id: str | None
     incarnation_id: str | None
     worktree_id: str | None = None
     observed_now: bool = True
+    locator: str = field(default="", repr=False)  # private
+    generation: int = 0                           # observed runtime generation the place was seen in
 
 
 @dataclass
@@ -383,6 +425,17 @@ class SessionState:
     possible_predecessor: str | None = None
     worker: WorkerLink | None = None
     intent: Intent = Intent.UNOBSERVABLE
+    open_place: OpenPlace = OpenPlace.UNVERIFIED
+    status: ObservationStatus = ObservationStatus.OBSERVED
+    scope_complete: bool = False
+    misses: int = 0
+    visibility: Visibility = Visibility.VISIBLE
+    visibility_reason: str | None = None
+    station: str | None = None
+    superseded: bool = False
+    merged_from: tuple[str, ...] = ()
+    first_seq: int = 0
+    last_seq: int = 0
 
 
 @dataclass(frozen=True)

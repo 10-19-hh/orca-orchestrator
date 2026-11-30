@@ -1,0 +1,22 @@
+{
+ "codex-and-claude.json": "d8a71855185476122a5ed5ab777951686fb1f4082abb73ec787f9e2a32d64276",
+ "disconnected.json": "fee72d26346beac02daa5bcf7156a129b486483fca323108d5731b382df69375",
+ "duplicate-entity.json": "0f87745df198290feceb5c0341023cced4532d41af0802d95e5fdabbe110ac90",
+ "eight-sessions.json": "54a2aa0a4879c11d0c12fd8285073b94cc6867ebfaf6cf3d003b0ebaaea54bea",
+ "empty-worktree.json": "cb255e9c85a202d844c083db1147beb07e8e25cefd58519d8622e6836f8f864a",
+ "four-sessions.json": "a65a35a3ad3afd9e8194dd27f7927f3c2ca5e5ee17f1291afc8c7a33619ee76b",
+ "new-session.json": "e5e53a965627a71f9c38a73708b7cc85ae9c1ca9f4245600898c818ff13d57eb",
+ "one-claude.json": "d92d5ecb198dabfcbd22ea0909ef19349c80b30af820e0e4b071df8e85d4f8da",
+ "one-codex.json": "d65e0d98c4642b9afdb9f633239548455d9bd8ca0bf838b887cf0903f018a119",
+ "pty-exited.json": "15115a876a6c6790b21cc28bcbd0f88664470ba917956bc4b1c21c7703a04b92",
+ "query-failed.json": "3a824fd05ecf75abb2e0ad072dddbb54445c2803d059be3ac363033f097bc9d7",
+ "reconnect-unconfirmed.json": "29f903bd760cdd7d464b2d38874af3124ea8ae41a21f5d76fbd7715200cae2d2",
+ "same-provider-three.json": "1cdecc0c15a607eef117dc5f3e8ef779564fd9bb22568f6f662b592d42b4517e",
+ "session-ended.json": "76445ff1c63590111116a093ee5ff3397e9da8c8424007eb9bf434d618cb40cb",
+ "session-missing.json": "95adafb7e48057c4e53e40251256e6ec9b8a3ec5e8966d06c4446fff05ddf752",
+ "terminals-and-agents.json": "cd4880cca708aebe1e21e55af25cf65c655c7d0466231213804dde7e8ee7b814",
+ "three-worktrees.json": "c482890a3f511cbeec038ab2cb544a5b36efabaff21396811be0632c15317a2e",
+ "unknown-provider.json": "98e0f48b04390692a29d6d7e4dfe4da3f15e4d3ef6359caf94798c4546447321",
+ "worker-finishing.json": "e0fccc702cf2e8325ccd1484bb8ec52d785ea162e8bc9a917724cf4e7ab686a2",
+ "worktree-removed.json": "3f66cef25746faf42e46091760d7badc80da35594d3952153f7557298027c3bf"
+}

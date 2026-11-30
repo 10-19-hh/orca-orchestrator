@@ -1,4 +1,4 @@
-"""``orca-orchestrator/topology@1``: one tracked :class:`~.model.Topology` as a JSON document.
+"""``orca-orchestrator/topology@2``: one tracked :class:`~.model.Topology` as a JSON document.
 
 Like ``snapshot@1`` this is a pure projection: no file, process, network or
 clock access; the same topology gives the same document; JSON types only;
@@ -28,7 +28,9 @@ from .model import (
     PaneNode,
     SessionState,
     Topology,
+    Visibility,
     WorktreeLifecycle,
+    is_unresolved,
 )
 
 # feature, source that answers it in this build (None: nothing does), evidence grade (audit), basis
@@ -142,11 +144,23 @@ def _pane(node: PaneNode | None, demo: bool) -> dict | None:
             "first": _pane(node.first, demo), "second": _pane(node.second, demo)}
 
 
-def _session(s: SessionState, observed_at: datetime, demo: bool) -> dict[str, Any]:
+def _placement(s: SessionState, rooms: set[str]) -> dict[str, Any]:
+    if is_unresolved(s.worktree_id):
+        return {"state": "unresolved", "reason": "host_unknown"}
+    if s.worktree_id not in rooms:
+        return {"state": "unlisted", "reason": "worktree_not_listed"}
+    return {"state": "room", "reason": None}
+
+
+def _session(s: SessionState, sequence: int, demo: bool, rooms: set[str]) -> dict[str, Any]:
+    observed_now = s.lifecycle is Lifecycle.ACTIVE and s.last_seq == sequence
     return {
         "session_id": s.session_id,
         "identity": {"basis": s.identity_basis.value,
-                     "confirmed": s.identity_basis is IdentityBasis.ORCA_SESSION_ID},
+                     "confirmed": s.identity_basis is IdentityBasis.ORCA_SESSION_ID,
+                     "merged_from": list(s.merged_from)},
+        "placement": _placement(s, rooms),
+        "station_id": s.station,
         "kind": s.kind,
         "worktree_id": _worktree_id(s.worktree_id, demo),
         "provider": s.provider.value,
@@ -167,22 +181,28 @@ def _session(s: SessionState, observed_at: datetime, demo: bool) -> dict[str, An
         "activity_basis": "orca_agent_status",
         "activity_detail": None,
         "connection": s.connection.value,
+        "open_place": s.open_place.value,
+        "observation": {"status": s.status.value, "observed_now": observed_now,
+                        "last_seen_at": _iso(s.last_seen_at), "scope_complete": s.scope_complete,
+                        "consecutive_misses": s.misses},
         "freshness": {"first_seen_at": _iso(s.first_seen_at), "last_seen_at": _iso(s.last_seen_at),
-                      "observed_now": s.lifecycle is Lifecycle.ACTIVE and s.last_seen_at == observed_at},
+                      "observed_now": observed_now},
         "arrival": s.arrival,
         "reappeared": s.reappeared,
         "incarnation_changed": s.incarnation_changed,
         "possible_predecessor": s.possible_predecessor,
         "worker": None if s.worker is None else {"dispatch_ref": s.worker.dispatch_ref, "phase": s.worker.phase,
                                                  "basis": s.worker.basis},
-        "presentation": {"intent": s.intent.value,
-                         "new": s.first_seen_at == observed_at and s.lifecycle is Lifecycle.ACTIVE},
+        "presentation": {"intent": s.intent.value, "new": observed_now and s.first_seq == sequence,
+                         "visibility": s.visibility.value, "reason": s.visibility_reason},
     }
 
 
 def _summary(t: Topology) -> dict[str, int]:
-    live = [s for s in t.sessions if s.lifecycle is not Lifecycle.ENDED]
+    held = [s for s in t.sessions if s.lifecycle is not Lifecycle.ENDED]
+    live = [s for s in held if s.visibility in (Visibility.VISIBLE, Visibility.AWAY)]
     count = lambda *intents: sum(1 for s in live if s.intent in intents)
+    shown = lambda v: sum(1 for s in held if s.visibility is v)
     return {
         "rooms": sum(1 for w in t.worktrees if w.lifecycle is not WorktreeLifecycle.REMOVED),
         "sessions": len(live),
@@ -190,6 +210,10 @@ def _summary(t: Topology) -> dict[str, int]:
         "attention": count(Intent.ATTENTION),
         "unobservable": count(Intent.UNOBSERVABLE),
         "ended": sum(1 for s in t.sessions if s.lifecycle is Lifecycle.ENDED),
+        "away": shown(Visibility.AWAY),
+        "dormant": shown(Visibility.DORMANT),
+        "dismissed": shown(Visibility.DISMISSED),
+        "unresolved": sum(1 for s in live if is_unresolved(s.worktree_id)),
     }
 
 
@@ -203,7 +227,9 @@ def _provenance(t: Topology) -> dict[str, Any]:
     return base
 
 
-def _worktree_id(value: str, demo: bool) -> str:
+def _worktree_id(value: str, demo: bool) -> str | None:
+    if is_unresolved(value):
+        return None  # the host is not known: the row belongs to no room
     # A worktree identity key is explicitly public in v1, but only in its path-free shape.
     if demo or re.fullmatch(r"(?:wt2:local:[a-zA-Z0-9_-]+|loc:[0-9a-f]{16,32})", value):
         return value
@@ -232,6 +258,7 @@ def topology_document(t: Topology) -> dict[str, Any]:
     rt = t.runtime
     demo = t.mode == "demo"
     version = rt.app_version if rt.app_version and re.fullmatch(r"\d{1,4}\.\d{1,4}\.\d{1,4}", rt.app_version) else None
+    room_ids = {w.worktree_id for w in t.worktrees}
     capabilities = []
     for feature, source, grade, basis in CAPABILITIES:
         if feature == "worker_session_link":
@@ -278,10 +305,10 @@ def topology_document(t: Topology) -> dict[str, Any]:
                        "exit_reported": term.exit_cause is not None, "exit_cause": term.exit_cause,
                        "exit_proof": _v(term.exit_proof),
                        "liveness": _choice(term.liveness, ("live", "exited", "unverifiable")), "role": "agent_session" if term.session_ids else "terminal_device",
-                       "session_ids": list(term.session_ids),
+                       "session_ids": list(term.session_ids), "association": term.association,
                        "first_seen_at": _iso(term.first_seen_at), "last_seen_at": _iso(term.last_seen_at)}
                       for term in t.terminals],
-        "agent_sessions": [_session(s, t.observed_at, demo) for s in t.sessions],
+        "agent_sessions": [_session(s, t.sequence, demo, room_ids) for s in t.sessions],
         "diagnostics": [{**d, **_error_values(d["category"], d["code"])} for d in t.diagnostics],
         "provenance": _provenance(t),
         "not_included": [dict(item) for item in NOT_INCLUDED],

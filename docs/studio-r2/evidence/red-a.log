@@ -1,0 +1,54 @@
+# RED - module test_studio_r2_a, HEAD 4634dec + working tree, exit 1
+test_a_host_unknown_row_without_incarnation_stays_observed (test_studio_r2_a.N01RepeatedRowTest.test_a_host_unknown_row_without_incarnation_stays_observed) ... FAIL
+test_a_lost_incarnation_is_uncertain_identity_not_absence (test_studio_r2_a.N01RepeatedRowTest.test_a_lost_incarnation_is_uncertain_identity_not_absence) ... ERROR
+test_a_row_without_id_or_incarnation_stays_observed (test_studio_r2_a.N01RepeatedRowTest.test_a_row_without_id_or_incarnation_stays_observed) ... FAIL
+test_an_id_less_row_does_not_revive_a_record_another_session_replaced (test_studio_r2_a.N01RepeatedRowTest.test_an_id_less_row_does_not_revive_a_record_another_session_replaced) ... ok
+test_two_kinds_at_one_pane_are_not_one_row (test_studio_r2_a.N01RepeatedRowTest.test_two_kinds_at_one_pane_are_not_one_row) ... FAIL
+test_without_any_terminal_row_the_same_agent_row_stays_observed (test_studio_r2_a.N01RepeatedRowTest.test_without_any_terminal_row_the_same_agent_row_stays_observed) ... FAIL
+test_a_malformed_or_foreign_recorded_key_is_ignored (test_studio_r2_a.N02OrphanTest.test_a_malformed_or_foreign_recorded_key_is_ignored) ... FAIL
+test_a_recorded_pane_on_a_row_that_is_not_orphaned_is_ignored (test_studio_r2_a.N02OrphanTest.test_a_recorded_pane_on_a_row_that_is_not_orphaned_is_ignored) ... ok
+test_an_open_pane_wins_over_a_recorded_one (test_studio_r2_a.N02OrphanTest.test_an_open_pane_wins_over_a_recorded_one) ... ERROR
+test_an_orphan_alone_creates_no_session (test_studio_r2_a.N02OrphanTest.test_an_orphan_alone_creates_no_session) ... ok
+test_an_orphan_is_associated_through_its_recorded_pane (test_studio_r2_a.N02OrphanTest.test_an_orphan_is_associated_through_its_recorded_pane) ... ERROR
+test_the_association_proves_neither_an_open_pane_nor_a_run_nor_an_end (test_studio_r2_a.N02OrphanTest.test_the_association_proves_neither_an_open_pane_nor_a_run_nor_an_end) ... FAIL
+test_the_host_and_worktree_must_match (test_studio_r2_a.N02OrphanTest.test_the_host_and_worktree_must_match) ... 
+test_the_pty_id_is_not_published (test_studio_r2_a.N02OrphanTest.test_the_pty_id_is_not_published) ... ok
+test_two_orphans_of_one_pane_are_ambiguous (test_studio_r2_a.N02OrphanTest.test_two_orphans_of_one_pane_are_ambiguous) ... ok
+test_a_later_provisional_converges_into_the_known_session (test_studio_r2_a.N04PromotionTest.test_a_later_provisional_converges_into_the_known_session) ... ERROR
+test_another_process_is_not_merged (test_studio_r2_a.N04PromotionTest.test_another_process_is_not_merged) ... FAIL
+test_provisional_records_of_one_confirmed_session_converge (test_studio_r2_a.N04PromotionTest.test_provisional_records_of_one_confirmed_session_converge) ... ERROR
+test_two_names_at_one_pane_merge_nothing (test_studio_r2_a.N04PromotionTest.test_two_names_at_one_pane_merge_nothing) ... ERROR
+test_weak_promotion_hands_the_station_over_without_claiming_identity (test_studio_r2_a.N04PromotionTest.test_weak_promotion_hands_the_station_over_without_claiming_identity) ... 
+test_a_complete_worktree_scope_resolves_the_host (test_studio_r2_a.N09PlacementTest.test_a_complete_worktree_scope_resolves_the_host) ... ERROR
+test_a_host_unknown_session_is_placed_in_no_room (test_studio_r2_a.N09PlacementTest.test_a_host_unknown_session_is_placed_in_no_room) ... FAIL
+test_a_terminal_of_an_unknown_host_is_in_no_room (test_studio_r2_a.N09PlacementTest.test_a_terminal_of_an_unknown_host_is_in_no_room) ... FAIL
+test_an_id_less_row_of_an_unknown_host_is_unresolved_too (test_studio_r2_a.N09PlacementTest.test_an_id_less_row_of_an_unknown_host_is_unresolved_too) ... ERROR
+test_recovered_host_keeps_the_record_only_with_the_same_process (test_studio_r2_a.N09PlacementTest.test_recovered_host_keeps_the_record_only_with_the_same_process) ... ok
+test_the_panes_own_host_resolves_the_row (test_studio_r2_a.N09PlacementTest.test_the_panes_own_host_resolves_the_row) ... ok
+test_two_possible_hosts_resolve_nothing (test_studio_r2_a.N09PlacementTest.test_two_possible_hosts_resolve_nothing) ... FAIL
+KeyError: 'observation'
+KeyError: 'association'
+ValueError: not enough values to unpack (expected 1, got 0)
+KeyError: 'open_place'
+KeyError: 'open_place'
+KeyError: 'open_place'
+ValueError: too many values to unpack (expected 1)
+ValueError: too many values to unpack (expected 1)
+KeyError: 'merged_from'
+KeyError: 'station_id'
+KeyError: 'station_id'
+KeyError: 'station_id'
+KeyError: 'placement'
+KeyError: 'placement'
+AssertionError: Lists differ: [True, False, False] != [True, True, True]
+AssertionError: Tuples differ: ('pane_only', 'unknown', False) != ('pane_only', 'active', True)
+AssertionError: 1 != 2
+AssertionError: Lists differ: [True, False, False] != [True, True, True]
+AssertionError: 0 != 1
+AssertionError: Tuples differ: ('unknown', 'ambient') != ('unknown', 'unobservable')
+AssertionError: 3 != 2
+AssertionError: Tuples differ: ('host_unknown', 'wt2:local:r2-room') != ('host_unknown', None)
+AssertionError: Lists differ: ['wt2:local:r2-room'] != [None]
+AssertionError: 'loc:eb90c95a682a1025' is not None
+Ran 27 tests in 0.045s
+FAILED (failures=10, errors=14)

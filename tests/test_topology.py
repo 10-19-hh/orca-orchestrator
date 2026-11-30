@@ -1,6 +1,6 @@
-"""``topology@1``: contract, identity and lifecycle rules, read-only discovery, redaction and isolation.
+"""``topology@2``: contract, identity and lifecycle rules, read-only discovery, redaction and isolation.
 
-Golden files live in ``tests/fixtures/topology_v1``; each is the list of documents of one synthetic DEMO scene.
+Golden files live in ``tests/fixtures/topology_v2``; each is the list of documents of one synthetic DEMO scene.
 After an intended contract change, regenerate them with
 ``ORCA_UPDATE_GOLDEN=1 python -m unittest discover -s tests -p test_topology.py`` and review the diff.
 Nothing here starts Orca or Git: discovery runs against fake runners.
@@ -49,7 +49,7 @@ from orca_orchestrator.topology.model import (
 )
 from orca_orchestrator.topology.parse import RawObservation, Reply
 
-GOLDEN = Path(__file__).resolve().parent / "fixtures" / "topology_v1"
+GOLDEN = Path(__file__).resolve().parent / "fixtures" / "topology_v2"
 SRC = Path(__file__).resolve().parents[1] / "src" / "orca_orchestrator"
 
 REQUIRED_SCENES = {
@@ -102,7 +102,7 @@ def by_id(doc: dict) -> dict[str, dict]:
 
 
 def validate(test: unittest.TestCase, doc: dict) -> None:
-    """The contract as documented in docs/workspace-topology-v1.md."""
+    """The contract as documented in docs/workspace-topology-v2.md."""
 
     test.assertEqual(set(doc), TOP_LEVEL)
     test.assertEqual(doc["schema"], TOPOLOGY_SCHEMA)

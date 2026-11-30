@@ -1,4 +1,4 @@
-"""``python -m orca_orchestrator.topology`` — the workspace topology as ``topology@1`` JSON (read-only).
+"""``python -m orca_orchestrator.topology`` — the workspace topology as ``topology@2`` JSON (read-only).
 
 * ``--demo SCENE``: a bundled synthetic scene; runs nothing. Prints every step's
   document as a JSON array (``--step N`` for one step).
@@ -134,7 +134,7 @@ def text_lines(doc: dict[str, Any]) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m orca_orchestrator.topology",
-                                     description="Workspace topology (topology@1), read-only")
+                                     description="Workspace topology (topology@2), read-only")
     src = parser.add_mutually_exclusive_group(required=True)
     src.add_argument("--demo", choices=sorted(SCENES), metavar="SCENE",
                      help="합성 DEMO 장면: " + ", ".join(SCENES))
