@@ -191,6 +191,17 @@ class MeaningTest(unittest.TestCase):
         self.assertNotIn("/Users/someone", json.dumps(doc, ensure_ascii=False))
         self.assertEqual(doc["run"]["availability"], "unknown")
 
+    def test_snapshot_drops_unknown_cli_error_codes_and_runtime_metadata(self):
+        snap = demo_snapshot("connected", "passed")
+        marker = "SYNTHETIC_SECRET"
+        status = replace(snap.runtime.status, runtime_state=marker, connection_state=marker, app_version=marker)
+        error = CliUnavailableError(marker, code=marker)
+        snap = replace(snap, runtime=replace(snap.runtime, status=status, error=error),
+                       run=s.RunView(s.RUN_UNREADABLE, error_code=marker))
+        doc = snapshot_document(snap)
+        self.assertNotIn(marker, json.dumps(doc))
+        self.assertEqual(doc["runtime"]["error"], {"category": "cli_unavailable", "code": None})
+
     def test_unknown_and_unavailable_run(self):
         self.assertEqual(snapshot_document(demo_snapshot("unbound", "passed"))["run"]["availability"], "unknown")
         invalid = snapshot_document(demo_snapshot("invalid", "passed"))["run"]

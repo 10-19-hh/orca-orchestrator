@@ -7,6 +7,9 @@ The real runner passes an argv list to ``subprocess.run`` with ``shell=False``
 from __future__ import annotations
 
 import subprocess
+import queue
+import threading
+import time
 from dataclasses import dataclass
 from typing import Callable, Mapping, Protocol, Sequence
 
@@ -71,6 +74,63 @@ class SubprocessRunner:
             stdout=completed.stdout or "",
             stderr=completed.stderr or "",
         )
+
+
+class CommandOutputTooLarge(Exception):
+    """A read exceeded its permitted output size."""
+
+
+class BoundedCommandRunner:
+    """Capture each output stream up to a fixed byte limit, killing and reaping on failure."""
+
+    def __init__(self, max_bytes: int, env: Mapping[str, str] | None = None) -> None:
+        self.max_bytes = max_bytes
+        self._env = dict(env) if env is not None else None
+
+    def run(self, argv: Sequence[str], *, timeout: float, cwd: str | None = None) -> CommandResult:
+        args = tuple(argv)
+        try:
+            child = subprocess.Popen(args, shell=False, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE, cwd=cwd, env=self._env)
+        except (OSError, ValueError):
+            raise CommandLaunchError("could not start read command") from None
+
+        results = queue.Queue()
+        deadline = time.monotonic() + timeout
+
+        def drain(index, pipe):
+            with pipe:
+                data = bytearray()
+                try:
+                    while True:
+                        chunk = pipe.read1(min(65536, self.max_bytes + 1 - len(data)))
+                        if not chunk:
+                            results.put((index, data.decode("utf-8", errors="replace")))
+                            return
+                        data.extend(chunk)
+                        if len(data) > self.max_bytes:
+                            results.put((index, CommandOutputTooLarge()))
+                            return
+                except OSError:
+                    results.put((index, CommandLaunchError("could not read command output")))
+
+        try:
+            for index, pipe in enumerate((child.stdout, child.stderr)):
+                threading.Thread(target=drain, args=(index, pipe), daemon=True).start()
+            output = ["", ""]
+            for _ in output:
+                index, value = results.get(timeout=max(0, deadline - time.monotonic()))
+                if isinstance(value, Exception):
+                    raise value
+                output[index] = value
+            exit_code = child.wait(timeout=max(0, deadline - time.monotonic()))
+            return CommandResult(args, exit_code, *output)
+        except (subprocess.TimeoutExpired, queue.Empty):
+            raise CommandTimeout("read command timed out") from None
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
 
 
 class TrackedSubprocessRunner(SubprocessRunner):
