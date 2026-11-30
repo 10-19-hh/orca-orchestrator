@@ -1,12 +1,12 @@
 # R2 진행 기록
 
 - 현재 branch: `fix/studio-r2` (별도 Worktree, 기준 `47f2dbc`)
-- 마지막 완료 commit: `4634dec`(요구사항 보존) → 이 문서를 포함한 커밋(Work Package A)
-- 완료 Finding(실행자 기준): N01, N02, N04, N09. N10은 완료(done) 규칙만 들어갔고 WP C에서 검증
-- 미해결 Finding: N03, N05(좌석 인계는 들어갔으나 기록 상한 없음), N06, N07, N08, N10, N11(스키마 이름만 `@2`), N12, N13
-- 현재 실패하는 테스트: 없음 (집중 묶음 178개, 1 skip)
-- 다음 실행 명령: `python -m unittest discover -s tests -p "test_studio_r2_b.py"`
-- 다음 작업: Work Package B RED 테스트 → 상한·정리·인덱스
+- 마지막 완료 commit: `462d37c`(WP A) → 이 문서를 포함한 커밋(WP B)
+- 완료 Finding(실행자 기준): N01, N02, N03, N04, N05, N09
+- 미해결 Finding: N06(반쪽 scope 거부만 들어감), N07, N08, N10(규칙만 들어감), N11(스키마 이름만 `@2`), N12, N13
+- 현재 실패하는 테스트: 없음 (집중 묶음 기준)
+- 다음 실행 명령: `python -m unittest discover -s tests -p "test_studio_r2_c.py"`
+- 다음 작업: Work Package C RED 테스트 → 관측 순서·범위·연결
 - 알려진 Blocker: 이전 독립 검수 원문과 다른 컴퓨터의 작업에 접근할 수 없음
 
 ## 시작 시점 확인 (2026-11-30)

@@ -347,6 +347,7 @@
         "identity": {
           "basis": "orca_session_id",
           "confirmed": true,
+          "canonical_ref": "canonical:af84e313632206127e4877bb4a807622",
           "merged_from": []
         },
         "placement": {
@@ -398,7 +399,8 @@
           "intent": "work",
           "new": true,
           "visibility": "VISIBLE",
-          "reason": null
+          "reason": null,
+          "stale": false
         }
       },
       {
@@ -406,6 +408,7 @@
         "identity": {
           "basis": "orca_session_id",
           "confirmed": true,
+          "canonical_ref": "canonical:ec2ec46a884a9b082d9c7902d83f2601",
           "merged_from": []
         },
         "placement": {
@@ -457,7 +460,8 @@
           "intent": "ambient",
           "new": true,
           "visibility": "VISIBLE",
-          "reason": null
+          "reason": null,
+          "stale": false
         }
       },
       {
@@ -465,6 +469,7 @@
         "identity": {
           "basis": "orca_session_id",
           "confirmed": true,
+          "canonical_ref": "canonical:a1e0adec979c4e04249e34b2cb8b0bba",
           "merged_from": []
         },
         "placement": {
@@ -516,10 +521,51 @@
           "intent": "attention",
           "new": true,
           "visibility": "VISIBLE",
-          "reason": null
+          "reason": null,
+          "stale": false
         }
       }
     ],
+    "capacity": {
+      "state": "ok",
+      "dormant_limit": 64,
+      "sessions": {
+        "limit": 256,
+        "retained": 3,
+        "not_admitted": 0,
+        "evicted": 0
+      },
+      "terminals": {
+        "limit": 512,
+        "retained": 3,
+        "not_admitted": 0,
+        "evicted": 0
+      },
+      "tabs": {
+        "limit": 512,
+        "retained": 3,
+        "not_admitted": 0,
+        "evicted": 0
+      },
+      "worktrees": {
+        "limit": 256,
+        "retained": 1,
+        "not_admitted": 0,
+        "evicted": 0
+      },
+      "repositories": {
+        "limit": 128,
+        "retained": 1,
+        "not_admitted": 0,
+        "evicted": 0
+      },
+      "aliases": {
+        "limit": 256,
+        "retained": 0,
+        "not_admitted": 0,
+        "evicted": 0
+      }
+    },
     "diagnostics": [],
     "provenance": {
       "generator": "orca_orchestrator.topology",

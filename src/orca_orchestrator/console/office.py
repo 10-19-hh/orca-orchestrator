@@ -75,18 +75,34 @@ class SeatBook:
     def __init__(self) -> None:
         self.held: dict[str, dict[str, int]] = {}
         self.built: dict[str, int] = {}
+        self.parked: dict[str, dict[str, int]] = {}  # last slot of a dormant station, while it is still recorded
+
+    def keep(self, worktree_ids: Iterable[str]) -> None:
+        """Forgets rooms the document no longer has."""
+
+        rooms_left = set(worktree_ids)
+        for book in (self.held, self.built, self.parked):
+            for gone in [w for w in book if w not in rooms_left]:
+                del book[gone]
 
     def sync(self, worktree_id: str, sessions: Iterable[dict]) -> dict[str, int]:
+        sessions = list(sessions)
         held = self.held.setdefault(worktree_id, {})
         alive = [s for s in sessions
                  if s["worktree_id"] == worktree_id and s["lifecycle"] != "ended" and on_floor(s)]
         present = {_station(s) for s in alive}
+        off = {s["station_id"] for s in sessions if s["worktree_id"] == worktree_id and s.get("station_id")} - present
+        parked = {k: v for k, v in self.parked.get(worktree_id, {}).items() if k in off | present}
+        parked.update({k: v for k, v in held.items() if k in off})
         for station in [k for k in held if k not in present]:
             del held[station]
         for s in sorted(alive, key=lambda s: (s["arrival"], s["session_id"])):
             if _station(s) not in held:
                 taken = set(held.values())
-                held[_station(s)] = next(i for i in range(len(taken) + 1) if i not in taken)
+                before = parked.pop(_station(s), None)
+                held[_station(s)] = (before if before is not None and before not in taken
+                                     else next(i for i in range(len(taken) + 1) if i not in taken))
+        self.parked[worktree_id] = parked
         top = max(held.values()) + 1 if held else 0
         self.built[worktree_id] = max(self.built.get(worktree_id, 0), top)
         return {s["session_id"]: held[_station(s)] for s in alive}
@@ -382,15 +398,20 @@ def rooms(doc: dict) -> list[RoomSummary]:
     closes the room but never ends its sessions, so their pets and seats stay visible (``closing``)."""
 
     out = []
+    held, devices_in = {}, {}
+    for s in doc["agent_sessions"]:
+        if s["lifecycle"] != "ended" and on_floor(s):
+            held.setdefault(s["worktree_id"], []).append(s)
+    for t in doc["terminals"]:
+        if t["role"] == "terminal_device" and t["listed"] and not t["exit_reported"]:
+            devices_in[t["worktree_id"]] = devices_in.get(t["worktree_id"], 0) + 1
     for w in doc["worktrees"]:
-        mine = [s for s in doc["agent_sessions"]
-                if s["worktree_id"] == w["worktree_id"] and s["lifecycle"] != "ended" and on_floor(s)]
+        mine = held.get(w["worktree_id"], [])
         if w["lifecycle"] == "removed" and not mine:
             continue
         state = w["room"]["state"]
         count = lambda *i: sum(1 for s in mine if s["presentation"]["intent"] in i)  # noqa: E731
-        devices = sum(1 for t in doc["terminals"] if t["worktree_id"] == w["worktree_id"]
-                      and t["role"] == "terminal_device" and t["listed"] and not t["exit_reported"])
+        devices = devices_in.get(w["worktree_id"], 0)
         out.append(RoomSummary(w["worktree_id"], w["display_name"] or w["worktree_id"], state,
                                len(mine), count("work", "finishing"), count("attention"), count("unobservable"),
                                devices))

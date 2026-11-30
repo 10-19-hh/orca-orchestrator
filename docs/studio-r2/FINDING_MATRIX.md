@@ -7,9 +7,9 @@
 | --- | --- | --- | --- | --- | --- |
 | N01 | CE-01 | FIXED | RED `red-a.log` → GREEN `green-a.log`, `test_studio_r2_a.N01RepeatedRowTest` | `tracker._session_key`, `_unseen` | incarnation을 잃은 행은 동일 프로세스를 증명하지 못해 `unattributed_row`로 남는다 |
 | N02 | CE-02 | FIXED | `N02OrphanTest` (9) | `parse._terminal`, `tracker._recorded_panes`·`_terminal_key`·`_open_place` | 소스 계약만 확인. 실제 orphan 응답은 관측하지 못함. 연결은 실행·종료 증거가 아님 |
-| N03 | CE-03, bounded-extra | OPEN | | | |
+| N03 | CE-03, bounded-extra | FIXED | RED `red-b.log` → GREEN `green-b.log`, `test_studio_r2_b.N03GrowthTest`·`N03CapacityTest`, `bench-before.jsonl`·`bench-after.jsonl` | `topology/policy.py`, `tracker._admit`·`_room_for`·`_drop_missing`·`_expire`·`_index`, `office.SeatBook.keep`·`rooms` | 정리된 기록은 첫 관측 시각·도착 순서·승격 이력·자리를 잃는다 |
 | N04 | CE-04 | FIXED | `N04PromotionTest` (5) | `tracker._promote`·`_merge`·`_supersede` | pane+incarnation+단일 이름이 근거. 그보다 약하면 합치지 않고 자리만 넘긴다 |
-| N05 | CE-05 | OPEN | | | |
+| N05 | CE-05 | FIXED | `test_studio_r2_b.N05GenerationTest` | `tracker._supersede`, `office.SeatBook` | 부재를 증명하지 못하는 호스트에서는 stale 정책(30분·10회)까지 이전 자리가 남는다. 실제 `/clear`는 실행하지 않음 |
 | N06 | CE-06 | OPEN | | | |
 | N07 | CE-07 | OPEN | | | |
 | N08 | CE-08 | OPEN | | | |

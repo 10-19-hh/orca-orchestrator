@@ -6,7 +6,7 @@ import copy
 import hashlib
 import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Mapping
@@ -45,6 +45,7 @@ from .model import (
     is_unresolved,
 )
 from .parse import locator_hash
+from .policy import PresentationPolicy, StoreLimits
 
 ENDED_RETENTION = timedelta(minutes=10)
 MAX_MERGED = 8
@@ -101,12 +102,16 @@ def decide_intent(st: SessionState) -> Intent:
 
 class TopologyTracker:
     def __init__(self, mode: str = "live", demo: dict | None = None,
-                 ended_retention: timedelta = ENDED_RETENTION) -> None:
+                 ended_retention: timedelta = ENDED_RETENTION, *, policy: PresentationPolicy | None = None,
+                 limits: StoreLimits | None = None) -> None:
         if mode not in ("live", "recorded", "demo"):
             raise ValueError(mode)
         self.mode, self.demo = mode, demo
         self.ended_retention = ended_retention
+        self.policy, self.limits = policy or PresentationPolicy(), limits or StoreLimits()
         self.sequence = 0
+        self._elapsed = timedelta(0)  # logical time: backward clock steps add nothing
+        self.evicted: Counter[str] = Counter()
         self._recording_runtime: str | None = None
         self._runtime_id: str | None = None
         self.generation = 0  # counts observed runtime-ID changes; not a claim about restarts in between
@@ -128,6 +133,8 @@ class TopologyTracker:
         self.aliases: dict[str, str] = {}  # merged provisional record -> the session that kept the station
         self._stations = 0
         self._terminal_arrival = 0
+        self._repo_arrival = 0
+        self._not_admitted: Counter[str] = Counter()
         self._session_arrival: dict[str, int] = defaultdict(int)
         self._worktree_arrival = 0
 
@@ -140,7 +147,7 @@ class TopologyTracker:
         if demo_ends and self.mode != "demo":
             raise ValueError("synthetic session ends are DEMO-only")
         if self._latest is not None and obs.at <= self._latest.observed_at:
-            return copy.deepcopy(self._latest)
+            return self._copy(self._latest)
         worker_links = ({key: link for key, link in worker_links.items() if link.basis == "demo_synthetic"}
                         if self.mode == "demo" and worker_links is not None else None)
         runtime_changed = (self.mode == "recorded" and obs.runtime.connected and obs.runtime.runtime_id is not None
@@ -151,6 +158,9 @@ class TopologyTracker:
             self._recording_runtime = obs.runtime.runtime_id
         self.sequence += 1
         at = obs.at
+        if self._latest is not None:
+            self._elapsed += max(at - self._latest.observed_at, timedelta(0))
+        self._not_admitted = Counter()
         if obs.runtime.connected and obs.runtime.runtime_id is not None:
             self.generation += self._runtime_id not in (None, obs.runtime.runtime_id)
             self._runtime_id = obs.runtime.runtime_id
@@ -160,7 +170,12 @@ class TopologyTracker:
         current_terms = self._terminals(obs, at)
         self._tabs(obs)
         self._sessions(obs, at, current_terms, worker_links or {}, frozenset(demo_ends or ()))
-        self._expire(at)
+        self._expire()
+        if sum(self._not_admitted.values()):
+            diagnostics.append({"source": "capacity", "availability": Availability.PARTIAL.value,
+                                "category": "capacity_exceeded", "code": None,
+                                "invalid_items": sum(self._not_admitted.values()), "truncated": True,
+                                "omitted_hosts": 0})
         for name, view in self._source_views(obs).items():
             if view.availability not in (Availability.AVAILABLE, Availability.NOT_CONFIGURED):
                 diagnostics.append({
@@ -179,7 +194,69 @@ class TopologyTracker:
                                 "code": None, "invalid_items": len(unknown_refs), "truncated": False,
                                 "omitted_hosts": 0})
         self._latest = self._topology(obs, diagnostics, worker_links)
-        return copy.deepcopy(self._latest)
+        return self._copy(self._latest)
+
+    def dismiss(self, session_id: str) -> bool:
+        """Clears a session that is not observed now from the display until it is observed again.
+
+        Display only: its record, lifecycle and end evidence are unchanged."""
+
+        st = self.sessions.get(session_id)
+        if st is None or st.lifecycle in (Lifecycle.ACTIVE, Lifecycle.ENDED):
+            return False
+        st.dismissed = True
+        self._present(st)
+        return True
+
+    @staticmethod
+    def _copy(t: Topology) -> Topology:
+        """Independent records for the caller. Their nested values (places, panes, evidence) are immutable or are
+        replaced, never changed in place, so a shallow copy per record is enough."""
+
+        each = lambda records: tuple(copy.copy(r) for r in records)  # noqa: E731
+        return replace(t, demo=copy.deepcopy(t.demo), repositories=each(t.repositories), worktrees=each(t.worktrees),
+                       tabs=each(t.tabs), terminals=each(t.terminals), sessions=each(t.sessions),
+                       diagnostics=tuple(dict(d) for d in t.diagnostics), capacity=copy.deepcopy(t.capacity))
+
+    # --- bounds ---------------------------------------------------------------------------
+
+    def _room_for(self, kind: str, store: dict, wanted: list, limit: int, evictable: list) -> set:
+        """The new keys of ``wanted`` that may enter ``store``; evicts from ``evictable`` (in order) to fit them."""
+
+        new = [k for k in wanted if k not in store]
+        for key in evictable:
+            if len(store) + len(new) <= limit:
+                break
+            del store[key]
+            self.evicted[kind] += 1
+        fit = max(0, limit - len(store))
+        self._not_admitted[kind] += len(new) - min(len(new), fit)
+        return set(new[:fit])
+
+    def _in_use(self, room: str, pane_key: str) -> bool:
+        return any(self.sessions[k].visibility in (Visibility.VISIBLE, Visibility.AWAY)
+                   for k in self._by_place.get(("room", room, pane_key), ()))
+
+    def _drop_missing(self, kind: str, store: dict, in_use) -> None:
+        """Forgets records that enough complete listings in a row did not have."""
+
+        for key in [k for k, st in store.items() if st.misses >= self.limits.misses and not in_use(k)]:
+            del store[key]
+            self.evicted[kind] += 1
+
+    def _capacity(self) -> dict:
+        def part(name: str, store: Mapping, limit: int) -> dict:
+            return {"limit": limit, "retained": len(store), "not_admitted": self._not_admitted[name],
+                    "evicted": self.evicted[name]}
+
+        lim = self.limits
+        return {"state": "exceeded" if sum(self._not_admitted.values()) else "ok", "dormant_limit": lim.dormant,
+                "sessions": part("sessions", self.sessions, lim.sessions),
+                "terminals": part("terminals", self.terminals, lim.terminals),
+                "tabs": part("tabs", self.tabs, lim.tabs),
+                "worktrees": part("worktrees", self.worktrees, lim.worktrees),
+                "repositories": part("repositories", self.repos, lim.repositories),
+                "aliases": part("aliases", self.aliases, lim.aliases)}
 
     # --- sources --------------------------------------------------------------------------
 
@@ -192,16 +269,27 @@ class TopologyTracker:
         view = obs.repos
         seen: set[str] = set()
         if view.usable:
+            listed = {r.repo_id for r in view.items}
+            used = {w.repo_id for w in self.worktrees.values()}
+            fit = self._room_for("repositories", self.repos, list(dict.fromkeys(r.repo_id for r in view.items)),
+                                 self.limits.repositories,
+                                 sorted((k for k in self.repos if k not in listed), key=lambda k: (k in used,
+                                                                                                 self.repos[k].last_seq)))
             for r in view.items:
-                seen.add(r.repo_id)
                 st = self.repos.get(r.repo_id)
                 if st is None:
-                    self.repos[r.repo_id] = RepoState(r.repo_id, r.display_name, r.kind, at, at, True, r.path)
-                else:
-                    st.display_name, st.kind, st.path, st.last_seen_at, st.listed = r.display_name, r.kind, r.path, at, True
+                    if r.repo_id not in fit:
+                        continue
+                    self._repo_arrival += 1
+                    st = self.repos[r.repo_id] = RepoState(r.repo_id, r.display_name, r.kind, at, at,
+                                                           arrival=self._repo_arrival)
+                seen.add(r.repo_id)
+                st.display_name, st.kind, st.path, st.last_seen_at, st.listed = r.display_name, r.kind, r.path, at, True
+                st.misses, st.last_seq = 0, self.sequence
         for rid, st in self.repos.items():
             if rid not in seen:
                 st.listed = False if view.complete else None
+                st.misses += view.complete
 
     def _worktrees(self, obs: Observation, at: datetime) -> None:
         view = obs.worktrees
@@ -209,15 +297,24 @@ class TopologyTracker:
         self._current_hosts = defaultdict(set)
         self._worktree_scope = view
         if view.usable:
-            for w in sorted(view.items, key=lambda w: (w.key, w.host or "", w.locator)):
+            rows = [(w.key if w.host in (None, "local") or w.key.startswith(f"wt2:{w.host}:")
+                     else _key("worktree", w.host, w.key), w)
+                    for w in sorted(view.items, key=lambda w: (w.key, w.host or "", w.locator))]
+            listed = {key for key, _ in rows}
+            busy = {s.worktree_id for s in self.sessions.values()
+                    if s.visibility in (Visibility.VISIBLE, Visibility.AWAY)}
+            fit = self._room_for("worktrees", self.worktrees, list(dict.fromkeys(key for key, _ in rows)),
+                                 self.limits.worktrees,
+                                 sorted((k for k in self.worktrees if k not in listed and k not in busy),
+                                        key=lambda k: self.worktrees[k].last_seq))
+            for key, w in rows:
                 host = w.host
                 self._current_hosts[w.locator].add(host)
-                key = (w.key if host in (None, "local") or w.key.startswith(f"wt2:{host}:")
-                       else _key("worktree", host, w.key))
                 seen.add(key)
-                self.locators[host, w.locator] = key
                 st = self.worktrees.get(key)
                 if st is None:
+                    if key not in fit:
+                        continue
                     self._worktree_arrival += 1
                     st = WorktreeState(key, w.identity_basis, w.repo_id, w.display_name, w.branch, w.is_main,
                                        w.archived, w.host, at, at, self._worktree_arrival)
@@ -227,8 +324,14 @@ class TopologyTracker:
                 st.is_main, st.archived, st.host = w.is_main, w.archived, w.host
                 st.locator, st.path, st.last_seen_at = w.locator, w.path, at
                 st.lifecycle, st.missing_since = WorktreeLifecycle.ACTIVE, None
+                st.misses, st.last_seq, st.seen_after = 0, self.sequence, self._elapsed
+        self.locators = {(st.host, st.locator): key
+                         for key, st in sorted(self.worktrees.items(), key=lambda x: x[1].last_seq)}
         for key, st in self.worktrees.items():
-            if key in seen or st.lifecycle is WorktreeLifecycle.REMOVED:
+            if key in seen:
+                continue
+            st.misses += view.covers(st.host)
+            if st.lifecycle is WorktreeLifecycle.REMOVED:
                 continue
             if view.covers(st.host):
                 st.lifecycle = WorktreeLifecycle.MISSING
@@ -283,10 +386,16 @@ class TopologyTracker:
             else:
                 current[key] = t
 
+        admitted = self._room_for(
+            "terminals", self.terminals, [k for k, t in current.items() if t is not None], self.limits.terminals,
+            sorted((k for k in self.terminals if k not in current),
+                   key=lambda k: (self._in_use(*k), self.terminals[k].last_seq)))
         for key, t in current.items():
             if t is None:
                 continue
             st = self.terminals.get(key)
+            if st is None and key not in admitted:
+                continue
             changed = bool(st and st.incarnation_id and t.incarnation_id and st.incarnation_id != t.incarnation_id)
             if st is None:
                 self._terminal_arrival += 1
@@ -300,14 +409,17 @@ class TopologyTracker:
             st.incarnation_changed = changed
             st.incarnation_id = t.incarnation_id
             st.recorded_pane = t.recorded_pane
+            st.misses, st.last_seq = 0, self.sequence
         observed = {key: t for key, t in current.items() if t is not None}
         for key, st in self.terminals.items():
             if key not in observed:
                 room = self.worktrees.get(key[0])
                 st.listed = False if key not in current and room and view.covers(room.host) else None
+                st.misses += st.listed is False
                 st.connected = None
                 st.exit_cause = st.liveness = None
                 st.incarnation_changed = False
+        self._drop_missing("terminals", self.terminals, lambda k: self._in_use(*k))
         self._recorded = self._recorded_panes(current)
         return observed
 
@@ -321,6 +433,12 @@ class TopologyTracker:
             if t is not None and t.recorded_pane is not None and not is_unresolved(key[0]):
                 claims[key[0], t.recorded_pane].append(key)
         return {pane: keys[0] for pane, keys in claims.items() if len(keys) == 1 and pane not in current}
+
+    def _pane_obs(self, terms: Mapping[tuple[str, str], TerminalObs], room: str, pane_key: str) -> TerminalObs | None:
+        """The observed row joined to a pane, whether or not its record fitted in the store."""
+
+        key = (room, pane_key)
+        return terms.get(key) or terms.get(self._recorded.get(key))
 
     def _terminal_key(self, room: str, pane_key: str) -> tuple[str, str] | None:
         """The terminal record joined to an agent's pane: the pane itself, else its one recorded orphan."""
@@ -336,16 +454,24 @@ class TopologyTracker:
             for t in obs.terminals.items:
                 if t.host is not None:
                     named[t.locator, t.tab_id].add(t.host)
+            rows = {}
             for tab in view.items:
                 hosts = named.get((tab.locator, tab.tab_id), ())
                 wid = self._wkey(tab.locator, self._host(tab.locator, next(iter(hosts)) if len(hosts) == 1 else None))
-                key = (wid, tab.tab_id)
-                seen.add(key)
-                self.tabs[key] = TabState(tab.tab_id, wid, tab.group_id, tab.active, tab.panes, True)
+                rows[wid, tab.tab_id] = tab
+            fit = self._room_for("tabs", self.tabs, list(rows), self.limits.tabs,
+                                 sorted((k for k in self.tabs if k not in rows), key=lambda k: self.tabs[k].last_seq))
+            for key, tab in rows.items():
+                if key in self.tabs or key in fit:
+                    seen.add(key)
+                    self.tabs[key] = TabState(tab.tab_id, key[0], tab.group_id, tab.active, tab.panes, True,
+                                              last_seq=self.sequence)
         for key, st in self.tabs.items():
             if key not in seen:
                 room = self.worktrees.get(key[0])
                 st.listed = False if room and view.covers(room.host) else None
+                st.misses += st.listed is False
+        self._drop_missing("tabs", self.tabs, lambda k: False)
 
     # --- sessions -------------------------------------------------------------------------
 
@@ -472,8 +598,8 @@ class TopologyTracker:
                 named[wid, row.pane_key].add(row.session_id)
 
         def incarnation(wid: str, pane_key: str) -> str | None:
-            key = self._terminal_key(wid, pane_key)
-            return terms[key].incarnation_id if key in terms else None
+            term = self._pane_obs(terms, wid, pane_key)
+            return term.incarnation_id if term is not None else None
 
         absorbed = self._promote(rows, named, incarnation)
         groups = defaultdict(list)
@@ -487,6 +613,7 @@ class TopologyTracker:
             key, basis = result
             groups[key].append((row, host, wid))
             bases[key] = basis
+        self._admit(groups)
         for key, found in groups.items():
             self._seen(key, bases[key], found, at, terms, groups, view)
         self._merge(absorbed)
@@ -496,12 +623,48 @@ class TopologyTracker:
             self._unseen(st, at, view, suppressed, key in demo_ends)
         self._supersede(groups, view)
         for st in self.sessions.values():
+            st.worker = links.get(st.session_id)
+            if st.lifecycle is not Lifecycle.ACTIVE and st.visibility in (Visibility.DORMANT, Visibility.DISMISSED):
+                self._present(st)  # off the floor already: nothing about its panes is shown
+                st.process_exit, st.intent = None, decide_intent(st)
+                continue
             st.process_exit = self._process_exit(st)
             st.open_place = self._open_place(st, obs)
             st.connection = self._connection(st, obs)
-            st.worker = links.get(st.session_id)
             st.intent = decide_intent(st)
             self._present(st)
+        asleep = [k for k, s in self.sessions.items() if s.visibility in (Visibility.DORMANT, Visibility.DISMISSED)]
+        for key in self._eviction_order(asleep)[:max(0, len(asleep) - self.limits.dormant)]:
+            self._evict(key)
+
+    def _eviction_order(self, keys) -> list[str]:
+        """Dismissed, then dormant, then declared ends, then away; the longest unobserved first."""
+
+        rank = {Visibility.DISMISSED: 0, Visibility.DORMANT: 1, Visibility.VISIBLE: 2, Visibility.AWAY: 3}
+        return sorted(keys, key=lambda k: (rank[self.sessions[k].visibility], self.sessions[k].last_seq,
+                                           self.sessions[k].first_seq, k))
+
+    def _evict(self, key: str) -> None:
+        self._forget(key)
+        self.evicted["sessions"] += 1
+
+    def _admit(self, groups: dict[str, list]) -> None:
+        """Keeps the store within its limit. Whatever is observed now stays; what does not fit is counted."""
+
+        new = [k for k in groups if k not in self.sessions]
+        if len(self.sessions) + len(new) <= self.limits.sessions:
+            return
+        for key in self._eviction_order(k for k in self.sessions if k not in groups):
+            if len(self.sessions) + len(new) <= self.limits.sessions:
+                break
+            self._evict(key)
+        fit = max(0, self.limits.sessions - len(self.sessions))
+        self._not_admitted["sessions"] += len(new) - min(len(new), fit)
+        refused = set(new[fit:])
+        for key in refused:
+            del groups[key]
+        if refused:
+            self._session_keys = {c: k for c, k in self._session_keys.items() if k not in refused}
 
     def _promote(self, rows, named, incarnation) -> dict[str, str]:
         """Chooses which provisional record a newly named session continues; the others it proves equal are merged.
@@ -534,15 +697,19 @@ class TopologyTracker:
             self._forget(old)
             self.aliases = {k: keep if v == old else v for k, v in self.aliases.items()}
             self.aliases[old] = keep
+        for old in list(self.aliases)[:max(0, len(self.aliases) - self.limits.aliases)]:
+            del self.aliases[old]
+            self.evicted["aliases"] += 1
 
     def _unseen(self, st: SessionState, at: datetime, view: SourceView, suppressed: set, demo_end: bool) -> None:
         st.previous_activity, st.activity = st.activity, Activity.UNKNOWN
-        if self.mode != "demo":
-            self._index(st, [replace(p, observed_now=False) for p in st.places])
+        if self.mode != "demo" and any(p.observed_now for p in st.places):
+            st.places = [replace(p, observed_now=False) for p in st.places]
         st.reappeared = st.incarnation_changed = False
         st.scope_complete = view.covers(st.host)
         if demo_end:  # only a synthetic DEMO step states an end (observe refuses it elsewhere)
             st.lifecycle, st.end_evidence, st.ended_at = Lifecycle.ENDED, EndEvidence.DEMO_SYNTHETIC, at
+            st.ended_after = self._elapsed
             return
         if any({("room", p.worktree_id, p.pane_key, st.kind), ("loc", p.locator, p.pane_key, st.kind)} & suppressed
                for p in st.places):
@@ -554,6 +721,7 @@ class TopologyTracker:
         else:
             st.lifecycle = Lifecycle.UNKNOWN
             st.status = ObservationStatus.NOT_COVERED if view.usable else ObservationStatus.SOURCE_UNAVAILABLE
+            st.unproven += view.usable
 
     def _seen(self, key: str, basis: IdentityBasis, rows: list[tuple[AgentRowObs, str | None, str]], at: datetime,
               terms: dict[tuple[str, str], TerminalObs], groups: Mapping,
@@ -569,7 +737,7 @@ class TopologyTracker:
             if r.kind != "terminal" or place_key in placed:
                 continue
             placed.add(place_key)
-            term = terms.get(self._terminal_key(room, r.pane_key))
+            term = self._pane_obs(terms, room, r.pane_key)
             tab = r.pane_key.split(":", 1)[0] or None
             previous_inc = next((p.incarnation_id for p in st.places
                                  if (p.worktree_id, p.pane_key) == place_key), None) if st else None
@@ -594,11 +762,14 @@ class TopologyTracker:
             if not view.covers(host):
                 places.extend(replace(p, observed_now=False) for p in st.places
                               if (p.worktree_id, p.pane_key) not in placed)
+            places = places[:self.limits.places]
             if st.worktree_id != wid:
                 st.station = None  # A station belongs to one room.
         st.identity_basis, st.kind, st.worktree_id = basis, primary.kind, wid
         st.provider, st.provider_basis, st.agent_type = provider, provider_basis, agent_type
         st.host, st.orca_id = host, primary.session_id
+        st.canonical_ref = (_key("canonical", self.mode, self._recording_runtime, host, primary.kind, primary.session_id)
+                            if basis is IdentityBasis.ORCA_SESSION_ID else None)
         self._index(st, places)
         if primary.updated_at is None or (st.activity_updated_at is not None
                                          and primary.updated_at < st.activity_updated_at):
@@ -608,7 +779,8 @@ class TopologyTracker:
             st.activity_updated_at = primary.updated_at
         st.lifecycle, st.missing_since, st.last_seen_at = Lifecycle.ACTIVE, None, at
         st.status, st.scope_complete, st.misses = ObservationStatus.OBSERVED, view.covers(host), 0
-        st.superseded, st.last_seq = False, self.sequence
+        st.superseded, st.dismissed, st.last_seq = False, False, self.sequence
+        st.seen_after, st.unproven, st.ended_after = self._elapsed, 0, None
         st.ended_at = st.end_evidence = None
 
     def _predecessor(self, wid: str, places: list[Place], groups: Mapping[str, list]) -> str | None:
@@ -649,10 +821,21 @@ class TopologyTracker:
                 st.station = f"station-{self._stations}"
 
     def _present(self, st: SessionState) -> None:
-        if st.lifecycle in (Lifecycle.ACTIVE, Lifecycle.ENDED):
+        """Display policy (``policy.PresentationPolicy``). Nothing here is evidence that a session ended."""
+
+        away, policy = self._elapsed - st.seen_after, self.policy
+        unseen = st.lifecycle not in (Lifecycle.ACTIVE, Lifecycle.ENDED)
+        st.stale = unseen and away >= policy.stale_after
+        if not unseen:
             st.visibility, st.visibility_reason = Visibility.VISIBLE, None
+        elif st.dismissed:
+            st.visibility, st.visibility_reason = Visibility.DISMISSED, "user"
         elif st.superseded:
             st.visibility, st.visibility_reason = Visibility.DORMANT, "superseded_at_place"
+        elif st.misses >= policy.dormant_misses and away >= policy.dormant_after:
+            st.visibility, st.visibility_reason = Visibility.DORMANT, "missing_in_complete_listings"
+        elif st.stale and st.unproven >= policy.stale_listings:
+            st.visibility, st.visibility_reason = Visibility.DORMANT, "stale_unproven"
         else:
             st.visibility, st.visibility_reason = Visibility.AWAY, None
 
@@ -680,7 +863,8 @@ class TopologyTracker:
             return OpenPlace.CONFIRMED
         if any(t is not None and t.listed is True for t in found):
             return OpenPlace.ORPHAN_PTY
-        if found and obs.terminals.covers(st.host) and all(t is None or t.listed is False for t in found):
+        if (found and not self._not_admitted["terminals"] and obs.terminals.covers(st.host)
+                and all(t is None or t.listed is False for t in found)):
             return OpenPlace.NOT_LISTED
         return OpenPlace.UNVERIFIED
 
@@ -716,15 +900,20 @@ class TopologyTracker:
             t.session_ids = tuple(linked.get(key, ()))
             t.association = None if not t.session_ids else "recorded_pane" if key in orphans else "pane"
 
-    def _expire(self, at: datetime) -> None:
-        for key in [k for k, s in self.sessions.items()
-                    if s.lifecycle is Lifecycle.ENDED and s.ended_at and at - s.ended_at > self.ended_retention]:
+    def _expire(self) -> None:
+        for key in [k for k, s in self.sessions.items() if s.lifecycle is Lifecycle.ENDED
+                    and s.ended_after is not None and self._elapsed - s.ended_after > self.ended_retention]:
             self._forget(key)
+        used = {s.worktree_id for s in self.sessions.values()}
         for key in [k for k, w in self.worktrees.items()
-                    if w.lifecycle is WorktreeLifecycle.REMOVED and w.missing_since
-                    and at - w.missing_since > self.ended_retention
-                    and not any(s.worktree_id == k for s in self.sessions.values())]:
+                    if w.lifecycle in (WorktreeLifecycle.MISSING, WorktreeLifecycle.REMOVED) and k not in used
+                    and w.misses >= self.limits.misses and self._elapsed - w.seen_after > self.ended_retention]:
             del self.worktrees[key]
+            self.evicted["worktrees"] += 1
+        repos = {w.repo_id for w in self.worktrees.values()}
+        self._drop_missing("repositories", self.repos, lambda k: k in repos)
+        for wid in [w for w in self._session_arrival if w not in self.worktrees and w not in used]:
+            del self._session_arrival[wid]
 
     # --- output ---------------------------------------------------------------------------
 
@@ -737,13 +926,13 @@ class TopologyTracker:
                                                                    t.arrival))
         tabs = sorted(self.tabs.values(), key=lambda t: (order.get(t.worktree_id, far), t.worktree_id, t.tab_id))
         self._associate(sessions)
-        snap = copy.deepcopy
+        snap = copy.copy
         asked = [name for name, view in self._source_views(obs).items()
                  if view.availability not in (Availability.UNKNOWN, Availability.NOT_CONFIGURED)]
         return Topology(
-            mode=self.mode, demo=snap(self.demo), observed_at=obs.at, sequence=self.sequence, runtime=obs.runtime,
+            mode=self.mode, demo=copy.deepcopy(self.demo), observed_at=obs.at, sequence=self.sequence, runtime=obs.runtime,
             sources=self._source_views(obs),
-            repositories=tuple(snap(r) for r in sorted(self.repos.values(), key=lambda r: (r.first_seen_at, r.repo_id))),
+            repositories=tuple(snap(r) for r in sorted(self.repos.values(), key=lambda r: (r.arrival, r.repo_id))),
             worktrees=tuple(snap(w) for w in sorted(self.worktrees.values(), key=lambda w: w.arrival)),
             tabs=tuple(snap(t) for t in tabs),
             terminals=tuple(snap(t) for t in terminals),
@@ -751,4 +940,6 @@ class TopologyTracker:
             worker_links=Availability.AVAILABLE if worker_links is not None else Availability.NOT_IMPLEMENTED,
             diagnostics=tuple(diagnostics),
             provenance={"answered": asked},
+            capacity=self._capacity(),
+            generation=self.generation,
         )

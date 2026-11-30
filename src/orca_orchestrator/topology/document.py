@@ -82,7 +82,7 @@ def _v(member) -> Any:
 _ERROR_CATEGORIES = frozenset({
     "invalid_response", "timeout", "outcome_unknown", "cli_unavailable", "runtime_unavailable",
     "orca_error", "git_failed", "git_unavailable", "repos_unavailable", "unknown_worktree_ref",
-    "invalid_git_path", "response_too_large", "runtime_changed",
+    "invalid_git_path", "response_too_large", "runtime_changed", "capacity_exceeded",
 })
 _ERROR_CODES = frozenset({
     "runtime_unavailable", "shape:runtime", "shape:repos", "shape:worktrees", "shape:agents",
@@ -158,7 +158,7 @@ def _session(s: SessionState, sequence: int, demo: bool, rooms: set[str]) -> dic
         "session_id": s.session_id,
         "identity": {"basis": s.identity_basis.value,
                      "confirmed": s.identity_basis is IdentityBasis.ORCA_SESSION_ID,
-                     "merged_from": list(s.merged_from)},
+                     "canonical_ref": s.canonical_ref, "merged_from": list(s.merged_from)},
         "placement": _placement(s, rooms),
         "station_id": s.station,
         "kind": s.kind,
@@ -194,7 +194,7 @@ def _session(s: SessionState, sequence: int, demo: bool, rooms: set[str]) -> dic
         "worker": None if s.worker is None else {"dispatch_ref": s.worker.dispatch_ref, "phase": s.worker.phase,
                                                  "basis": s.worker.basis},
         "presentation": {"intent": s.intent.value, "new": observed_now and s.first_seq == sequence,
-                         "visibility": s.visibility.value, "reason": s.visibility_reason},
+                         "visibility": s.visibility.value, "reason": s.visibility_reason, "stale": s.stale},
     }
 
 
@@ -309,6 +309,7 @@ def topology_document(t: Topology) -> dict[str, Any]:
                        "first_seen_at": _iso(term.first_seen_at), "last_seen_at": _iso(term.last_seen_at)}
                       for term in t.terminals],
         "agent_sessions": [_session(s, t.sequence, demo, room_ids) for s in t.sessions],
+        "capacity": t.capacity,
         "diagnostics": [{**d, **_error_values(d["category"], d["code"])} for d in t.diagnostics],
         "provenance": _provenance(t),
         "not_included": [dict(item) for item in NOT_INCLUDED],

@@ -59,7 +59,7 @@ REQUIRED_SCENES = {
     "query-failed", "pty-exited", "worktree-removed",
 }
 TOP_LEVEL = {"schema", "mode", "demo", "observed_at", "sequence", "runtime", "capabilities", "sources", "summary",
-             "repositories", "worktrees", "tabs", "terminals", "agent_sessions", "diagnostics", "provenance",
+             "repositories", "worktrees", "tabs", "terminals", "agent_sessions", "capacity", "diagnostics", "provenance",
              "not_included"}
 ENUMS = {
     "lifecycle": {"active", "missing", "ended", "unknown"},

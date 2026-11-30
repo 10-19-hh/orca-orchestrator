@@ -21,7 +21,7 @@ Records here hold private locators (raw Orca worktree IDs, paths) for joining;
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import Enum
 
 TOPOLOGY_SCHEMA = "orca-orchestrator/topology@2"
@@ -327,6 +327,9 @@ class RepoState:
     last_seen_at: datetime
     listed: bool | None = True   # None: not known in the latest observation
     path: str | None = field(default=None, repr=False)
+    arrival: int = 0
+    misses: int = 0
+    last_seq: int = 0
 
 
 @dataclass
@@ -349,6 +352,9 @@ class WorktreeState:
     git_branch_matches: bool | None = None
     locator: str = field(default="", repr=False)
     path: str | None = field(default=None, repr=False)
+    misses: int = 0
+    last_seq: int = 0
+    seen_after: timedelta = timedelta(0)
 
 
 @dataclass
@@ -372,6 +378,8 @@ class TerminalState:
     recorded_pane: str | None = None
     association: str | None = None  # how session_ids were joined: "pane" | "recorded_pane"
     arrival: int = 0
+    misses: int = 0
+    last_seq: int = 0
 
 
 @dataclass
@@ -382,6 +390,8 @@ class TabState:
     active: bool
     panes: PaneNode | None
     listed: bool | None = True
+    misses: int = 0
+    last_seq: int = 0
 
 
 @dataclass(frozen=True)
@@ -436,6 +446,12 @@ class SessionState:
     merged_from: tuple[str, ...] = ()
     first_seq: int = 0
     last_seq: int = 0
+    canonical_ref: str | None = None
+    seen_after: timedelta = timedelta(0)   # logical time of the last observation (never runs backwards)
+    ended_after: timedelta | None = None
+    unproven: int = 0                      # usable answers since then that could not prove an absence
+    stale: bool = False
+    dismissed: bool = False
 
 
 @dataclass(frozen=True)
@@ -454,3 +470,5 @@ class Topology:
     worker_links: Availability
     diagnostics: tuple[dict, ...]
     provenance: dict
+    capacity: dict = field(default_factory=dict)
+    generation: int = 0

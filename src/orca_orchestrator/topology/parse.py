@@ -113,7 +113,10 @@ def _scope(result: Mapping[str, Any]) -> tuple[bool, frozenset[str], frozenset[s
         return bool(truncated), frozenset(), frozenset()
     if not isinstance(scope, Mapping):
         raise Shape("hostScope")
-    return bool(truncated), _hosts(scope, "hostIds"), _hosts(scope, "omittedHostIds")
+    covered, omitted = _hosts(scope, "hostIds"), _hosts(scope, "omittedHostIds")
+    if "hostIds" not in scope or "omittedHostIds" not in scope:
+        covered = frozenset()  # both are required members: half a scope covers nothing
+    return bool(truncated), covered, omitted
 
 
 def _hosts(scope: Mapping[str, Any], field: str) -> frozenset[str]:

@@ -59,9 +59,10 @@ class Run:
         ob = raw(self.t, *args, **kw)
         start = perf_counter()
         doc = topology_document(self.tracker.observe(parse_observation(ob)))
-        seated = [doc["agent_sessions"]]
+        if hasattr(self.book, "keep"):  # R2: rooms the document no longer has
+            self.book.keep(w["worktree_id"] for w in doc["worktrees"])
         for summary in rooms(doc):
-            self.book.sync(summary.worktree_id, seated[0])
+            self.book.sync(summary.worktree_id, doc["agent_sessions"])
         self.costs.append((perf_counter() - start) * 1000)
         return doc
 

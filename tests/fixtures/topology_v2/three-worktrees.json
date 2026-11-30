@@ -541,6 +541,7 @@
         "identity": {
           "basis": "orca_session_id",
           "confirmed": true,
+          "canonical_ref": "canonical:0a6923a0a666094fa5002a0255bf72ba",
           "merged_from": []
         },
         "placement": {
@@ -592,7 +593,8 @@
           "intent": "work",
           "new": true,
           "visibility": "VISIBLE",
-          "reason": null
+          "reason": null,
+          "stale": false
         }
       },
       {
@@ -600,6 +602,7 @@
         "identity": {
           "basis": "orca_session_id",
           "confirmed": true,
+          "canonical_ref": "canonical:f9ec29fdc719bad75121ba6a4fa3ff15",
           "merged_from": []
         },
         "placement": {
@@ -651,7 +654,8 @@
           "intent": "ambient",
           "new": true,
           "visibility": "VISIBLE",
-          "reason": null
+          "reason": null,
+          "stale": false
         }
       },
       {
@@ -659,6 +663,7 @@
         "identity": {
           "basis": "orca_session_id",
           "confirmed": true,
+          "canonical_ref": "canonical:944348fb296ae91714d375dc4249f558",
           "merged_from": []
         },
         "placement": {
@@ -710,7 +715,8 @@
           "intent": "work",
           "new": true,
           "visibility": "VISIBLE",
-          "reason": null
+          "reason": null,
+          "stale": false
         }
       },
       {
@@ -718,6 +724,7 @@
         "identity": {
           "basis": "orca_session_id",
           "confirmed": true,
+          "canonical_ref": "canonical:92d2729c9173cf98c44162a0d62bc362",
           "merged_from": []
         },
         "placement": {
@@ -769,7 +776,8 @@
           "intent": "work",
           "new": true,
           "visibility": "VISIBLE",
-          "reason": null
+          "reason": null,
+          "stale": false
         }
       },
       {
@@ -777,6 +785,7 @@
         "identity": {
           "basis": "orca_session_id",
           "confirmed": true,
+          "canonical_ref": "canonical:73aa6b418b2df7e8054978872a523a44",
           "merged_from": []
         },
         "placement": {
@@ -828,7 +837,8 @@
           "intent": "ambient",
           "new": true,
           "visibility": "VISIBLE",
-          "reason": null
+          "reason": null,
+          "stale": false
         }
       },
       {
@@ -836,6 +846,7 @@
         "identity": {
           "basis": "orca_session_id",
           "confirmed": true,
+          "canonical_ref": "canonical:25351e35e3210954044dd93c56276442",
           "merged_from": []
         },
         "placement": {
@@ -887,7 +898,8 @@
           "intent": "ambient",
           "new": true,
           "visibility": "VISIBLE",
-          "reason": null
+          "reason": null,
+          "stale": false
         }
       },
       {
@@ -895,6 +907,7 @@
         "identity": {
           "basis": "orca_session_id",
           "confirmed": true,
+          "canonical_ref": "canonical:beea0348af52620c3f9828e29069fc06",
           "merged_from": []
         },
         "placement": {
@@ -946,10 +959,51 @@
           "intent": "attention",
           "new": true,
           "visibility": "VISIBLE",
-          "reason": null
+          "reason": null,
+          "stale": false
         }
       }
     ],
+    "capacity": {
+      "state": "ok",
+      "dormant_limit": 64,
+      "sessions": {
+        "limit": 256,
+        "retained": 7,
+        "not_admitted": 0,
+        "evicted": 0
+      },
+      "terminals": {
+        "limit": 512,
+        "retained": 7,
+        "not_admitted": 0,
+        "evicted": 0
+      },
+      "tabs": {
+        "limit": 512,
+        "retained": 7,
+        "not_admitted": 0,
+        "evicted": 0
+      },
+      "worktrees": {
+        "limit": 256,
+        "retained": 3,
+        "not_admitted": 0,
+        "evicted": 0
+      },
+      "repositories": {
+        "limit": 128,
+        "retained": 2,
+        "not_admitted": 0,
+        "evicted": 0
+      },
+      "aliases": {
+        "limit": 256,
+        "retained": 0,
+        "not_admitted": 0,
+        "evicted": 0
+      }
+    },
     "diagnostics": [],
     "provenance": {
       "generator": "orca_orchestrator.topology",
