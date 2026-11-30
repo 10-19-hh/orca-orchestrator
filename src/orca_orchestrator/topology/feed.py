@@ -88,8 +88,10 @@ class PollResult:
 
 
 class TopologyFeed:
-    def __init__(self, source: Source, clock: Callable[[], datetime] | None = None) -> None:
+    def __init__(self, source: Source, clock: Callable[[], datetime] | None = None, *,
+                 detail: str = "local") -> None:
         self.source = source
+        self.detail = detail  # the feed serves a screen on this machine; piped text uses "shareable"
         self.tracker = TopologyTracker(source.mode, None)
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._lock = threading.Lock()
@@ -135,7 +137,8 @@ class TopologyFeed:
                 if isinstance(source, TimelineSource):
                     self.tracker.demo = source.demo_meta()
                     ends = source.ends
-                doc = topology_document(self.tracker.observe(parse_observation(raw_obs), links, demo_ends=ends))
+                doc = topology_document(self.tracker.observe(parse_observation(raw_obs), links, demo_ends=ends),
+                                        detail=self.detail)
                 error = None
             except Exception as exc:  # The screen shows the last observation as stale.
                 category = next((cls.__name__ for cls in (TimeoutError, OSError) if isinstance(exc, cls)),

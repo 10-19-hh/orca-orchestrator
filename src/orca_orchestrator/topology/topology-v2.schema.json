@@ -1,0 +1,1582 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "orca-orchestrator/topology@2",
+ "title": "Orca Orchestrator workspace topology, version 2",
+ "type": "object",
+ "required": [
+  "schema",
+  "mode",
+  "identity_namespace",
+  "disclosure",
+  "demo",
+  "observed_at",
+  "sequence",
+  "runtime",
+  "capabilities",
+  "sources",
+  "summary",
+  "repositories",
+  "worktrees",
+  "tabs",
+  "terminals",
+  "agent_sessions",
+  "capacity",
+  "diagnostics",
+  "provenance",
+  "not_included"
+ ],
+ "properties": {
+  "schema": {
+   "const": "orca-orchestrator/topology@2"
+  },
+  "mode": {
+   "enum": [
+    "live",
+    "recorded",
+    "demo"
+   ]
+  },
+  "identity_namespace": {
+   "type": "object",
+   "required": [
+    "mode",
+    "scope",
+    "joinable_across_modes",
+    "pseudonymous"
+   ],
+   "properties": {
+    "mode": {
+     "enum": [
+      "live",
+      "recorded",
+      "demo"
+     ]
+    },
+    "scope": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "joinable_across_modes": {
+     "type": "array",
+     "items": {
+      "const": "worktree_id"
+     }
+    },
+    "pseudonymous": {
+     "type": "boolean"
+    }
+   },
+   "additionalProperties": false
+  },
+  "disclosure": {
+   "type": "object",
+   "required": [
+    "profile",
+    "labels"
+   ],
+   "properties": {
+    "profile": {
+     "enum": [
+      "shareable",
+      "local_detail",
+      "synthetic"
+     ]
+    },
+    "labels": {
+     "type": "boolean"
+    }
+   },
+   "additionalProperties": false
+  },
+  "demo": {
+   "anyOf": [
+    {
+     "type": "null"
+    },
+    {
+     "type": "object"
+    }
+   ]
+  },
+  "observed_at": {
+   "$ref": "#/$defs/time"
+  },
+  "sequence": {
+   "type": "integer",
+   "minimum": 1
+  },
+  "runtime": {
+   "type": "object",
+   "required": [
+    "health",
+    "connected",
+    "app_version",
+    "version_verified",
+    "generation",
+    "error"
+   ],
+   "properties": {
+    "health": {
+     "enum": [
+      "connected",
+      "disconnected",
+      "cli_missing",
+      "timed_out",
+      "unreadable",
+      "unknown"
+     ]
+    },
+    "connected": {
+     "type": "boolean"
+    },
+    "app_version": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "version_verified": {
+     "type": "boolean"
+    },
+    "generation": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "error": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/error"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "additionalProperties": false
+  },
+  "capabilities": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "feature",
+     "evidence",
+     "availability",
+     "degraded",
+     "basis"
+    ],
+    "properties": {
+     "feature": {
+      "type": "string"
+     },
+     "evidence": {
+      "enum": [
+       "VERIFIED",
+       "PARTIALLY_VERIFIED",
+       "DOCUMENTED_ONLY",
+       "UNVERIFIED",
+       "NOT_AVAILABLE"
+      ]
+     },
+     "availability": {
+      "$ref": "#/$defs/availability"
+     },
+     "degraded": {
+      "type": "boolean"
+     },
+     "basis": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": false
+   }
+  },
+  "sources": {
+   "type": "object",
+   "required": [
+    "repositories",
+    "worktrees",
+    "terminals",
+    "tabs",
+    "agent_sessions",
+    "git"
+   ],
+   "properties": {
+    "repositories": {
+     "$ref": "#/$defs/source"
+    },
+    "worktrees": {
+     "$ref": "#/$defs/source"
+    },
+    "terminals": {
+     "$ref": "#/$defs/source"
+    },
+    "tabs": {
+     "$ref": "#/$defs/source"
+    },
+    "agent_sessions": {
+     "$ref": "#/$defs/source"
+    },
+    "git": {
+     "$ref": "#/$defs/source"
+    }
+   },
+   "additionalProperties": false
+  },
+  "summary": {
+   "type": "object",
+   "required": [
+    "rooms",
+    "sessions",
+    "working",
+    "attention",
+    "unobservable",
+    "ended",
+    "away",
+    "dormant",
+    "dismissed",
+    "unresolved"
+   ],
+   "properties": {
+    "rooms": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "sessions": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "working": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "attention": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "unobservable": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "ended": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "away": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "dormant": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "dismissed": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "unresolved": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "additionalProperties": false
+  },
+  "repositories": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "repo_id",
+     "display_name",
+     "kind",
+     "listed",
+     "first_seen_at",
+     "last_seen_at"
+    ],
+    "properties": {
+     "repo_id": {
+      "type": "string"
+     },
+     "display_name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "kind": {
+      "enum": [
+       null,
+       "git",
+       "folder",
+       "folder-workspace"
+      ]
+     },
+     "listed": {
+      "type": [
+       "boolean",
+       "null"
+      ]
+     },
+     "first_seen_at": {
+      "$ref": "#/$defs/time"
+     },
+     "last_seen_at": {
+      "$ref": "#/$defs/time"
+     }
+    },
+    "additionalProperties": false
+   }
+  },
+  "worktrees": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "worktree_id",
+     "identity_basis",
+     "repo_id",
+     "display_name",
+     "branch",
+     "is_main",
+     "archived",
+     "host",
+     "lifecycle",
+     "missing_since",
+     "arrival",
+     "first_seen_at",
+     "last_seen_at",
+     "git",
+     "room"
+    ],
+    "properties": {
+     "worktree_id": {
+      "type": "string"
+     },
+     "identity_basis": {
+      "enum": [
+       "orca_identity",
+       "locator_hash"
+      ]
+     },
+     "repo_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "display_name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "branch": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "is_main": {
+      "type": [
+       "boolean",
+       "null"
+      ]
+     },
+     "archived": {
+      "type": [
+       "boolean",
+       "null"
+      ]
+     },
+     "host": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "lifecycle": {
+      "enum": [
+       "active",
+       "missing",
+       "removed",
+       "unknown"
+      ]
+     },
+     "missing_since": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/time"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "arrival": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "first_seen_at": {
+      "$ref": "#/$defs/time"
+     },
+     "last_seen_at": {
+      "$ref": "#/$defs/time"
+     },
+     "git": {
+      "type": "object",
+      "required": [
+       "listed",
+       "prunable",
+       "branch_matches"
+      ],
+      "properties": {
+       "listed": {
+        "type": [
+         "boolean",
+         "null"
+        ]
+       },
+       "prunable": {
+        "type": [
+         "boolean",
+         "null"
+        ]
+       },
+       "branch_matches": {
+        "type": [
+         "boolean",
+         "null"
+        ]
+       }
+      },
+      "additionalProperties": false
+     },
+     "room": {
+      "type": "object",
+      "required": [
+       "state"
+      ],
+      "properties": {
+       "state": {
+        "enum": [
+         "open",
+         "unobservable",
+         "closing"
+        ]
+       }
+      },
+      "additionalProperties": false
+     }
+    },
+    "additionalProperties": false
+   }
+  },
+  "tabs": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "tab_id",
+     "worktree_id",
+     "group_id",
+     "active",
+     "listed",
+     "panes"
+    ],
+    "properties": {
+     "tab_id": {
+      "type": "string"
+     },
+     "worktree_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "group_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "active": {
+      "type": "boolean"
+     },
+     "listed": {
+      "type": [
+       "boolean",
+       "null"
+      ]
+     },
+     "panes": {
+      "anyOf": [
+       {
+        "type": "null"
+       },
+       {
+        "$ref": "#/$defs/pane"
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   }
+  },
+  "terminals": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/terminal"
+   }
+  },
+  "agent_sessions": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/session"
+   }
+  },
+  "capacity": {
+   "type": "object",
+   "required": [
+    "state",
+    "dormant_limit",
+    "sessions",
+    "terminals",
+    "tabs",
+    "worktrees",
+    "repositories",
+    "aliases"
+   ],
+   "properties": {
+    "state": {
+     "enum": [
+      "ok",
+      "exceeded"
+     ]
+    },
+    "dormant_limit": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "sessions": {
+     "$ref": "#/$defs/capacity"
+    },
+    "terminals": {
+     "$ref": "#/$defs/capacity"
+    },
+    "tabs": {
+     "$ref": "#/$defs/capacity"
+    },
+    "worktrees": {
+     "$ref": "#/$defs/capacity"
+    },
+    "repositories": {
+     "$ref": "#/$defs/capacity"
+    },
+    "aliases": {
+     "$ref": "#/$defs/capacity"
+    }
+   },
+   "additionalProperties": false
+  },
+  "diagnostics": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "source",
+     "availability",
+     "category",
+     "code",
+     "invalid_items",
+     "truncated",
+     "omitted_hosts"
+    ],
+    "properties": {
+     "source": {
+      "type": "string"
+     },
+     "availability": {
+      "$ref": "#/$defs/availability"
+     },
+     "category": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "code": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "invalid_items": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "truncated": {
+      "type": "boolean"
+     },
+     "omitted_hosts": {
+      "type": "integer",
+      "minimum": 0
+     }
+    },
+    "additionalProperties": false
+   }
+  },
+  "provenance": {
+   "type": "object",
+   "required": [
+    "generator",
+    "source",
+    "answered",
+    "synthetic",
+    "sends_commands"
+   ],
+   "properties": {
+    "generator": {
+     "type": "string"
+    },
+    "source": {
+     "enum": [
+      "live",
+      "recorded",
+      "demo"
+     ]
+    },
+    "answered": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "contract_basis": {
+     "type": "string"
+    },
+    "synthetic": {
+     "type": "boolean"
+    },
+    "sends_commands": {
+     "const": false
+    },
+    "note": {
+     "type": "string"
+    },
+    "recording": {
+     "type": "object",
+     "required": [
+      "format",
+      "order",
+      "runtime_scoped"
+     ],
+     "properties": {
+      "format": {
+       "const": "legacy_raw"
+      },
+      "order": {
+       "const": "file"
+      },
+      "runtime_scoped": {
+       "type": "boolean"
+      }
+     },
+     "additionalProperties": false
+    }
+   },
+   "additionalProperties": false
+  },
+  "not_included": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "field",
+     "why"
+    ],
+    "properties": {
+     "field": {
+      "type": "string"
+     },
+     "why": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": false
+   }
+  }
+ },
+ "additionalProperties": false,
+ "$defs": {
+  "time": {
+   "type": "string",
+   "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?Z$"
+  },
+  "availability": {
+   "enum": [
+    "available",
+    "partial",
+    "unavailable",
+    "unknown",
+    "not_configured",
+    "not_implemented"
+   ]
+  },
+  "activity": {
+   "enum": [
+    "working",
+    "blocked",
+    "waiting",
+    "done",
+    "unknown"
+   ]
+  },
+  "error": {
+   "type": "object",
+   "required": [
+    "category",
+    "code"
+   ],
+   "properties": {
+    "category": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "code": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "additionalProperties": false
+  },
+  "source": {
+   "type": "object",
+   "required": [
+    "availability",
+    "complete",
+    "scope",
+    "error",
+    "truncated",
+    "omitted_hosts",
+    "invalid_items"
+   ],
+   "properties": {
+    "availability": {
+     "$ref": "#/$defs/availability"
+    },
+    "complete": {
+     "type": "boolean"
+    },
+    "scope": {
+     "enum": [
+      "complete",
+      "incomplete",
+      "absent",
+      "malformed",
+      "not_applicable"
+     ]
+    },
+    "error": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/error"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "truncated": {
+     "type": "boolean"
+    },
+    "omitted_hosts": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "invalid_items": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "host_scope": {
+     "type": "object",
+     "required": [
+      "reported",
+      "complete",
+      "omitted"
+     ],
+     "properties": {
+      "reported": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "complete": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "omitted": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "additionalProperties": false
+    }
+   },
+   "additionalProperties": false
+  },
+  "session": {
+   "type": "object",
+   "required": [
+    "session_id",
+    "identity",
+    "placement",
+    "station_id",
+    "kind",
+    "worktree_id",
+    "provider",
+    "provider_basis",
+    "agent_type",
+    "places",
+    "lifecycle",
+    "missing_since",
+    "ended_at",
+    "end_evidence",
+    "process_exit",
+    "activity",
+    "last_activity",
+    "activity_basis",
+    "activity_detail",
+    "connection",
+    "open_place",
+    "observation",
+    "freshness",
+    "arrival",
+    "reappeared",
+    "incarnation_changed",
+    "possible_predecessor",
+    "worker",
+    "presentation"
+   ],
+   "properties": {
+    "session_id": {
+     "type": "string"
+    },
+    "identity": {
+     "type": "object",
+     "required": [
+      "basis",
+      "confirmed",
+      "canonical_ref",
+      "merged_from"
+     ],
+     "properties": {
+      "basis": {
+       "enum": [
+        "orca_session_id",
+        "pane_incarnation",
+        "pane_only",
+        "host_unknown"
+       ]
+      },
+      "confirmed": {
+       "type": "boolean"
+      },
+      "canonical_ref": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "pattern": "^canonical:[0-9a-f]{32}$"
+      },
+      "merged_from": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       },
+       "maxItems": 8
+      }
+     },
+     "additionalProperties": false
+    },
+    "placement": {
+     "type": "object",
+     "required": [
+      "state",
+      "reason"
+     ],
+     "properties": {
+      "state": {
+       "enum": [
+        "room",
+        "unlisted",
+        "unresolved"
+       ]
+      },
+      "reason": {
+       "enum": [
+        null,
+        "host_unknown",
+        "worktree_not_listed"
+       ]
+      }
+     },
+     "additionalProperties": false
+    },
+    "station_id": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "pattern": "^station-\\d+$"
+    },
+    "kind": {
+     "enum": [
+      "terminal",
+      "chat"
+     ]
+    },
+    "worktree_id": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "provider": {
+     "enum": [
+      "claude",
+      "codex",
+      "other",
+      "unknown"
+     ]
+    },
+    "provider_basis": {
+     "enum": [
+      "orca_agent_type",
+      "terminal_agent_identity",
+      "none"
+     ]
+    },
+    "agent_type": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "places": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "pane_key",
+       "tab_id",
+       "incarnation_id"
+      ],
+      "properties": {
+       "pane_key": {
+        "type": "string"
+       },
+       "tab_id": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "incarnation_id": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "worktree_id": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "observed_now": {
+        "const": false
+       }
+      },
+      "additionalProperties": false
+     }
+    },
+    "lifecycle": {
+     "enum": [
+      "active",
+      "missing",
+      "ended",
+      "unknown"
+     ]
+    },
+    "missing_since": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "ended_at": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/time"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "end_evidence": {
+     "enum": [
+      null,
+      "demo_synthetic"
+     ]
+    },
+    "process_exit": {
+     "enum": [
+      null,
+      "proven",
+      "unverified",
+      "malformed"
+     ]
+    },
+    "activity": {
+     "$ref": "#/$defs/activity"
+    },
+    "last_activity": {
+     "$ref": "#/$defs/activity"
+    },
+    "activity_basis": {
+     "const": "orca_agent_status"
+    },
+    "activity_detail": {
+     "type": "null"
+    },
+    "connection": {
+     "enum": [
+      "connected",
+      "disconnected",
+      "unknown"
+     ]
+    },
+    "open_place": {
+     "enum": [
+      "confirmed",
+      "orphan_pty",
+      "not_listed",
+      "unverified",
+      "chat_listed"
+     ]
+    },
+    "observation": {
+     "type": "object",
+     "required": [
+      "status",
+      "observed_now",
+      "last_seen_at",
+      "scope_complete",
+      "consecutive_misses"
+     ],
+     "properties": {
+      "status": {
+       "enum": [
+        "observed",
+        "unattributed_row",
+        "absent",
+        "not_covered",
+        "source_unavailable"
+       ]
+      },
+      "observed_now": {
+       "type": "boolean"
+      },
+      "last_seen_at": {
+       "$ref": "#/$defs/time"
+      },
+      "scope_complete": {
+       "type": "boolean"
+      },
+      "consecutive_misses": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "additionalProperties": false
+    },
+    "freshness": {
+     "type": "object",
+     "required": [
+      "first_seen_at",
+      "last_seen_at",
+      "observed_now"
+     ],
+     "properties": {
+      "first_seen_at": {
+       "$ref": "#/$defs/time"
+      },
+      "last_seen_at": {
+       "$ref": "#/$defs/time"
+      },
+      "observed_now": {
+       "type": "boolean"
+      }
+     },
+     "additionalProperties": false
+    },
+    "arrival": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "reappeared": {
+     "type": "boolean"
+    },
+    "incarnation_changed": {
+     "type": "boolean"
+    },
+    "possible_predecessor": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "worker": {
+     "anyOf": [
+      {
+       "type": "null"
+      },
+      {
+       "type": "object",
+       "required": [
+        "dispatch_ref",
+        "phase",
+        "basis"
+       ],
+       "properties": {
+        "dispatch_ref": {
+         "type": "string"
+        },
+        "phase": {
+         "type": "string"
+        },
+        "basis": {
+         "const": "demo_synthetic"
+        }
+       },
+       "additionalProperties": false
+      }
+     ]
+    },
+    "presentation": {
+     "type": "object",
+     "required": [
+      "intent",
+      "new",
+      "visibility",
+      "reason",
+      "stale"
+     ],
+     "properties": {
+      "intent": {
+       "enum": [
+        "exit",
+        "attention",
+        "unobservable",
+        "finishing",
+        "work",
+        "work_done",
+        "ambient"
+       ]
+      },
+      "new": {
+       "type": "boolean"
+      },
+      "visibility": {
+       "enum": [
+        "VISIBLE",
+        "AWAY",
+        "DORMANT",
+        "DISMISSED"
+       ]
+      },
+      "reason": {
+       "enum": [
+        null,
+        "superseded_at_place",
+        "missing_in_complete_listings",
+        "stale_unproven",
+        "user"
+       ]
+      },
+      "stale": {
+       "type": "boolean"
+      }
+     },
+     "additionalProperties": false
+    }
+   },
+   "additionalProperties": false,
+   "allOf": [
+    {
+     "if": {
+      "properties": {
+       "lifecycle": {
+        "const": "ended"
+       }
+      }
+     },
+     "then": {
+      "properties": {
+       "end_evidence": {
+        "const": "demo_synthetic"
+       }
+      }
+     },
+     "else": {
+      "properties": {
+       "end_evidence": {
+        "type": "null"
+       },
+       "ended_at": {
+        "type": "null"
+       },
+       "presentation": {
+        "properties": {
+         "intent": {
+          "enum": [
+           "attention",
+           "unobservable",
+           "finishing",
+           "work",
+           "work_done",
+           "ambient"
+          ]
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "placement": {
+        "properties": {
+         "state": {
+          "const": "unresolved"
+         }
+        }
+       }
+      }
+     },
+     "then": {
+      "properties": {
+       "worktree_id": {
+        "type": "null"
+       },
+       "station_id": {
+        "type": "null"
+       }
+      }
+     }
+    },
+    {
+     "if": {
+      "properties": {
+       "lifecycle": {
+        "const": "active"
+       }
+      }
+     },
+     "then": {
+      "properties": {
+       "presentation": {
+        "properties": {
+         "visibility": {
+          "const": "VISIBLE"
+         }
+        }
+       }
+      }
+     },
+     "else": {
+      "properties": {
+       "activity": {
+        "const": "unknown"
+       }
+      }
+     }
+    }
+   ]
+  },
+  "terminal": {
+   "type": "object",
+   "required": [
+    "pane_key",
+    "tab_id",
+    "leaf_id",
+    "worktree_id",
+    "listed",
+    "connected",
+    "orphaned",
+    "incarnation_id",
+    "incarnation_changed",
+    "agent_identity",
+    "exit_reported",
+    "exit_cause",
+    "exit_proof",
+    "process_state",
+    "liveness",
+    "role",
+    "session_ids",
+    "association",
+    "first_seen_at",
+    "last_seen_at"
+   ],
+   "properties": {
+    "pane_key": {
+     "type": "string"
+    },
+    "tab_id": {
+     "type": "string"
+    },
+    "leaf_id": {
+     "type": "string"
+    },
+    "worktree_id": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "listed": {
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "connected": {
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "orphaned": {
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "incarnation_id": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "incarnation_changed": {
+     "type": "boolean"
+    },
+    "agent_identity": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "exit_reported": {
+     "type": "boolean"
+    },
+    "exit_cause": {
+     "enum": [
+      null,
+      "operator_close",
+      "signaled",
+      "exited",
+      "unknown",
+      "malformed"
+     ]
+    },
+    "exit_proof": {
+     "enum": [
+      null,
+      "proven",
+      "unverified",
+      "malformed"
+     ]
+    },
+    "process_state": {
+     "enum": [
+      "exited",
+      "live",
+      "unknown",
+      "conflicting"
+     ]
+    },
+    "liveness": {
+     "enum": [
+      null,
+      "live",
+      "exited",
+      "unverifiable"
+     ]
+    },
+    "role": {
+     "enum": [
+      "agent_session",
+      "terminal_device"
+     ]
+    },
+    "session_ids": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "association": {
+     "enum": [
+      null,
+      "pane",
+      "recorded_pane"
+     ]
+    },
+    "first_seen_at": {
+     "$ref": "#/$defs/time"
+    },
+    "last_seen_at": {
+     "$ref": "#/$defs/time"
+    }
+   },
+   "additionalProperties": false,
+   "allOf": [
+    {
+     "if": {
+      "properties": {
+       "process_state": {
+        "enum": [
+         "exited",
+         "conflicting"
+        ]
+       }
+      }
+     },
+     "then": {
+      "properties": {
+       "connected": {
+        "enum": [
+         false,
+         null
+        ]
+       }
+      }
+     }
+    }
+   ]
+  },
+  "capacity": {
+   "type": "object",
+   "required": [
+    "limit",
+    "retained",
+    "not_admitted",
+    "evicted"
+   ],
+   "properties": {
+    "limit": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "retained": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "not_admitted": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "evicted": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "additionalProperties": false
+  },
+  "pane": {
+   "anyOf": [
+    {
+     "type": "object",
+     "required": [
+      "type",
+      "pane_key",
+      "active"
+     ],
+     "properties": {
+      "type": {
+       "const": "pane"
+      },
+      "pane_key": {
+       "type": "string"
+      },
+      "active": {
+       "type": "boolean"
+      }
+     },
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "required": [
+      "type",
+      "direction",
+      "first",
+      "second"
+     ],
+     "properties": {
+      "type": {
+       "const": "split"
+      },
+      "direction": {
+       "enum": [
+        null,
+        "horizontal",
+        "vertical"
+       ]
+      },
+      "first": {
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "$ref": "#/$defs/pane"
+        }
+       ]
+      },
+      "second": {
+       "anyOf": [
+        {
+         "type": "null"
+        },
+        {
+         "$ref": "#/$defs/pane"
+        }
+       ]
+      }
+     },
+     "additionalProperties": false
+    }
+   ]
+  }
+ }
+}

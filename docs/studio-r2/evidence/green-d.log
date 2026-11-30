@@ -1,0 +1,23 @@
+# GREEN - module test_studio_r2_d, HEAD caa42ce + working tree, exit 0
+test_the_contract_document_names_every_field (test_studio_r2_d.DocumentationTest.test_the_contract_document_names_every_field) ... ok
+test_the_version_one_text_is_repaired (test_studio_r2_d.DocumentationTest.test_the_version_one_text_is_repaired) ... ok
+test_stories (test_studio_r2_d.ModeGoldenTest.test_stories) ... ok
+test_live_and_recorded_ids_never_meet (test_studio_r2_d.NamespaceTest.test_live_and_recorded_ids_never_meet) ... ok
+test_recorded_provenance_names_its_limits (test_studio_r2_d.NamespaceTest.test_recorded_provenance_names_its_limits) ... ok
+test_the_namespace_says_what_may_be_joined (test_studio_r2_d.NamespaceTest.test_the_namespace_says_what_may_be_joined) ... ok
+test_the_raw_session_id_is_not_published (test_studio_r2_d.NamespaceTest.test_the_raw_session_id_is_not_published) ... ok
+test_three_identities_are_separate (test_studio_r2_d.NamespaceTest.test_three_identities_are_separate) ... ok
+test_capabilities_state_the_upstream_limits (test_studio_r2_d.SchemaTest.test_capabilities_state_the_upstream_limits) ... ok
+test_disconnected_and_failed_runtimes (test_studio_r2_d.SchemaTest.test_disconnected_and_failed_runtimes) ... ok
+test_dormant_dismissed_and_capacity_shapes (test_studio_r2_d.SchemaTest.test_dormant_dismissed_and_capacity_shapes) ... ok
+test_every_scene (test_studio_r2_d.SchemaTest.test_every_scene) ... ok
+test_live_and_recorded_shapes (test_studio_r2_d.SchemaTest.test_live_and_recorded_shapes) ... ok
+test_the_schema_is_closed (test_studio_r2_d.SchemaTest.test_the_schema_is_closed) ... ok
+test_a_consumer_refuses_version_one_and_anything_else (test_studio_r2_d.VersionTest.test_a_consumer_refuses_version_one_and_anything_else) ... ok
+test_a_projected_document_is_not_a_recording (test_studio_r2_d.VersionTest.test_a_projected_document_is_not_a_recording) ... ok
+test_cache_keys_never_mix_versions_modes_or_recordings (test_studio_r2_d.VersionTest.test_cache_keys_never_mix_versions_modes_or_recordings) ... ok
+test_the_name_is_version_two (test_studio_r2_d.VersionTest.test_the_name_is_version_two) ... ok
+test_the_schema_can_be_printed (test_studio_r2_d.VersionTest.test_the_schema_can_be_printed) ... ok
+test_version_one_fixtures_are_kept_unchanged (test_studio_r2_d.VersionTest.test_version_one_fixtures_are_kept_unchanged) ... ok
+Ran 20 tests in 0.340s
+OK

@@ -1,5 +1,7 @@
 # Workspace Topology 계약 v1 (`orca-orchestrator/topology@1`)
 
+> 보존 문서. 현재 출력은 [topology@2](workspace-topology-v2.md)다. 아래 내용과 `tests/fixtures/topology_v1`은 더 이상 생성되지 않는다.
+
 이 계약은 Orca와 Git이 보고하는 개발 환경의 구조를 읽기 전용 JSON 문서 하나로 내보낸다. 대상은 저장소, Worktree, 탭, 터미널 패널, 에이전트 세션이다. Orca Studio의 방·자리·펫이 이 문서를 근거로 생긴다.
 
 이 계약은 작업·검증·검토·복구 판정을 다루는 [`snapshot@1`](snapshot-v1.md)과 별도다. 두 문서는 근거 있는 식별자로만 잇는다. 현재 둘을 잇는 Orca 필드는 없어서 Worker 연결은 `not_implemented`다.
@@ -113,7 +115,7 @@ Observation ──► TopologyTracker (이전 관측을 기억: 동일성, 누�
 6. 현재 상태를 볼 수 없으면 `activity=unknown`과 `presentation.intent=unobservable`을 표시하고 마지막 상태·시각을 별도로 남긴다. 종료 근거가 없는 세션은 피드가 유지되는 동안 자리를 보존하되 작업 중으로 세지 않는다. 오래된 agent 상태는 마지막 상태를 덮어쓰지 않는다.
 7. Live/Recorded는 WorkerLink를 받지 않는다. Demo는 합성으로 표시된 연결만 쓴다. 로컬 검증은 topology 입력이 아니다.
 
-PTY ??? ??? `process_exit`?? ????, Worktree ??? ?? `closing` ??? ????. ??? ?? ?? ?? ?? ????.
+PTY 종료는 세션의 `process_exit`으로 표시하고, Worktree 제거는 방의 `closing` 상태로 표시한다. 세션이 남아 있는 방은 계속 표시한다.
 
 ## 장면 의도 (`presentation.intent`) — 위에서부터 처음 맞는 것
 

@@ -1,0 +1,23 @@
+{
+ "mode": "demo",
+ "scene": "session-ended",
+ "expect": [
+  {
+   "disclosure.profile": "synthetic",
+   "worktrees[0].branch": "main",
+   "agent_sessions[0].session_id": "example-session-1-1",
+   "agent_sessions[0].presentation.intent": "work",
+   "provenance.synthetic": true
+  },
+  {
+   "summary.ended": 1,
+   "summary.sessions": 0,
+   "agent_sessions[0].lifecycle": "ended",
+   "agent_sessions[0].end_evidence": "demo_synthetic",
+   "agent_sessions[0].presentation.intent": "exit",
+   "agent_sessions[0].presentation.visibility": "VISIBLE",
+   "terminals[0].process_state": "exited",
+   "terminals[0].session_ids": []
+  }
+ ]
+}

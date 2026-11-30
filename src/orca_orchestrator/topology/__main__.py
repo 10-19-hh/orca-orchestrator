@@ -5,6 +5,8 @@
 * ``--recorded FILE``: replays an existing local capture through the public projection.
 * ``--live``: asks the Orca CLI and Git once (the read commands listed in
   ``topology.discovery``) and prints one document. ``--no-git`` skips Git.
+* ``--schema``: the JSON Schema of the documents.
+* ``--local-details``: also names repositories, worktrees and branches (withheld by default).
 * ``--text``: a short room-by-room summary instead of JSON.
 
 Nothing here sends input to a terminal, starts or stops a session or Worker, or
@@ -20,6 +22,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from .contract import UnsupportedTopologyVersion, is_projection, load_schema
 from .document import topology_document
 from .model import SourceError, WorkerLink
 from .parse import SOURCES, RawObservation, Reply, parse_observation
@@ -54,36 +57,44 @@ def _reply_from_json(value: Any) -> Reply:
     return Reply(value.get("result"), SourceError(error["category"], error.get("code")) if error else None)
 
 
-def recorded_documents(path: Path) -> list[dict[str, Any]]:
+def raw_from_json(item: Any, order: int) -> RawObservation:
+    at = datetime.fromisoformat(item["at"].replace("Z", "+00:00"))
+    if at.tzinfo is None:
+        raise ValueError
+    return RawObservation(at, {k: _reply_from_json(v) for k, v in item["replies"].items() if k in SOURCES}, order)
+
+
+def recorded_documents(path: Path, *, detail: str = "shareable") -> list[dict[str, Any]]:
     try:
         with path.open("rb") as file:
             data = file.read(8 * 1024 * 1024 + 1)
         if len(data) > 8 * 1024 * 1024:
             raise ValueError
-        observations = json.loads(data)["observations"]
+        content = json.loads(data)
+        if is_projection(content):
+            raise UnsupportedTopologyVersion("a projected topology@ document is not a recording and is not replayed")
+        observations = content["observations"]
         if not isinstance(observations, list) or not observations or len(observations) > 1000:
             raise ValueError
         tracker = TopologyTracker("recorded")
         out = []
         for order, item in enumerate(observations, 1):  # a recording's order is its file order
-            at = datetime.fromisoformat(item["at"].replace("Z", "+00:00"))
-            if at.tzinfo is None:
-                raise ValueError
-            raw = RawObservation(at, {k: _reply_from_json(v) for k, v in item["replies"].items()
-                                      if k in SOURCES}, order)
-            out.append(topology_document(tracker.observe(parse_observation(raw))))
+            raw = raw_from_json(item, order)
+            out.append(topology_document(tracker.observe(parse_observation(raw)), detail=detail))
         return out
+    except UnsupportedTopologyVersion:
+        raise
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
         raise ValueError("invalid topology recording") from None
 
 
-def live_document(git: bool = True, save_raw: Path | None = None) -> dict[str, Any]:
+def live_document(git: bool = True, save_raw: Path | None = None, *, detail: str = "shareable") -> dict[str, Any]:
     from .discovery import TopologyDiscovery
 
     if save_raw is not None:
         raise ValueError("raw topology export is disabled")
     raw = TopologyDiscovery(git=git).collect()
-    return topology_document(TopologyTracker("live").observe(parse_observation(raw)))
+    return topology_document(TopologyTracker("live").observe(parse_observation(raw)), detail=detail)
 
 
 def text_lines(doc: dict[str, Any]) -> list[str]:
@@ -140,9 +151,12 @@ def main(argv: list[str] | None = None) -> int:
                      help="합성 DEMO 장면: " + ", ".join(SCENES))
     src.add_argument("--recorded", type=Path, metavar="FILE", help="기존 로컬 기록을 공개 필드로 재생")
     src.add_argument("--live", action="store_true", help="Orca CLI와 Git을 한 번 읽기 전용으로 조회")
+    src.add_argument("--schema", action="store_true", help="topology@2 JSON Schema 출력")
     src.add_argument("--list", action="store_true", help="DEMO 장면 목록")
     parser.add_argument("--step", type=int, metavar="N", help="--demo/--recorded: N번째 문서만 (1부터)")
     parser.add_argument("--text", action="store_true", help="JSON 대신 짧은 요약")
+    parser.add_argument("--local-details", action="store_true",
+                        help="저장소·Worktree·브랜치 이름도 표시 (공유하지 않을 로컬 화면용, 기본은 숨김)")
     parser.add_argument("--no-git", action="store_true", help="--live: Git 교차 확인 생략")
     parser.add_argument("--save-raw", type=Path, metavar="FILE",
                         help=argparse.SUPPRESS)
@@ -151,6 +165,10 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(errors="replace")
     except (AttributeError, ValueError):
         pass
+    if args.schema:
+        print(json.dumps(load_schema(), ensure_ascii=False, indent=1))
+        return 0
+    detail = "local" if args.local_details else "shareable"
     if args.list:
         for name, scene in SCENES.items():
             print(f"{name:24} {len(scene.steps)}단계 · {scene.title}")
@@ -158,12 +176,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.save_raw is not None:
         parser.error("원본 Topology 응답 저장은 지원하지 않습니다.")
     if args.live:
-        docs = [live_document(git=not args.no_git, save_raw=args.save_raw)]
+        docs = [live_document(git=not args.no_git, save_raw=args.save_raw, detail=detail)]
     elif args.demo:
         docs = demo_documents(args.demo)
     else:
         try:
-            docs = recorded_documents(args.recorded)
+            docs = recorded_documents(args.recorded, detail=detail)
+        except UnsupportedTopologyVersion:
+            parser.error("내보낸 topology@ 문서는 재생 입력이 아닙니다 (topology@1은 변환하지 않음). 원본 기록을 넘기거나 다시 조회하세요.")
         except ValueError:
             parser.error("Topology 기록을 읽을 수 없습니다.")
     if args.step is not None:

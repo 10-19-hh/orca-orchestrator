@@ -1,0 +1,658 @@
+{
+ "mode": "live",
+ "observations": [
+  {
+   "at": "2026-01-01T00:00:00+00:00",
+   "replies": {
+    "status": {
+     "result": {
+      "runtime": {
+       "state": "ready",
+       "reachable": true,
+       "connectionState": "connected",
+       "appVersion": "1.4.264",
+       "runtimeId": "example-runtime"
+      }
+     },
+     "error": null
+    },
+    "repos": {
+     "result": {
+      "repos": [
+       {
+        "id": "example-repo",
+        "displayName": "example",
+        "kind": "git",
+        "path": "/example/room"
+       }
+      ]
+     },
+     "error": null
+    },
+    "worktrees": {
+     "result": {
+      "worktrees": [
+       {
+        "id": "example-repo::/example/room",
+        "identity": {
+         "key": "wt2:local:example-room"
+        },
+        "repoId": "example-repo",
+        "hostId": "local",
+        "path": "/example/room",
+        "displayName": "example",
+        "branch": "refs/heads/example"
+       }
+      ],
+      "truncated": false,
+      "hostScope": {
+       "hostIds": [
+        "local"
+       ],
+       "omittedHostIds": []
+      }
+     },
+     "error": null
+    },
+    "terminals": {
+     "result": {
+      "terminals": [
+       {
+        "tabId": "tab-1",
+        "leafId": "leaf-1",
+        "connected": true,
+        "worktreeId": "example-repo::/example/room",
+        "incarnationId": "inc-1",
+        "executionHostId": "local"
+       }
+      ],
+      "visualLayouts": [],
+      "truncated": false,
+      "hostScope": {
+       "hostIds": [
+        "local"
+       ],
+       "omittedHostIds": []
+      }
+     },
+     "error": null
+    },
+    "agents": {
+     "result": {
+      "agents": [
+       {
+        "orcaSessionId": null,
+        "kind": "terminal",
+        "agent": "claude",
+        "state": "working",
+        "worktreeId": "example-repo::/example/room",
+        "paneKey": "tab-1:leaf-1",
+        "title": "example",
+        "lastAssistantMessage": "example",
+        "updatedAt": 1000,
+        "hostId": "local"
+       }
+      ],
+      "truncated": false,
+      "hostScope": {
+       "hostIds": [
+        "local"
+       ],
+       "omittedHostIds": []
+      }
+     },
+     "error": null
+    }
+   }
+  },
+  {
+   "at": "2026-01-01T00:00:00+00:00",
+   "replies": {
+    "status": {
+     "result": {
+      "runtime": {
+       "state": "ready",
+       "reachable": true,
+       "connectionState": "connected",
+       "appVersion": "1.4.264",
+       "runtimeId": "example-runtime"
+      }
+     },
+     "error": null
+    },
+    "repos": {
+     "result": {
+      "repos": [
+       {
+        "id": "example-repo",
+        "displayName": "example",
+        "kind": "git",
+        "path": "/example/room"
+       }
+      ]
+     },
+     "error": null
+    },
+    "worktrees": {
+     "result": {
+      "worktrees": [
+       {
+        "id": "example-repo::/example/room",
+        "identity": {
+         "key": "wt2:local:example-room"
+        },
+        "repoId": "example-repo",
+        "hostId": "local",
+        "path": "/example/room",
+        "displayName": "example",
+        "branch": "refs/heads/example"
+       }
+      ],
+      "truncated": false,
+      "hostScope": {
+       "hostIds": [
+        "local"
+       ],
+       "omittedHostIds": []
+      }
+     },
+     "error": null
+    },
+    "terminals": {
+     "result": {
+      "terminals": [
+       {
+        "tabId": "tab-1",
+        "leafId": "leaf-1",
+        "connected": true,
+        "worktreeId": "example-repo::/example/room",
+        "incarnationId": "inc-1",
+        "executionHostId": "local"
+       }
+      ],
+      "visualLayouts": [],
+      "truncated": false,
+      "hostScope": {
+       "hostIds": [
+        "local"
+       ],
+       "omittedHostIds": []
+      }
+     },
+     "error": null
+    },
+    "agents": {
+     "result": {
+      "agents": [
+       {
+        "orcaSessionId": "example-a",
+        "kind": "terminal",
+        "agent": "claude",
+        "state": "done",
+        "worktreeId": "example-repo::/example/room",
+        "paneKey": "tab-1:leaf-1",
+        "title": "example",
+        "lastAssistantMessage": "example",
+        "updatedAt": 1001,
+        "hostId": "local"
+       }
+      ],
+      "truncated": false,
+      "hostScope": {
+       "hostIds": [
+        "local"
+       ],
+       "omittedHostIds": []
+      }
+     },
+     "error": null
+    }
+   }
+  },
+  {
+   "at": "2026-01-01T00:00:30+00:00",
+   "replies": {
+    "status": {
+     "result": {
+      "runtime": {
+       "state": "ready",
+       "reachable": true,
+       "connectionState": "connected",
+       "appVersion": "1.4.264",
+       "runtimeId": "example-runtime"
+      }
+     },
+     "error": null
+    },
+    "repos": {
+     "result": {
+      "repos": [
+       {
+        "id": "example-repo",
+        "displayName": "example",
+        "kind": "git",
+        "path": "/example/room"
+       }
+      ]
+     },
+     "error": null
+    },
+    "worktrees": {
+     "result": {
+      "worktrees": [
+       {
+        "id": "example-repo::/example/room",
+        "identity": {
+         "key": "wt2:local:example-room"
+        },
+        "repoId": "example-repo",
+        "hostId": "local",
+        "path": "/example/room",
+        "displayName": "example",
+        "branch": "refs/heads/example"
+       }
+      ],
+      "truncated": false,
+      "hostScope": {
+       "hostIds": [
+        "local"
+       ],
+       "omittedHostIds": []
+      }
+     },
+     "error": null
+    },
+    "terminals": {
+     "result": {
+      "terminals": [
+       {
+        "tabId": "tab-1",
+        "leafId": "leaf-1",
+        "connected": true,
+        "worktreeId": "example-repo::/example/room",
+        "incarnationId": "inc-1",
+        "executionHostId": "local"
+       }
+      ],
+      "visualLayouts": [],
+      "truncated": false,
+      "hostScope": {
+       "hostIds": [
+        "local"
+       ],
+       "omittedHostIds": []
+      }
+     },
+     "error": null
+    },
+    "agents": {
+     "result": {
+      "agents": [
+       {
+        "orcaSessionId": "example-b",
+        "kind": "terminal",
+        "agent": "claude",
+        "state": "working",
+        "worktreeId": "example-repo::/example/room",
+        "paneKey": "tab-1:leaf-1",
+        "title": "example",
+        "lastAssistantMessage": "example",
+        "updatedAt": 1002,
+        "hostId": "local"
+       }
+      ],
+      "truncated": false,
+      "hostScope": {
+       "hostIds": [
+        "local"
+       ],
+       "omittedHostIds": []
+      }
+     },
+     "error": null
+    }
+   }
+  },
+  {
+   "at": "2026-01-01T00:01:00+00:00",
+   "replies": {
+    "status": {
+     "result": {
+      "runtime": {
+       "state": "ready",
+       "reachable": true,
+       "connectionState": "connected",
+       "appVersion": "1.4.264",
+       "runtimeId": "example-runtime"
+      }
+     },
+     "error": null
+    },
+    "repos": {
+     "result": {
+      "repos": [
+       {
+        "id": "example-repo",
+        "displayName": "example",
+        "kind": "git",
+        "path": "/example/room"
+       }
+      ]
+     },
+     "error": null
+    },
+    "worktrees": {
+     "result": {
+      "worktrees": [
+       {
+        "id": "example-repo::/example/room",
+        "identity": {
+         "key": "wt2:local:example-room"
+        },
+        "repoId": "example-repo",
+        "hostId": "local",
+        "path": "/example/room",
+        "displayName": "example",
+        "branch": "refs/heads/example"
+       }
+      ],
+      "truncated": false,
+      "hostScope": {
+       "hostIds": [
+        "local"
+       ],
+       "omittedHostIds": []
+      }
+     },
+     "error": null
+    },
+    "terminals": {
+     "result": {
+      "terminals": [
+       {
+        "tabId": "tab-1",
+        "leafId": "leaf-1",
+        "connected": true,
+        "worktreeId": "example-repo::/example/room",
+        "incarnationId": "inc-1",
+        "executionHostId": "local",
+        "exitCause": {
+         "kind": "exited",
+         "exitCode": 0
+        }
+       }
+      ],
+      "visualLayouts": [],
+      "truncated": false,
+      "hostScope": {
+       "hostIds": [
+        "local"
+       ],
+       "omittedHostIds": []
+      }
+     },
+     "error": null
+    },
+    "agents": {
+     "result": {
+      "agents": [
+       {
+        "orcaSessionId": "example-b",
+        "kind": "terminal",
+        "agent": "claude",
+        "state": "done",
+        "worktreeId": "example-repo::/example/room",
+        "paneKey": "tab-1:leaf-1",
+        "title": "example",
+        "lastAssistantMessage": "example",
+        "updatedAt": 1003,
+        "hostId": "local"
+       }
+      ],
+      "truncated": false,
+      "hostScope": {
+       "hostIds": [
+        "local"
+       ],
+       "omittedHostIds": []
+      }
+     },
+     "error": null
+    }
+   }
+  },
+  {
+   "at": "2026-01-01T00:01:30+00:00",
+   "replies": {
+    "status": {
+     "result": {
+      "runtime": {
+       "state": "ready",
+       "reachable": true,
+       "connectionState": "connected",
+       "appVersion": "1.4.264",
+       "runtimeId": "example-runtime"
+      }
+     },
+     "error": null
+    },
+    "repos": {
+     "result": {
+      "repos": [
+       {
+        "id": "example-repo",
+        "displayName": "example",
+        "kind": "git",
+        "path": "/example/room"
+       }
+      ]
+     },
+     "error": null
+    },
+    "worktrees": {
+     "result": {
+      "worktrees": [
+       {
+        "id": "example-repo::/example/room",
+        "identity": {
+         "key": "wt2:local:example-room"
+        },
+        "repoId": "example-repo",
+        "hostId": "local",
+        "path": "/example/room",
+        "displayName": "example",
+        "branch": "refs/heads/example"
+       }
+      ],
+      "truncated": false,
+      "hostScope": {
+       "hostIds": [
+        "local"
+       ],
+       "omittedHostIds": []
+      }
+     },
+     "error": null
+    },
+    "terminals": {
+     "result": {
+      "terminals": [],
+      "visualLayouts": [],
+      "truncated": false,
+      "hostScope": {
+       "hostIds": [
+        "local"
+       ],
+       "omittedHostIds": []
+      }
+     },
+     "error": null
+    },
+    "agents": {
+     "result": null,
+     "error": {
+      "category": "timeout",
+      "code": null
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-01-01T00:00:20+00:00",
+   "replies": {
+    "status": {
+     "result": {
+      "runtime": {
+       "state": "ready",
+       "reachable": true,
+       "connectionState": "connected",
+       "appVersion": "1.4.264",
+       "runtimeId": "example-runtime-2"
+      }
+     },
+     "error": null
+    },
+    "repos": {
+     "result": {
+      "repos": [
+       {
+        "id": "example-repo",
+        "displayName": "example",
+        "kind": "git",
+        "path": "/example/room"
+       }
+      ]
+     },
+     "error": null
+    },
+    "worktrees": {
+     "result": {
+      "worktrees": [
+       {
+        "id": "example-repo::/example/room",
+        "identity": {
+         "key": "wt2:local:example-room"
+        },
+        "repoId": "example-repo",
+        "hostId": "local",
+        "path": "/example/room",
+        "displayName": "example",
+        "branch": "refs/heads/example"
+       }
+      ],
+      "truncated": false,
+      "hostScope": {
+       "hostIds": [
+        "local"
+       ],
+       "omittedHostIds": []
+      }
+     },
+     "error": null
+    },
+    "terminals": {
+     "result": {
+      "terminals": [],
+      "visualLayouts": [],
+      "truncated": false,
+      "hostScope": {
+       "hostIds": [
+        "local"
+       ],
+       "omittedHostIds": []
+      }
+     },
+     "error": null
+    },
+    "agents": {
+     "result": {
+      "agents": [
+       {
+        "orcaSessionId": "example-b",
+        "kind": "terminal",
+        "agent": "claude",
+        "state": "blocked",
+        "worktreeId": "example-repo::/example/room",
+        "paneKey": "tab-1:leaf-1",
+        "title": "example",
+        "lastAssistantMessage": "example",
+        "updatedAt": 1004,
+        "hostId": "local"
+       }
+      ],
+      "truncated": false,
+      "hostScope": {
+       "hostIds": [
+        "local"
+       ],
+       "omittedHostIds": []
+      }
+     },
+     "error": null
+    }
+   }
+  }
+ ],
+ "expect": [
+  {
+   "sequence": 1,
+   "agent_sessions[0].identity.basis": "pane_incarnation",
+   "agent_sessions[0].identity.canonical_ref": null,
+   "agent_sessions[0].presentation.intent": "work",
+   "agent_sessions[0].presentation.new": true,
+   "agent_sessions[0].station_id": "station-1",
+   "disclosure.profile": "shareable",
+   "worktrees[0].display_name": null,
+   "identity_namespace.mode": "live"
+  },
+  {
+   "sequence": 2,
+   "summary.sessions": 1,
+   "agent_sessions[0].identity.confirmed": true,
+   "agent_sessions[0].station_id": "station-1",
+   "agent_sessions[0].presentation.intent": "work_done",
+   "agent_sessions[0].presentation.new": false,
+   "agent_sessions[0].observation.status": "observed"
+  },
+  {
+   "summary.sessions": 1,
+   "summary.dormant": 1,
+   "summary.ended": 0,
+   "agent_sessions[0].lifecycle": "missing",
+   "agent_sessions[0].presentation.visibility": "DORMANT",
+   "agent_sessions[0].presentation.reason": "superseded_at_place",
+   "agent_sessions[0].end_evidence": null,
+   "agent_sessions[0].station_id": null,
+   "agent_sessions[1].station_id": "station-1",
+   "agent_sessions[1].presentation.intent": "work",
+   "agent_sessions[1].presentation.new": true
+  },
+  {
+   "terminals[0].process_state": "exited",
+   "terminals[0].connected": false,
+   "terminals[0].exit_proof": "proven",
+   "agent_sessions[1].connection": "disconnected",
+   "agent_sessions[1].lifecycle": "active",
+   "agent_sessions[1].process_exit": "proven",
+   "agent_sessions[1].presentation.intent": "unobservable",
+   "summary.ended": 0
+  },
+  {
+   "sources.agent_sessions.complete": false,
+   "agent_sessions[1].presentation.visibility": "AWAY",
+   "agent_sessions[1].observation.status": "source_unavailable",
+   "agent_sessions[1].station_id": "station-1",
+   "agent_sessions[1].observation.consecutive_misses": 0,
+   "agent_sessions[1].lifecycle": "unknown"
+  },
+  {
+   "sequence": 6,
+   "observed_at": "2026-01-01T00:00:20Z",
+   "runtime.generation": 1,
+   "agent_sessions[1].reappeared": true,
+   "agent_sessions[1].open_place": "not_listed",
+   "agent_sessions[1].connection": "unknown",
+   "agent_sessions[1].presentation.intent": "attention"
+  }
+ ]
+}

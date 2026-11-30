@@ -548,7 +548,7 @@ class TopologyTracker:
                 if self.mode == "demo" and host == "local":
                     key = row.session_id
                 else:
-                    key = _key("session", self._recording_runtime, *canonical)
+                    key = _key("session", self.mode, self._recording_runtime, *canonical)
                 self._session_keys[canonical] = key
             return key, IdentityBasis.ORCA_SESSION_ID
 
@@ -577,10 +577,10 @@ class TopologyTracker:
         if any(s.identity_basis is IdentityBasis.ORCA_SESSION_ID for s in same_process):
             return None  # An ID-less row in the same observed process is not another session.
         if row.session_id is not None:
-            return (_key("unscoped", self._recording_runtime, row.kind, wid, row.pane_key, row.session_id, inc),
+            return (_key("unscoped", self.mode, self._recording_runtime, row.kind, wid, row.pane_key, row.session_id, inc),
                     IdentityBasis.HOST_UNKNOWN)
         basis = IdentityBasis.PANE_INCARNATION if inc else IdentityBasis.PANE_ONLY
-        scope = _key("recording", self._recording_runtime, wid) if self._recording_runtime is not None else wid
+        scope = _key(self.mode, self._recording_runtime, wid)
         if self.generation:
             scope = _key("generation", str(self.generation), scope)
         return provisional_id(scope if row.kind == "terminal" else _key(row.kind, scope), row.pane_key, inc), basis
@@ -963,4 +963,6 @@ class TopologyTracker:
             provenance={"answered": asked},
             capacity=self._capacity(),
             generation=self.generation,
+            namespace=(_key("runtime", self.mode, self._recording_runtime)
+                       if self._recording_runtime is not None else None),
         )

@@ -17,4 +17,4 @@ tui = ["textual>=8.2.8,<9"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-orca_orchestrator = ["fixtures/*.json"]
+orca_orchestrator = ["fixtures/*.json", "topology/*.json"]

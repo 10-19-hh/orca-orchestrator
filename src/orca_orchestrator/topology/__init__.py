@@ -4,6 +4,7 @@ Separate from ``snapshot@1`` (tasks, verification, review, recovery). Nothing in
 this package sends input, starts or stops anything, or is used by the console.
 """
 
+from .contract import UnsupportedTopologyVersion, cache_key, load_schema, require_v2
 from .document import CAPABILITIES, topology_document
 from .model import (
     TOPOLOGY_SCHEMA,
@@ -24,5 +25,6 @@ from .tracker import TopologyTracker, decide_intent
 __all__ = [
     "CAPABILITIES", "TOPOLOGY_SCHEMA", "Activity", "Availability", "Connection", "EndEvidence", "IdentityBasis",
     "Intent", "Lifecycle", "Provider", "RawObservation", "Reply", "Topology", "TopologyTracker", "WorkerLink",
-    "decide_intent", "parse_observation", "topology_document",
+    "UnsupportedTopologyVersion", "cache_key", "decide_intent", "load_schema", "parse_observation", "require_v2",
+    "topology_document",
 ]

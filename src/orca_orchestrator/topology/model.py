@@ -491,3 +491,4 @@ class Topology:
     provenance: dict
     capacity: dict = field(default_factory=dict)
     generation: int = 0
+    namespace: str | None = None  # what scopes the IDs of one mode (a recording's runtime), never a raw value

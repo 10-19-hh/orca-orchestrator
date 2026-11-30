@@ -2,6 +2,18 @@
   {
     "schema": "orca-orchestrator/topology@2",
     "mode": "demo",
+    "identity_namespace": {
+      "mode": "demo",
+      "scope": null,
+      "joinable_across_modes": [
+        "worktree_id"
+      ],
+      "pseudonymous": false
+    },
+    "disclosure": {
+      "profile": "synthetic",
+      "labels": true
+    },
     "demo": {
       "scenario": "worktree-removed",
       "label": "Worktree 제거 · 방은 닫힘, 세션은 누락 (종료 아님)",
@@ -25,84 +37,126 @@
         "feature": "repositories",
         "evidence": "VERIFIED",
         "availability": "available",
+        "degraded": false,
         "basis": "repo list --json"
       },
       {
         "feature": "worktrees",
         "evidence": "VERIFIED",
         "availability": "available",
+        "degraded": false,
         "basis": "worktree list --json; identity.key leaves out the path"
       },
       {
         "feature": "worktree_git_crosscheck",
         "evidence": "VERIFIED",
         "availability": "available",
+        "degraded": false,
         "basis": "git worktree list --porcelain: path and branch"
       },
       {
         "feature": "tabs_and_panes",
         "evidence": "VERIFIED",
         "availability": "available",
+        "degraded": false,
         "basis": "terminal list --include-visual-layouts"
       },
       {
         "feature": "terminal_connection",
         "evidence": "VERIFIED",
         "availability": "available",
+        "degraded": false,
         "basis": "terminals[].connected"
       },
       {
         "feature": "agent_sessions_terminal",
         "evidence": "VERIFIED",
         "availability": "available",
+        "degraded": false,
         "basis": "agent list: kind terminal, paneKey = tabId:leafId"
       },
       {
         "feature": "agent_sessions_chat",
         "evidence": "DOCUMENTED_ONLY",
         "availability": "available",
+        "degraded": false,
         "basis": "kind chat in the 1.4.264 contract; none observed"
       },
       {
         "feature": "provider",
         "evidence": "PARTIALLY_VERIFIED",
         "availability": "available",
+        "degraded": false,
         "basis": "agent claude and codex observed; other types documented"
       },
       {
         "feature": "work_activity",
         "evidence": "PARTIALLY_VERIFIED",
         "availability": "available",
+        "degraded": false,
         "basis": "working and done observed; blocked and waiting documented"
       },
       {
         "feature": "activity_detail",
         "evidence": "NOT_AVAILABLE",
         "availability": "not_implemented",
+        "degraded": true,
         "basis": "no thinking, coding or building field"
       },
       {
         "feature": "session_end",
         "evidence": "NOT_AVAILABLE",
         "availability": "not_implemented",
+        "degraded": true,
         "basis": "no real session-end evidence; PTY exit is separate"
+      },
+      {
+        "feature": "conversation_generation",
+        "evidence": "NOT_AVAILABLE",
+        "availability": "not_implemented",
+        "degraded": true,
+        "basis": "no field tells a reused session ID or a /clear apart"
+      },
+      {
+        "feature": "host_scope",
+        "evidence": "DOCUMENTED_ONLY",
+        "availability": "available",
+        "degraded": false,
+        "basis": "hostScopeCensusIsComplete, v1.4.264..1.4.283 sources"
+      },
+      {
+        "feature": "orphan_association",
+        "evidence": "DOCUMENTED_ONLY",
+        "availability": "available",
+        "degraded": false,
+        "basis": "recordedPaneKey of an orphaned PTY; none observed"
+      },
+      {
+        "feature": "process_exit",
+        "evidence": "DOCUMENTED_ONLY",
+        "availability": "available",
+        "degraded": false,
+        "basis": "exitCause and verdict; never a session end"
       },
       {
         "feature": "identity_across_restart",
         "evidence": "UNVERIFIED",
         "availability": "not_implemented",
+        "degraded": true,
         "basis": "no restart or reconnection observed"
       },
       {
         "feature": "events",
         "evidence": "NOT_AVAILABLE",
         "availability": "not_implemented",
+        "degraded": true,
         "basis": "the CLI offers no event stream; this build polls once per call"
       },
       {
         "feature": "worker_session_link",
         "evidence": "NOT_AVAILABLE",
         "availability": "not_implemented",
+        "degraded": true,
         "basis": "no Orca field ties a Worker Dispatch to a pane"
       }
     ],
@@ -423,7 +477,7 @@
         "agent_sessions",
         "git"
       ],
-      "contract_basis": "Orca CLI 1.4.264 replies and v1.4.264 contract sources",
+      "contract_basis": "Orca CLI 1.4.264 replies; contract sources v1.4.264, v1.4.280 and v1.4.283",
       "synthetic": true,
       "sends_commands": false,
       "note": "합성 DEMO 장면. 응답 형태는 Orca 1.4.264를 따르지만 값과 전이는 만든 것이며 실제 세션 관측의 증거가 아님"
@@ -470,6 +524,18 @@
   {
     "schema": "orca-orchestrator/topology@2",
     "mode": "demo",
+    "identity_namespace": {
+      "mode": "demo",
+      "scope": null,
+      "joinable_across_modes": [
+        "worktree_id"
+      ],
+      "pseudonymous": false
+    },
+    "disclosure": {
+      "profile": "synthetic",
+      "labels": true
+    },
     "demo": {
       "scenario": "worktree-removed",
       "label": "Worktree 제거 · 방은 닫힘, 세션은 누락 (종료 아님)",
@@ -493,84 +559,126 @@
         "feature": "repositories",
         "evidence": "VERIFIED",
         "availability": "available",
+        "degraded": false,
         "basis": "repo list --json"
       },
       {
         "feature": "worktrees",
         "evidence": "VERIFIED",
         "availability": "available",
+        "degraded": false,
         "basis": "worktree list --json; identity.key leaves out the path"
       },
       {
         "feature": "worktree_git_crosscheck",
         "evidence": "VERIFIED",
         "availability": "available",
+        "degraded": false,
         "basis": "git worktree list --porcelain: path and branch"
       },
       {
         "feature": "tabs_and_panes",
         "evidence": "VERIFIED",
         "availability": "available",
+        "degraded": false,
         "basis": "terminal list --include-visual-layouts"
       },
       {
         "feature": "terminal_connection",
         "evidence": "VERIFIED",
         "availability": "available",
+        "degraded": false,
         "basis": "terminals[].connected"
       },
       {
         "feature": "agent_sessions_terminal",
         "evidence": "VERIFIED",
         "availability": "available",
+        "degraded": false,
         "basis": "agent list: kind terminal, paneKey = tabId:leafId"
       },
       {
         "feature": "agent_sessions_chat",
         "evidence": "DOCUMENTED_ONLY",
         "availability": "available",
+        "degraded": false,
         "basis": "kind chat in the 1.4.264 contract; none observed"
       },
       {
         "feature": "provider",
         "evidence": "PARTIALLY_VERIFIED",
         "availability": "available",
+        "degraded": false,
         "basis": "agent claude and codex observed; other types documented"
       },
       {
         "feature": "work_activity",
         "evidence": "PARTIALLY_VERIFIED",
         "availability": "available",
+        "degraded": false,
         "basis": "working and done observed; blocked and waiting documented"
       },
       {
         "feature": "activity_detail",
         "evidence": "NOT_AVAILABLE",
         "availability": "not_implemented",
+        "degraded": true,
         "basis": "no thinking, coding or building field"
       },
       {
         "feature": "session_end",
         "evidence": "NOT_AVAILABLE",
         "availability": "not_implemented",
+        "degraded": true,
         "basis": "no real session-end evidence; PTY exit is separate"
+      },
+      {
+        "feature": "conversation_generation",
+        "evidence": "NOT_AVAILABLE",
+        "availability": "not_implemented",
+        "degraded": true,
+        "basis": "no field tells a reused session ID or a /clear apart"
+      },
+      {
+        "feature": "host_scope",
+        "evidence": "DOCUMENTED_ONLY",
+        "availability": "available",
+        "degraded": false,
+        "basis": "hostScopeCensusIsComplete, v1.4.264..1.4.283 sources"
+      },
+      {
+        "feature": "orphan_association",
+        "evidence": "DOCUMENTED_ONLY",
+        "availability": "available",
+        "degraded": false,
+        "basis": "recordedPaneKey of an orphaned PTY; none observed"
+      },
+      {
+        "feature": "process_exit",
+        "evidence": "DOCUMENTED_ONLY",
+        "availability": "available",
+        "degraded": false,
+        "basis": "exitCause and verdict; never a session end"
       },
       {
         "feature": "identity_across_restart",
         "evidence": "UNVERIFIED",
         "availability": "not_implemented",
+        "degraded": true,
         "basis": "no restart or reconnection observed"
       },
       {
         "feature": "events",
         "evidence": "NOT_AVAILABLE",
         "availability": "not_implemented",
+        "degraded": true,
         "basis": "the CLI offers no event stream; this build polls once per call"
       },
       {
         "feature": "worker_session_link",
         "evidence": "NOT_AVAILABLE",
         "availability": "not_implemented",
+        "degraded": true,
         "basis": "no Orca field ties a Worker Dispatch to a pane"
       }
     ],
@@ -891,7 +999,7 @@
         "agent_sessions",
         "git"
       ],
-      "contract_basis": "Orca CLI 1.4.264 replies and v1.4.264 contract sources",
+      "contract_basis": "Orca CLI 1.4.264 replies; contract sources v1.4.264, v1.4.280 and v1.4.283",
       "synthetic": true,
       "sends_commands": false,
       "note": "합성 DEMO 장면. 응답 형태는 Orca 1.4.264를 따르지만 값과 전이는 만든 것이며 실제 세션 관측의 증거가 아님"

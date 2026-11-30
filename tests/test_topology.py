@@ -58,7 +58,7 @@ REQUIRED_SCENES = {
     "disconnected", "session-missing", "reconnect-unconfirmed", "duplicate-entity", "worker-finishing",
     "query-failed", "pty-exited", "worktree-removed",
 }
-TOP_LEVEL = {"schema", "mode", "demo", "observed_at", "sequence", "runtime", "capabilities", "sources", "summary",
+TOP_LEVEL = {"schema", "mode", "identity_namespace", "disclosure", "demo", "observed_at", "sequence", "runtime", "capabilities", "sources", "summary",
              "repositories", "worktrees", "tabs", "terminals", "agent_sessions", "capacity", "diagnostics", "provenance",
              "not_included"}
 ENUMS = {

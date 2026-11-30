@@ -1,0 +1,6 @@
+# RED - module test_studio_r2_d, HEAD caa42ce + working tree, exit 1
+test_studio_r2_d (unittest.loader._FailedTest.test_studio_r2_d) ... ERROR
+ImportError: Failed to import test module: test_studio_r2_d
+ModuleNotFoundError: No module named 'orca_orchestrator.topology.contract'
+Ran 1 test in 0.000s
+FAILED (errors=1)

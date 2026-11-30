@@ -127,8 +127,9 @@ def topology_preview(args, parser: argparse.ArgumentParser) -> int:
         interval, low = args.interval or PREVIEW_LIVE_INTERVAL, PREVIEW_LIVE_MIN
     if interval < low:
         parser.error(f"--interval은 {low:g}초 이상이어야 합니다.")
-    feed = TopologyFeed(source)
-    if args.once or not (sys.stdin.isatty() and sys.stdout.isatty()):
+    once = args.once or not (sys.stdin.isatty() and sys.stdout.isatty())
+    feed = TopologyFeed(source, detail="shareable" if once else "local")  # printed text may be shared
+    if once:
         return preview_text(feed, source)
     try:
         from .console.office_screen import run_topology_preview
