@@ -1,4 +1,4 @@
-# GREEN - module test_studio_r2_d, HEAD caa42ce + working tree, exit 0
+# GREEN - module test_studio_r2_d, HEAD 126ef81 + working tree, exit 0
 test_the_contract_document_names_every_field (test_studio_r2_d.DocumentationTest.test_the_contract_document_names_every_field) ... ok
 test_the_version_one_text_is_repaired (test_studio_r2_d.DocumentationTest.test_the_version_one_text_is_repaired) ... ok
 test_stories (test_studio_r2_d.ModeGoldenTest.test_stories) ... ok
@@ -19,5 +19,5 @@ test_cache_keys_never_mix_versions_modes_or_recordings (test_studio_r2_d.Version
 test_the_name_is_version_two (test_studio_r2_d.VersionTest.test_the_name_is_version_two) ... ok
 test_the_schema_can_be_printed (test_studio_r2_d.VersionTest.test_the_schema_can_be_printed) ... ok
 test_version_one_fixtures_are_kept_unchanged (test_studio_r2_d.VersionTest.test_version_one_fixtures_are_kept_unchanged) ... ok
-Ran 20 tests in 0.340s
+Ran 20 tests in 0.321s
 OK

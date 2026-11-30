@@ -1,4 +1,4 @@
-# GREEN - module test_studio_r2_c, HEAD ec54bc3 + working tree, exit 0
+# GREEN - module test_studio_r2_c, HEAD 126ef81 + working tree, exit 0
 test_a_missing_scope_is_never_complete (test_studio_r2_c.N06HostScopeTest.test_a_missing_scope_is_never_complete) ... ok
 test_a_paired_runtime_peer_is_not_covered_even_by_a_complete_census (test_studio_r2_c.N06HostScopeTest.test_a_paired_runtime_peer_is_not_covered_even_by_a_complete_census) ... ok
 test_a_truncated_or_unreadable_listing_covers_nothing (test_studio_r2_c.N06HostScopeTest.test_a_truncated_or_unreadable_listing_covers_nothing) ... ok
@@ -29,5 +29,5 @@ test_done_without_an_open_panel_is_not_ambient (test_studio_r2_c.N10OpenPanelTes
 test_one_open_place_of_two_is_enough (test_studio_r2_c.N10OpenPanelTest.test_one_open_place_of_two_is_enough) ... ok
 test_the_three_states_stay_distinct (test_studio_r2_c.N10OpenPanelTest.test_the_three_states_stay_distinct) ... ok
 test_working_then_done_without_a_panel_shows_no_celebration (test_studio_r2_c.N10OpenPanelTest.test_working_then_done_without_a_panel_shows_no_celebration) ... ok
-Ran 30 tests in 0.090s
+Ran 30 tests in 0.091s
 OK

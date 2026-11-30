@@ -1,4 +1,4 @@
-# GREEN - module test_studio_r2_preview, HEAD 9d2d3dd + working tree, exit 0
+# GREEN - module test_studio_r2_preview, HEAD 126ef81 + working tree, exit 0
 test_dismissal_is_applied_at_the_next_poll_and_undone_by_an_observation (test_studio_r2_preview.FeedPolicyTest.test_dismissal_is_applied_at_the_next_poll_and_undone_by_an_observation) ... ok
 test_dismissing_something_observed_changes_nothing (test_studio_r2_preview.FeedPolicyTest.test_dismissing_something_observed_changes_nothing) ... ok
 test_the_text_summary_lists_what_is_set_apart (test_studio_r2_preview.FeedPolicyTest.test_the_text_summary_lists_what_is_set_apart) ... ok
@@ -9,5 +9,5 @@ test_capacity_is_said (test_studio_r2_preview.PreviewPolicyTest.test_capacity_is
 test_rooms_that_left_the_document_are_forgotten (test_studio_r2_preview.PreviewPolicyTest.test_rooms_that_left_the_document_are_forgotten) ... ok
 test_unresolved_sessions_are_listed_in_no_room (test_studio_r2_preview.PreviewPolicyTest.test_unresolved_sessions_are_listed_in_no_room) ... ok
 test_x_clears_an_unobserved_pet_and_never_an_observed_one (test_studio_r2_preview.PreviewPolicyTest.test_x_clears_an_unobserved_pet_and_never_an_observed_one) ... ok
-Ran 10 tests in 8.586s
+Ran 10 tests in 8.098s
 OK

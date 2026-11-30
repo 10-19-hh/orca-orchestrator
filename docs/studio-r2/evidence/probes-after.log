@@ -1,0 +1,80 @@
+Traceback (most recent call last):
+  File "<path>", line 335, in <module>
+    probe()
+  File "<path>", line 73, in ce01
+    assert facts[0][1:] == ("active", "ambient", True) and facts[1][1:] == ("unknown", "unobservable", False)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+Traceback (most recent call last):
+  File "<path>", line 335, in <module>
+    probe()
+  File "<path>", line 85, in ce02
+    assert not doc2["terminals"][0]["session_ids"] and session(doc2)["connection"] == "unknown"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+Traceback (most recent call last):
+  File "<path>", line 335, in <module>
+    probe()
+  File "<path>", line 97, in ce04
+    assert len(before["agent_sessions"]) == len(after["agent_sessions"]) == 2
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+Traceback (most recent call last):
+  File "<path>", line 335, in <module>
+    probe()
+  File "<path>", line 108, in ce05
+    assert len(book.held[ROOM]) == len(last["agent_sessions"]) == 8 and last["summary"]["ended"] == 0
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+Traceback (most recent call last):
+  File "<path>", line 335, in <module>
+    probe()
+  File "<path>", line 125, in ce06
+    assert no_scope == overlap == "unknown" and source.complete and not source.covers("local")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+Traceback (most recent call last):
+  File "<path>", line 335, in <module>
+    probe()
+  File "<path>", line 137, in ce07
+    assert all(s["ended_at"] is None for s in docs) and results[2] == ("active", "proven", "connected", "ambient")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+Traceback (most recent call last):
+  File "<path>", line 335, in <module>
+    probe()
+  File "<path>", line 149, in ce08
+    assert results == [(1, "working")] * 4 + [(2, "done")]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+Traceback (most recent call last):
+  File "<path>", line 335, in <module>
+    probe()
+  File "<path>", line 159, in ce09
+    assert s["identity"]["basis"] == "host_unknown" and s["worktree_id"] == ROOM
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+Traceback (most recent call last):
+  File "<path>", line 335, in <module>
+    probe()
+  File "<path>", line 166, in ce10
+    assert s["connection"] == "unknown" and s["presentation"]["intent"] == "ambient"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+CE-11 {"schema": "orca-orchestrator/topology@1", "old_end_evidence": "terminal_exit", "new_end_evidence": "demo_synthetic", "new_session_fields": ["process_exit"]}
+CE-12 {"corroborated_promotion": true, "lost_terminal_sample_stable": true, "different_process_not_merged": true, "live_reused_id_same_key": true, "recorded_new_runtime_different_key": true, "explicit_worktree_move_same_key": true, "explicit_different_hosts_separate": true}
+Traceback (most recent call last):
+  File "<path>", line 335, in <module>
+    probe()
+  File "<path>", line 264, in ce13
+    assert SECRET in json.dumps(alternate)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+lifecycle-extra {"removed_room": "closing", "session": "missing", "end_evidence": null}
+Traceback (most recent call last):
+  File "<path>", line 335, in <module>
+    probe()
+  File "<path>", line 250, in supplemental_indexes
+    assert results == [100, 100, 100, 100, 100], results
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: [67, 68, 67, 100, 100]

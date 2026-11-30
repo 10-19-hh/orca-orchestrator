@@ -1,13 +1,14 @@
 # R2 진행 기록
 
 - 현재 branch: `fix/studio-r2` (별도 Worktree, 기준 `47f2dbc`)
-- 마지막 완료 commit: `d8b2e3c`(WP D) → 이 문서를 포함한 커밋(WP E)
-- 완료 Finding(실행자 기준): N01–N13
-- 미해결 Finding: 없음 (남은 제한은 FINDING_MATRIX 참고). Preview 통합은 남음
-- 현재 실패하는 테스트: 없음 (집중 묶음 기준)
-- 다음 실행 명령: `python -m unittest discover -s tests -p "test_studio_r2_preview.py"`
-- 다음 작업: Preview 통합 → 최종 검증(Textual 설치·미설치, 부하, 독립 반례)
-- 알려진 Blocker: 이전 독립 검수 원문과 다른 컴퓨터의 작업에 접근할 수 없음
+- 마지막 완료 commit: 코드 `126ef81`, 이어서 이 문서를 포함한 검증 기록 커밋(`docs/`만 변경)
+- 커밋: `4634dec` 근거 보존 → `462d37c` A → `ec54bc3` B → `caa42ce` C → `d8b2e3c` D → `9d2d3dd` E → `126ef81` Preview·불변식
+- 완료 Finding(실행자 기준, 독립 재검수 전): N01–N13
+- 미해결 Finding: 없음. 남은 제한은 [FINDING_MATRIX](FINDING_MATRIX.md)와 [VERIFICATION](VERIFICATION.md)
+- 현재 실패하는 테스트: 없음 (692개: Textual 설치 691 통과·1 skip, 미설치 629 통과·63 skip)
+- 다음 실행 명령: `python -m unittest discover -s tests`
+- 다음 작업: 독립 재검수. Live Acceptance와 main 병합은 그 이후 별도 승인
+- 알려진 Blocker: 이전 독립 검수 원문과 다른 컴퓨터의 작업에 접근할 수 없음. 제품 Gate `BLOCKED` 유지
 
 ## 시작 시점 확인 (2026-11-30)
 
