@@ -18,7 +18,7 @@ Nothing here starts, stops or sends anything.
 from __future__ import annotations
 
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Callable, Mapping, Protocol
 
@@ -95,6 +95,7 @@ class TopologyFeed:
         self._lock = threading.Lock()
         self._in_flight = False
         self._closed = False
+        self._requests = 0
         self.last_document: dict | None = None
         self.last_error: str | None = None
         self.polls = 0
@@ -114,6 +115,7 @@ class TopologyFeed:
             if self._closed or self._in_flight:
                 return False
             self._in_flight = True
+            self._requests += 1
             return True
 
     def poll(self) -> PollResult | None:
@@ -124,7 +126,9 @@ class TopologyFeed:
                 source = self.source
                 if source.mode != self.tracker.mode:
                     raise ValueError("source mode changed")
+                order = self._requests  # the order of the request, not of any clock, decides what is newer
                 raw_obs, links = source.collect()
+                raw_obs = replace(raw_obs, order=order)
                 if self._closed:
                     return None
                 ends = None

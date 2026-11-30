@@ -65,12 +65,12 @@ def recorded_documents(path: Path) -> list[dict[str, Any]]:
             raise ValueError
         tracker = TopologyTracker("recorded")
         out = []
-        for item in observations:
+        for order, item in enumerate(observations, 1):  # a recording's order is its file order
             at = datetime.fromisoformat(item["at"].replace("Z", "+00:00"))
             if at.tzinfo is None:
                 raise ValueError
             raw = RawObservation(at, {k: _reply_from_json(v) for k, v in item["replies"].items()
-                                      if k in SOURCES})
+                                      if k in SOURCES}, order)
             out.append(topology_document(tracker.observe(parse_observation(raw))))
         return out
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):

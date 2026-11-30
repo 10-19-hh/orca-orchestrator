@@ -71,6 +71,7 @@ NOT_ASKED = Reply(asked=False)
 class RawObservation:
     at: datetime
     replies: Mapping[str, Reply]
+    order: int | None = None  # request order, given by the collector (None: only ``at`` is known)
 
     def reply(self, name: str) -> Reply:
         return self.replies.get(name, NOT_ASKED)
@@ -104,19 +105,36 @@ def _list(result: Mapping[str, Any], key: str) -> list:
     return value
 
 
-def _scope(result: Mapping[str, Any]) -> tuple[bool, frozenset[str], frozenset[str]]:
+Scope = tuple[bool, frozenset[str], frozenset[str], str]  # truncated, covered hosts, omitted hosts, scope state
+
+
+def host_kind(host_id: str) -> str | None:
+    """``local`` | ``ssh`` | ``runtime``, or None when unreadable (Orca ``parseExecutionHostId``, v1.4.264..1.4.283)."""
+
+    host_id = host_id.strip()
+    if host_id == "local":
+        return "local"
+    kind, sep, rest = host_id.partition(":")
+    return kind if sep and kind in ("ssh", "runtime") and rest and "|" not in rest else None
+
+
+def _scope(result: Mapping[str, Any]) -> Scope:
+    """Orca ``hostScopeCensusIsComplete``: a scope must be published, name a readable covered host, and omit nothing
+    but paired runtimes (which own their own listings). An absent scope is never completeness."""
+
     truncated = result.get("truncated")
     if truncated is not None and not isinstance(truncated, bool):
         raise Shape("truncated")
     scope = result.get("hostScope")
     if scope is None:
-        return bool(truncated), frozenset(), frozenset()
+        return bool(truncated), frozenset(), frozenset(), "absent"
     if not isinstance(scope, Mapping):
         raise Shape("hostScope")
     covered, omitted = _hosts(scope, "hostIds"), _hosts(scope, "omittedHostIds")
     if "hostIds" not in scope or "omittedHostIds" not in scope:
-        covered = frozenset()  # both are required members: half a scope covers nothing
-    return bool(truncated), covered, omitted
+        return bool(truncated), frozenset(), omitted, "malformed"  # both are required: half a scope covers nothing
+    complete = any(map(host_kind, covered)) and all(host_kind(h) == "runtime" for h in omitted)
+    return bool(truncated), covered, omitted, "complete" if complete else "incomplete"
 
 
 def _hosts(scope: Mapping[str, Any], field: str) -> frozenset[str]:
@@ -130,19 +148,19 @@ def locator_hash(locator: str) -> str:
     return "loc:" + hashlib.sha256(locator.encode("utf-8")).hexdigest()[:16]
 
 
-def _source(reply: Reply, parse_items: Callable[[Mapping[str, Any]], tuple[list, int, bool, frozenset[str], frozenset[str]]]) -> SourceView:
+def _source(reply: Reply, parse_items: Callable[[Mapping[str, Any]], tuple]) -> SourceView:
     if not reply.asked:
         return SourceView(Availability.UNKNOWN)
     if not isinstance(reply.result, Mapping):
         return SourceView(Availability.UNAVAILABLE, error=reply.error or SourceError("invalid_response"))
     try:
-        items, invalid, truncated, covered, omitted = parse_items(reply.result)
+        items, invalid, truncated, covered, omitted, scope = parse_items(reply.result)
     except Shape as exc:
         return SourceView(Availability.UNAVAILABLE, error=SourceError("invalid_response", f"shape:{exc}"))
-    partial = bool(invalid or truncated or omitted)
+    partial = bool(invalid or truncated or scope not in ("complete", "not_applicable"))
     return SourceView(Availability.PARTIAL if partial else Availability.AVAILABLE, tuple(items),
                       invalid_items=invalid, truncated=truncated, omitted_hosts=len(omitted),
-                      covered_host_ids=covered, omitted_host_ids=omitted)
+                      covered_host_ids=covered, omitted_host_ids=omitted, scope=scope)
 
 
 def _each(rows: list, parse_one: Callable[[Mapping[str, Any]], Any]) -> tuple[list, int]:
@@ -187,7 +205,7 @@ def _repo(row: Mapping[str, Any]) -> RepoObs:
 def parse_repos(reply: Reply) -> SourceView:
     def items(result):
         rows, invalid = _each(_list(result, "repos"), _repo)
-        return rows, invalid, False, frozenset(), frozenset()
+        return rows, invalid, False, frozenset(), frozenset(), "not_applicable"  # RuntimeRepoList has no scope
     return _source(reply, items)
 
 
@@ -325,7 +343,7 @@ def parse_terminals(reply: Reply) -> tuple[SourceView, SourceView]:
     return terminals, SourceView(availability, tuple(tabs), invalid_items=invalid,
                                  truncated=terminals.truncated, omitted_hosts=terminals.omitted_hosts,
                                  covered_host_ids=terminals.covered_host_ids,
-                                 omitted_host_ids=terminals.omitted_host_ids)
+                                 omitted_host_ids=terminals.omitted_host_ids, scope=terminals.scope)
 
 
 def _agent(row: Mapping[str, Any]) -> AgentRowObs:
@@ -398,4 +416,5 @@ def parse_observation(raw: RawObservation) -> Observation:
         tabs=tabs,
         agents=parse_agents(listing("agents")),
         git=parse_git(listing("git")),
+        order=raw.order,
     )

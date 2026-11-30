@@ -43,6 +43,7 @@ from .model import (
     WorktreeState,
     UNRESOLVED,
     is_unresolved,
+    process_evidence,
 )
 from .parse import locator_hash
 from .policy import PresentationPolicy, StoreLimits
@@ -110,6 +111,7 @@ class TopologyTracker:
         self.ended_retention = ended_retention
         self.policy, self.limits = policy or PresentationPolicy(), limits or StoreLimits()
         self.sequence = 0
+        self._last_obs: Observation | None = None
         self._elapsed = timedelta(0)  # logical time: backward clock steps add nothing
         self.evicted: Counter[str] = Counter()
         self._recording_runtime: str | None = None
@@ -146,8 +148,9 @@ class TopologyTracker:
 
         if demo_ends and self.mode != "demo":
             raise ValueError("synthetic session ends are DEMO-only")
-        if self._latest is not None and obs.at <= self._latest.observed_at:
+        if self._is_late(obs):
             return self._copy(self._latest)
+        self._last_obs = obs
         worker_links = ({key: link for key, link in worker_links.items() if link.basis == "demo_synthetic"}
                         if self.mode == "demo" and worker_links is not None else None)
         runtime_changed = (self.mode == "recorded" and obs.runtime.connected and obs.runtime.runtime_id is not None
@@ -195,6 +198,20 @@ class TopologyTracker:
                                 "omitted_hosts": 0})
         self._latest = self._topology(obs, diagnostics, worker_links)
         return self._copy(self._latest)
+
+    def _is_late(self, obs: Observation) -> bool:
+        """Whether an observation is a repeat of, or older than, what is already known.
+
+        Request order decides when both have one, so two polls in one second are both taken and a clock step never
+        hides one. Without it only ``at`` is left: an older time may be a late reply or a clock step, which cannot
+        be told apart, and is not taken."""
+
+        last = self._last_obs
+        if last is None:
+            return False
+        if obs.order is not None and last.order is not None:
+            return obs.order <= last.order
+        return obs.at < last.at or obs.at == last.at and replace(obs, order=None) == replace(last, order=None)
 
     def dismiss(self, session_id: str) -> bool:
         """Clears a session that is not observed now from the display until it is observed again.
@@ -399,11 +416,12 @@ class TopologyTracker:
             changed = bool(st and st.incarnation_id and t.incarnation_id and st.incarnation_id != t.incarnation_id)
             if st is None:
                 self._terminal_arrival += 1
-                st = TerminalState(t.pane_key, t.tab_id, t.leaf_id, key[0], t.connected,
+                st = TerminalState(t.pane_key, t.tab_id, t.leaf_id, key[0], None,
                                    t.orphaned, t.incarnation_id, t.agent_identity, t.exit_cause, t.exit_proof,
                                    t.liveness, at, at, arrival=self._terminal_arrival)
                 self.terminals[key] = st
-            st.connected, st.orphaned, st.agent_identity = t.connected, t.orphaned, t.agent_identity
+            st.process_state, st.connected = process_evidence(t)
+            st.orphaned, st.agent_identity = t.orphaned, t.agent_identity
             st.exit_cause, st.exit_proof = t.exit_cause, t.exit_proof
             st.liveness, st.last_seen_at, st.listed = t.liveness, at, True
             st.incarnation_changed = changed
@@ -417,7 +435,8 @@ class TopologyTracker:
                 st.listed = False if key not in current and room and view.covers(room.host) else None
                 st.misses += st.listed is False
                 st.connected = None
-                st.exit_cause = st.liveness = None
+                st.exit_cause = st.exit_proof = st.liveness = None
+                st.process_state = "unknown"
                 st.incarnation_changed = False
         self._drop_missing("terminals", self.terminals, lambda k: self._in_use(*k))
         self._recorded = self._recorded_panes(current)
@@ -537,15 +556,17 @@ class TopologyTracker:
         if named_ids_at_place or (row.session_id is not None
                               and any(st.orca_id == row.session_id and st.host is not None for st in occupants)):
             return None  # Ambiguous row cannot update a confirmed resident or create a second one.
-        if not inc and occupants:
+        now = [st for st in occupants if any(p.pane_key == row.pane_key and p.generation == self.generation
+                                             for p in st.places)]
+        if not inc and now:
             # The row cannot name its process. It is the same record only when that record never had one either,
             # is as unnamed as the row, and is the last thing seen at this pane.
-            latest = max(st.last_seq for st in occupants)
-            same = [st for st in occupants if st.identity_basis is not IdentityBasis.ORCA_SESSION_ID
+            latest = max(st.last_seq for st in now)
+            same = [st for st in now if st.identity_basis is not IdentityBasis.ORCA_SESSION_ID
                     and st.orca_id == row.session_id and st.last_seq == latest
                     and any(p.pane_key == row.pane_key and p.incarnation_id is None
                             and p.generation == self.generation for p in st.places)]
-            if len(same) == 1 and sum(st.last_seq == latest for st in occupants) == 1:
+            if len(same) == 1 and sum(st.last_seq == latest for st in now) == 1:
                 return same[0].session_id, same[0].identity_basis
             return None  # An unavailable incarnation cannot establish a different session.
         same_process = [st for st in occupants if self._same_process(st, wid, row.locator, row.pane_key, inc)]
@@ -848,6 +869,7 @@ class TopologyTracker:
         for place in st.places:
             term = self.terminals.get(self._terminal_key(place.worktree_id, place.pane_key))
             if (term is None or term.listed is not True or term.exit_proof is None
+                    or term.process_state == "conflicting"
                     or not place.incarnation_id or place.incarnation_id != term.incarnation_id):
                 return None
             proofs.append(term.exit_proof)
@@ -878,8 +900,7 @@ class TopologyTracker:
         places = [p for p in st.places if p.observed_now]
         terminals = [self.terminals.get(self._terminal_key(p.worktree_id, p.pane_key)) for p in places]
         # An orphaned PTY is not a pane the conversation is open in: it lends no connection either way.
-        connections = [None if t is None or t.listed is not True or t.orphaned or t.liveness == "unverifiable"
-                       else False if t.liveness == "exited" else t.connected for t in terminals]
+        connections = [None if t is None or t.listed is not True or t.orphaned else t.connected for t in terminals]
         if any(c is True for c in connections):
             return Connection.CONNECTED
         if connections and all(c is False for c in connections):

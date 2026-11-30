@@ -242,7 +242,8 @@ def _host_id(value: str | None, demo: bool) -> str | None:
 
 
 def _source_document(view, demo: bool) -> dict:
-    document = {"availability": view.availability.value, "error": _error(view.error),
+    document = {"availability": view.availability.value, "complete": view.complete, "scope": view.scope,
+                "error": _error(view.error),
                 "truncated": view.truncated, "omitted_hosts": view.omitted_hosts,
                 "invalid_items": view.invalid_items}
     if view.covered_host_ids or view.omitted_host_ids:
@@ -275,7 +276,8 @@ def topology_document(t: Topology) -> dict[str, Any]:
         "observed_at": _iso(t.observed_at),
         "sequence": t.sequence,
         "runtime": {"health": rt.health, "connected": rt.connected, "app_version": version,
-                    "version_verified": rt.app_version in PINNED_ORCA_VERSIONS, "error": _error(rt.error)},
+                    "version_verified": rt.app_version in PINNED_ORCA_VERSIONS, "generation": t.generation,
+                    "error": _error(rt.error)},
         "capabilities": capabilities,
         "sources": {name: _source_document(v, demo) for name, v in t.sources.items()},
         "summary": _summary(t),
@@ -303,7 +305,7 @@ def topology_document(t: Topology) -> dict[str, Any]:
                        "orphaned": term.orphaned, "incarnation_id": _opaque("incarnation", term.incarnation_id, demo),
                        "incarnation_changed": term.incarnation_changed, "agent_identity": term.agent_identity if demo else _choice(term.agent_identity, ("codex", "claude")),
                        "exit_reported": term.exit_cause is not None, "exit_cause": term.exit_cause,
-                       "exit_proof": _v(term.exit_proof),
+                       "exit_proof": _v(term.exit_proof), "process_state": term.process_state,
                        "liveness": _choice(term.liveness, ("live", "exited", "unverifiable")), "role": "agent_session" if term.session_ids else "terminal_device",
                        "session_ids": list(term.session_ids), "association": term.association,
                        "first_seen_at": _iso(term.first_seen_at), "last_seen_at": _iso(term.last_seen_at)}

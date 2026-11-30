@@ -181,6 +181,7 @@ class SourceView:
     covered_host_ids: frozenset[str] = frozenset()
     omitted_host_ids: frozenset[str] = frozenset()
     answered_repo_ids: frozenset[str] = frozenset()
+    scope: str = "not_applicable"  # complete | incomplete | absent | malformed | not_applicable (no scope in the contract)
 
     def covers(self, host: str | None) -> bool:
         return (self.usable and not self.truncated and not self.invalid_items
@@ -244,6 +245,22 @@ class TerminalObs:
     recorded_pane: str | None = None   # orphaned rows only: the pane the host last recorded for the PTY
 
 
+def process_evidence(t: TerminalObs) -> tuple[str, bool | None]:
+    """(process state, current connection) of a terminal row. Facts about a process and its PTY, never a session.
+
+    ``connected`` alone is not enough: on hosts with a verdict it can stay true while the process is gone or
+    unreachable (Orca ``runtime-terminal-contracts.ts``), and an exit report that proves nothing leaves it open."""
+
+    proven = t.exit_proof is ExitProof.PROVEN
+    if proven and t.liveness == "live":
+        return "conflicting", None
+    if proven or t.liveness == "exited":
+        return "exited", False
+    if t.liveness == "live":
+        return "live", t.connected
+    return "unknown", t.connected if t.liveness is None and t.exit_proof is None else None
+
+
 @dataclass(frozen=True)
 class PaneNode:
     """Pane layout without handles: a leaf pane or a split of two."""
@@ -304,6 +321,7 @@ class Observation:
     tabs: SourceView
     agents: SourceView
     git: SourceView
+    order: int | None = None  # request order; the clock of ``at`` never decides which observation is newer
 
 
 # --- tracked topology (what the document is made from) ---------------------------------------
@@ -380,6 +398,7 @@ class TerminalState:
     arrival: int = 0
     misses: int = 0
     last_seq: int = 0
+    process_state: str = "unknown"  # exited | live | unknown | conflicting
 
 
 @dataclass

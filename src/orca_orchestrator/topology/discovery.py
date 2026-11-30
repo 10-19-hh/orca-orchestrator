@@ -136,6 +136,7 @@ class TopologyDiscovery:
         if git is True:
             git = GitWorktreeReader()
         self._git = git or None
+        self._requests = 0
         self._clock = clock or (lambda: datetime.now(timezone.utc).replace(microsecond=0))
 
     def _ask(self, name: str, runtime_id: str | None = None) -> Reply:
@@ -149,6 +150,8 @@ class TopologyDiscovery:
             return Reply(error=_error(exc))
 
     def collect(self) -> RawObservation:
+        self._requests += 1
+        order = self._requests
         at = self._clock()
         replies: dict[str, Reply] = {"status": self._ask("status")}
         status = replies["status"].result
@@ -161,7 +164,7 @@ class TopologyDiscovery:
                 replies[name] = self._ask(name, runtime_id if isinstance(runtime_id, str) else None)
             if self._git is not None:
                 replies["git"] = self._git_replies(replies["repos"])
-        return RawObservation(at, replies)
+        return RawObservation(at, replies, order)
 
     def _git_replies(self, repos: Reply) -> Reply:
         view = parse_repos(repos)

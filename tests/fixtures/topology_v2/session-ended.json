@@ -17,6 +17,7 @@
       "connected": true,
       "app_version": "1.4.264",
       "version_verified": true,
+      "generation": 0,
       "error": null
     },
     "capabilities": [
@@ -108,6 +109,8 @@
     "sources": {
       "repositories": {
         "availability": "available",
+        "complete": true,
+        "scope": "not_applicable",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
@@ -115,6 +118,8 @@
       },
       "worktrees": {
         "availability": "available",
+        "complete": true,
+        "scope": "complete",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
@@ -131,6 +136,8 @@
       },
       "terminals": {
         "availability": "available",
+        "complete": true,
+        "scope": "complete",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
@@ -147,6 +154,8 @@
       },
       "tabs": {
         "availability": "available",
+        "complete": true,
+        "scope": "complete",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
@@ -163,6 +172,8 @@
       },
       "agent_sessions": {
         "availability": "available",
+        "complete": true,
+        "scope": "complete",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
@@ -179,6 +190,8 @@
       },
       "git": {
         "availability": "available",
+        "complete": true,
+        "scope": "not_applicable",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
@@ -261,6 +274,7 @@
         "exit_reported": false,
         "exit_cause": null,
         "exit_proof": null,
+        "process_state": "unknown",
         "liveness": null,
         "role": "agent_session",
         "session_ids": [
@@ -448,6 +462,7 @@
       "connected": true,
       "app_version": "1.4.264",
       "version_verified": true,
+      "generation": 0,
       "error": null
     },
     "capabilities": [
@@ -539,6 +554,8 @@
     "sources": {
       "repositories": {
         "availability": "available",
+        "complete": true,
+        "scope": "not_applicable",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
@@ -546,6 +563,8 @@
       },
       "worktrees": {
         "availability": "available",
+        "complete": true,
+        "scope": "complete",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
@@ -562,6 +581,8 @@
       },
       "terminals": {
         "availability": "available",
+        "complete": true,
+        "scope": "complete",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
@@ -578,6 +599,8 @@
       },
       "tabs": {
         "availability": "available",
+        "complete": true,
+        "scope": "complete",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
@@ -594,6 +617,8 @@
       },
       "agent_sessions": {
         "availability": "available",
+        "complete": true,
+        "scope": "complete",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
@@ -610,6 +635,8 @@
       },
       "git": {
         "availability": "available",
+        "complete": true,
+        "scope": "not_applicable",
         "error": null,
         "truncated": false,
         "omitted_hosts": 0,
@@ -684,7 +711,7 @@
         "leaf_id": "example-leaf-1-1",
         "worktree_id": "wt2:local:example-wt-1-1",
         "listed": true,
-        "connected": true,
+        "connected": false,
         "orphaned": false,
         "incarnation_id": "example-inc-1-1",
         "incarnation_changed": false,
@@ -692,6 +719,7 @@
         "exit_reported": true,
         "exit_cause": "exited",
         "exit_proof": "proven",
+        "process_state": "exited",
         "liveness": null,
         "role": "terminal_device",
         "session_ids": [],
