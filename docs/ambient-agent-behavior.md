@@ -5,14 +5,14 @@ Orca Studio의 펫은 사무실에서 산다. 일이 없으면 탕비실·라운
 ## 1. 세 층
 
 ```text
-topology@1 (Python 판정)          Visual State Adapter (Phase 3, TS)       Mascot Behavior (Phase 4, TS)
+topology@2 (Python 판정)          Visual State Adapter (Phase 3, TS)       Mascot Behavior (Phase 4, TS)
 agent_sessions[].lifecycle   ─►   presentation.intent를 그대로 받음   ─►   행동 상태 머신 + 길찾기 + 예약
                 activity                (다시 판정하지 않음)                 ambient 선택은 결정적 시드
                 connection
                 worker (연결 근거가 있을 때)
 ```
 
-- **판정은 Python이 한다.** `presentation.intent`는 [계약](workspace-topology-v1.md#장면-의도-presentationintent--위에서부터-처음-맞는-것)의 7단계 우선순위로 정해진다. 화면은 이 값을 바꾸지 않는다.
+- **판정은 Python이 한다.** `presentation.intent`는 [계약](workspace-topology-v2.md#agent_sessions)의 7단계 우선순위로 정해진다(`done`은 연결된 열린 패널을 확인한 경우에만 `ambient`). 화면은 이 값을 바꾸지 않는다.
 - **Ambient 행동은 연출이다.** 펫이 커피를 마셔도 그 AI가 쉬고 있다는 뜻이 아니다. 두 펫이 회의 테이블에 앉아도 서로 대화한다는 뜻이 아니다. 화면 도움말에 이 점을 적는다.
 - **작업 세부 동작은 근거가 있을 때만 쓴다.** `activity_detail`이 생기기 전까지 Typing·Thinking·Building은 재생하지 않는다. 일하는 펫은 일반 Working 자세를 쓴다.
 

@@ -108,12 +108,19 @@ def text_lines(doc: dict[str, Any]) -> list[str]:
     if doc["demo"]:
         lines.insert(1, f"장면 {doc['demo']['scenario']} ({doc['demo']['step']}/{doc['demo']['steps']}) · "
                         f"{doc['demo']['label']}")
+    if s["dormant"] or s["dismissed"] or s["unresolved"]:
+        lines.append(f"표시 제외: 휴면 {s['dormant']} · 정리 {s['dismissed']} · 방 미확정 {s['unresolved']} (종료 아님)")
+    if doc["capacity"]["state"] == "exceeded":
+        lines.append("표시 한도 초과: " + ", ".join(f"{name} {part['not_admitted']}건 제외" for name, part in
+                                              doc["capacity"].items()
+                                              if isinstance(part, dict) and part["not_admitted"]))
     bad = [f"{d['source']} {d['availability']}" + (f" ({d['category']})" if d["category"] else "")
            for d in doc["diagnostics"]]
     if bad:
         lines.append("조회 제한: " + ", ".join(bad))
     for w in doc["worktrees"]:
-        sessions = [x for x in doc["agent_sessions"] if x["worktree_id"] == w["worktree_id"]]
+        sessions = [x for x in doc["agent_sessions"] if x["worktree_id"] == w["worktree_id"]
+                    and x["presentation"]["visibility"] in ("VISIBLE", "AWAY")]
         devices = [t for t in doc["terminals"] if t["worktree_id"] == w["worktree_id"] and t["role"] == "terminal_device"
                    and t["listed"] and not t["exit_reported"]]
         lines.append(f"[{w['display_name'] or w['worktree_id']}] 방 {w['room']['state']} · 세션 {len(sessions)}"

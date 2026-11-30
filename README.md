@@ -82,7 +82,7 @@ Orca Orchestrator does not try to automate everything. It makes each step tracea
 
 The [`phase-2.7-living-workspace`](https://github.com/10-19-hh/orca-orchestrator/tree/phase-2.7-living-workspace) branch adds workspace observability. It is **not merged into `main`**, and its independent review gate is currently **BLOCKED** (see [Development status](#development-status)).
 
-- **Workspace topology (`topology@1`).** Read-only discovery of the repositories, worktrees, tabs, terminal panes and agent sessions that Orca and Git report. It is exported as JSON with paths, terminal handles, titles and conversation text left out.
+- **Workspace topology (`topology@2`).** Read-only discovery of the repositories, worktrees, tabs, terminal panes and agent sessions that Orca and Git report. It is exported as JSON with paths, terminal handles, titles and conversation text left out.
 - **Session identity and lifecycle tracking.** A tracker follows sessions across polls. A session that disappears is marked `missing` or `unknown` instead of being dropped, and is meant to count as ended only on explicit evidence. The independent review found cases where the current code breaks this rule, so this is still work in progress.
 - **Live / Recorded / Demo sources.** *Live* polls the running Orca read-only and is the only source that reflects real sessions. *Recorded* replays previously saved responses. *Demo* plays 18 synthetic scenes. Recorded and Demo output is never evidence of current live state.
 - **Topology Preview.** An experimental office view with one room per worktree, and one desk and one mascot per observed session.
@@ -113,9 +113,9 @@ Orca Studio aims to be a pixel-art workspace that grows with your development en
 
 | Development environment | Studio representation | Status |
 | --- | --- | --- |
-| Repository | Studio | Recorded in `topology@1`; no studio-level view yet |
+| Repository | Studio | Recorded in `topology@2`; no studio-level view yet |
 | Git worktree | Room | Development preview: one office per worktree, switched with `[` and `]` |
-| Orca tab | Area inside a room | Planned: tabs are recorded in `topology@1` but not drawn |
+| Orca tab | Area inside a room | Planned: tabs are recorded in `topology@2` but not drawn |
 | Observed agent session | Workstation (desk) and mascot | Development preview: a seat stays fixed for the session's lifetime |
 | Codex session | Codex mascot | Development preview |
 | Claude session | Claude mascot | Development preview |
@@ -177,7 +177,7 @@ flowchart LR
     orcacli[["Orca CLI<br/>5 read-only commands"]] --> discovery["Discovery<br/>allow-listed commands"]
     gitwt[["git worktree list"]] --> discovery
     discovery --> parse["Parse"] --> tracker["Topology tracker<br/>identity · lifecycle · intent"]
-    tracker --> topodoc["topology@1 JSON<br/>no paths, handles or titles"]
+    tracker --> topodoc["topology@2 JSON<br/>no paths, handles or titles"]
     topodoc --> preview["Topology Preview<br/>rooms · desks · mascots"]
 ```
 
@@ -206,7 +206,7 @@ flowchart LR
     orcaadapter --> claude & codex
     claude & codex --> evidence["Diffs, tests<br/>and run evidence"] --> verifygate
     verifygate --> crossreview --> approve(["Human approval"])
-    control -.->|"snapshot@1 · topology@1"| studio["Orca Studio GUI<br/>React · TypeScript · PixiJS"]
+    control -.->|"snapshot@1 · topology@2"| studio["Orca Studio GUI<br/>React · TypeScript · PixiJS"]
 ```
 
 ## Workflow
@@ -331,7 +331,7 @@ Status as of 2026-11-29. *Implemented* means implemented on `main` and covered b
 | Claude worker integration | Blocked | `main` | Command builder and lifecycle model are tested with fakes. One separately approved experiment run was PARTIAL. No send path exists. |
 | Codex worker integration | Blocked | `main` | Command builder only; the Codex experiment (4-C) is on hold |
 | Usage and quota tracking | Planned | none | Always shown as unknown |
-| Workspace topology (`topology@1`) | Experimental | development | Feasibility audit result: partially feasible |
+| Workspace topology (`topology@2`) | Experimental | development | Feasibility audit result: partially feasible |
 | Living Workspace preview | Preview | development | Synthetic demo and read-only live polling |
 | Session lifecycle reliability (Phase 2.7-R) | Blocked | development | Independent review gate BLOCKED. Fixes are in progress and a re-review is pending. |
 | Production pixel-art assets | Planned | none | Concept candidates are not approved |
@@ -417,7 +417,7 @@ On the development branch only:
 
 There is no separate contributing guide yet.
 
-- **Large changes** (new features, architecture, data contracts such as `snapshot@1` or `topology@1`): open an issue to discuss the change before sending a pull request.
+- **Large changes** (new features, architecture, data contracts such as `snapshot@1` or `topology@2`): open an issue to discuss the change before sending a pull request.
 - **Small changes** (bug fixes, documentation fixes and clarifications): pull requests are welcome directly.
 
 Keep the project's safety boundaries in place. That means no code path that dispatches Workers without the existing gate and approvals, no committed credentials, and no machine-specific paths in documents or fixtures.
@@ -432,12 +432,12 @@ Phase 2.7의 새 방향은 [Living Workspace 디자인 패키지](design/orca-st
 
 ### Workspace Topology (읽기 전용)
 
-`python -m orca_orchestrator.topology`는 Orca가 보고하는 저장소·Worktree·탭·패널·에이전트 세션을 `orca-orchestrator/topology@1` JSON으로 내보냅니다. Studio의 방·자리·펫이 이 데이터에서 생깁니다. 계약은 [workspace-topology-v1.md](docs/workspace-topology-v1.md), 실제 Orca `1.4.264`에서 확인한 범위는 [조사 보고](docs/workspace-topology-audit.md)에 있습니다.
+`python -m orca_orchestrator.topology`는 Orca가 보고하는 저장소·Worktree·탭·패널·에이전트 세션을 `orca-orchestrator/topology@2` JSON으로 내보냅니다. Studio의 방·자리·펫이 이 데이터에서 생깁니다. 계약은 [workspace-topology-v2.md](docs/workspace-topology-v2.md), 실제 Orca `1.4.264`에서 확인한 범위는 [조사 보고](docs/workspace-topology-audit.md)에 있습니다.
 
 ```powershell
 python -m orca_orchestrator.topology --list                      # 합성 DEMO 장면 18개
 python -m orca_orchestrator.topology --demo reconnect-unconfirmed --text
-python -m orca_orchestrator.topology --demo four-sessions --step 1 # topology@1 JSON
+python -m orca_orchestrator.topology --demo four-sessions --step 1 # topology@2 JSON
 python -m orca_orchestrator.topology --live --text                 # 실제 Orca를 한 번 읽기 전용 조회
 ```
 

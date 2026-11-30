@@ -1,0 +1,23 @@
+# RED - module test_studio_r2_preview, HEAD 9d2d3dd + working tree, exit 1
+test_dismissal_is_applied_at_the_next_poll_and_undone_by_an_observation (test_studio_r2_preview.FeedPolicyTest.test_dismissal_is_applied_at_the_next_poll_and_undone_by_an_observation) ... ERROR
+test_dismissing_something_observed_changes_nothing (test_studio_r2_preview.FeedPolicyTest.test_dismissing_something_observed_changes_nothing) ... ERROR
+test_the_text_summary_lists_what_is_set_apart (test_studio_r2_preview.FeedPolicyTest.test_the_text_summary_lists_what_is_set_apart) ... FAIL
+test_a_failed_poll_keeps_dormant_entries_apart (test_studio_r2_preview.PreviewPolicyTest.test_a_failed_poll_keeps_dormant_entries_apart) ... FAIL
+test_a_new_conversation_takes_the_desk (test_studio_r2_preview.PreviewPolicyTest.test_a_new_conversation_takes_the_desk) ... FAIL
+test_away_keeps_the_seat_then_dormant_leaves_without_an_exit (test_studio_r2_preview.PreviewPolicyTest.test_away_keeps_the_seat_then_dormant_leaves_without_an_exit) ... FAIL
+test_capacity_is_said (test_studio_r2_preview.PreviewPolicyTest.test_capacity_is_said) ... FAIL
+test_rooms_that_left_the_document_are_forgotten (test_studio_r2_preview.PreviewPolicyTest.test_rooms_that_left_the_document_are_forgotten) ... FAIL
+test_unresolved_sessions_are_listed_in_no_room (test_studio_r2_preview.PreviewPolicyTest.test_unresolved_sessions_are_listed_in_no_room) ... FAIL
+test_x_clears_an_unobserved_pet_and_never_an_observed_one (test_studio_r2_preview.PreviewPolicyTest.test_x_clears_an_unobserved_pet_and_never_an_observed_one) ... FAIL
+AttributeError: 'TopologyFeed' object has no attribute 'dismiss'
+AttributeError: 'TopologyFeed' object has no attribute 'dismiss'
+AssertionError: '휴면 1' not found in '관측 2026-01-01T00:00:01Z · Runtime connected (1.4.280)\n방 1 · 세션 2 · 작업 중 0 · 확인 필요 0 · 관측 불가 1\n조회 제한: repositories unknown, worktrees partial\n[wt2:local:r2-room] 방 open · 세션 2\n  #1
+AssertionError: {'session:343bde7c1c41ff0165239f85b567d994': 1, 'se[38 chars]': 0} != {'session:74df3f3c7df5a7c6b6b009971b0cf4df': 0}
+AssertionError: Tuples differ: (8, 1) != (1, 1)
+AssertionError: '미확인' not found in '세션 2\n▶ #1 Codex …bd1a88 · 대기\n  #2 Codex …19296b · 관측 불가\n\n선택한 펫\nProvider Codex (orca_agent_type)\n세션 session:cbc33b9016440a0021c61d4ffebd1a88\n동일성 Orca 세션 ID\nOrca 상태 done\n생애 주기 목
+AssertionError: '표시 한도 초과' not found in '관측 제한: capacity partial, repositories unknown · 자리와 펫은 유지'
+AssertionError: 'gone-room' unexpectedly found in {'wt2:local:example-wt-1-1': {}, 'gone-room': {'station-9': 0}}
+AssertionError: '방 미확정 1' not found in '세션 0\n'
+AssertionError: Tuples differ: ({'session:9406fa49c1505e8caa16110e2419296b[456 chars]: 0}) != ({}, {})
+Ran 10 tests in 7.353s
+FAILED (failures=8, errors=2)

@@ -41,7 +41,7 @@ from textual.widgets.option_list import Option
 from ..tui.render import fit
 from . import pixels as px
 from .motion import FRAME_SECONDS, Motion, Pose
-from .office import DOOR_W, DOOR_X, SEATED, OfficeActor, OfficeGeometry, SeatBook, default_room, pet_kind, rooms
+from .office import DOOR_W, DOOR_X, SEATED, OfficeActor, OfficeGeometry, SeatBook, default_room, on_floor, pet_kind, rooms
 from .sprites import PETS, desk_frames, pet_frames, pet_layers, pet_size, prop_frames, room, shadow
 from .yard_screen import PLAIN, _corners, colors_for
 
@@ -53,6 +53,9 @@ INTENT_TEXT = {"work": "작업 중", "attention": "확인 필요", "unobservable
                "work_done": "작업 끝남", "ambient": "대기", "exit": "퇴장 (합성 종료)"}
 LIFECYCLE_TEXT = {"active": "목록에 있음", "missing": "목록에서 빠짐 (자리 유지)", "unknown": "확인 불가 (자리 유지)",
                   "ended": "종료 (DEMO 합성)"}
+REASON_TEXT = {"missing_in_complete_listings": "목록에 계속 없음", "superseded_at_place": "같은 패널에 다른 대화",
+               "stale_unproven": "오래 확인되지 않음"}
+CAPACITY_TEXT = {"sessions": "세션", "terminals": "터미널", "tabs": "탭", "worktrees": "방", "repositories": "저장소"}
 DOOR_COLORS = {"frame": "#3a2d22", "inside": "#07080b", "step": "#1f1a16"}
 NARROW = 110
 
@@ -116,6 +119,7 @@ class OfficeView(Widget, can_focus=True):
         self.actors: dict[str, OfficeActor] = {}
         self.slots: dict[str, int] = {}
         self.sessions: dict[str, dict] = {}
+        self.asleep: list[dict] = []  # dormant or dismissed here: listed apart, no pet, no seat
         self.room_id: str | None = None
         self._initialised: set[str] = set()
         self.selected: str | None = None
@@ -187,8 +191,12 @@ class OfficeView(Widget, can_focus=True):
                 self.selected = None
         first_time = room_id not in self._initialised
         mine = [s for s in doc["agent_sessions"] if s["worktree_id"] == room_id]
-        self.sessions = {s["session_id"]: s for s in mine}
+        self.seats.keep(w["worktree_id"] for w in doc["worktrees"])
+        self._initialised &= {w["worktree_id"] for w in doc["worktrees"]}
         self.slots = self.seats.sync(room_id, mine) if room_id is not None else {}
+        self.asleep = [s for s in mine if not on_floor(s) and s["lifecycle"] != "ended"]
+        mine = [s for s in mine if on_floor(s)]
+        self.sessions = {s["session_id"]: s for s in mine}
         for s in sorted(mine, key=lambda s: s["arrival"]):
             sid, intent = s["session_id"], s["presentation"]["intent"]
             actor = self.actors.get(sid)
@@ -197,12 +205,13 @@ class OfficeView(Widget, can_focus=True):
                     continue  # never seen here: nothing to walk out
                 kind = pet_kind(s["provider"])
                 actor = OfficeActor.create(sid, s["provider"], pet_size("claude" if kind == "claude" else "codex"),
-                                           self.geom, self.effective_motion, now, at_door=not first_time,
+                                           self.geom, self.effective_motion, now,
+                                           at_door=not first_time and s["presentation"]["new"],
                                            salt=self.salt)
                 self.actors[sid] = actor
             actor.set_intent(intent, self._seat(sid), now)
         for sid in [sid for sid in self.actors if sid not in self.sessions]:
-            del self.actors[sid]  # dropped after the end retention: it has already left
+            del self.actors[sid]  # off the floor (dormant, dismissed, merged) or past the end retention: no exit walk
         if room_id is not None:
             self._initialised.add(room_id)
         if self.selected not in self.actors:
@@ -396,6 +405,7 @@ class TopologyPreviewApp(App[int]):
         Binding("r", "poll_now", "지금 조회"), Binding("ㄱ", "poll_now", show=False),
         Binding("n", "poll_now", show=False), Binding("ㅜ", "poll_now", show=False),
         Binding("left_square_bracket", "room(-1)", "이전 방"), Binding("right_square_bracket", "room(1)", "다음 방"),
+        Binding("x", "dismiss", "미관측 정리"), Binding("ㅌ", "dismiss", show=False),
         Binding("m", "motion", "움직임"), Binding("ㅡ", "motion", show=False),
     ]
 
@@ -412,6 +422,7 @@ class TopologyPreviewApp(App[int]):
         self.failed: tuple[datetime, str] | None = None
         self.poll_requests = self.poll_started = self.poll_skipped = 0
         self.applied = 0
+        self._dismissed: set[str] = set()  # cleared here; the tracker follows at the next poll
 
     def compose(self) -> ComposeResult:
         yield Static(id="pv-header")
@@ -471,22 +482,35 @@ class TopologyPreviewApp(App[int]):
         if result.document is None:
             self.failed = (result.finished, result.error or "")
             if self.doc is not None:
-                self.doc = self._stale_document(self.doc)
+                self.doc = self._without_dismissed(self._stale_document(self.doc))
                 self.office.show(self.doc, self.room_id)
         else:
-            self.doc, self.shown_at, self.failed = result.document, result.finished, None
+            seen = {s["session_id"] for s in result.document["agent_sessions"]
+                    if s["presentation"]["visibility"] in ("AWAY", "DORMANT")}
+            self._dismissed &= seen  # observed again, already dismissed by the tracker, or forgotten
+            self.doc, self.shown_at, self.failed = self._without_dismissed(result.document), result.finished, None
             listed = {r.worktree_id for r in rooms(self.doc)}
             if self.room_id not in listed:
                 self.room_id = default_room(self.doc)
             self.office.show(self.doc, self.room_id)
         self._paint()
 
+    def _without_dismissed(self, doc: dict) -> dict:
+        if not self._dismissed:
+            return doc
+        return {**doc, "agent_sessions": [
+            {**s, "presentation": {**s["presentation"], "visibility": "DISMISSED", "reason": "user"}}
+            if s["session_id"] in self._dismissed and s["presentation"]["visibility"] in ("AWAY", "DORMANT") else s
+            for s in doc["agent_sessions"]]}
+
     @staticmethod
     def _stale_document(doc: dict) -> dict:
         sessions = [
             {**s, "lifecycle": "unknown", "activity": "unknown", "connection": "unknown",
              "freshness": {**s["freshness"], "observed_now": False},
-             "presentation": {"intent": "unobservable", "new": False}}
+             "presentation": {**s["presentation"], "intent": "unobservable", "new": False,
+                              "visibility": "AWAY" if s["presentation"]["visibility"] == "VISIBLE"
+                              else s["presentation"]["visibility"]}}
             if s["lifecycle"] != "ended" else s
             for s in doc["agent_sessions"]
         ]
@@ -528,7 +552,11 @@ class TopologyPreviewApp(App[int]):
             notes.append(f"⚠ 조회 실패 {_hms(self.failed[0])} ({fit(self.failed[1], 60)}) · "
                          "화면은 마지막 관측 결과입니다")
         if self.doc is not None:
-            bad = [f"{d['source']} {d['availability']}" for d in self.doc["diagnostics"]]
+            over = [f"{CAPACITY_TEXT[k]} {v['not_admitted']}건" for k, v in self.doc["capacity"].items()
+                    if k in CAPACITY_TEXT and v["not_admitted"]]
+            if over:
+                notes.append("⚠ 표시 한도 초과: " + ", ".join(over) + " 표시하지 못함")
+            bad = [f"{d['source']} {d['availability']}" for d in self.doc["diagnostics"] if d["source"] != "capacity"]
             if bad:
                 notes.append("관측 제한: " + ", ".join(bad) + " · 자리와 펫은 유지")
         banner.update(Text(" · ".join(notes) if notes else "관측 제한 없음", style="" if notes else "dim",
@@ -549,7 +577,7 @@ class TopologyPreviewApp(App[int]):
                 status.append(" · 화면이 좁아 일부 자리는 목록에만", style="yellow")
         self.query_one("#pv-status", Static).update(status)
         keys = ("←→ 펫 선택 · 클릭 상세 · [ ] 방 전환 · " + ("n 다음 단계" if self.demo else "r 지금 조회")
-                + f" · m 움직임 {self.office.motion.label} · q 종료")
+                + f" · x 미관측 정리 · m 움직임 {self.office.motion.label} · q 종료")
         self.query_one("#pv-keys", Static).update(Text(keys))
 
     def _paint_rooms(self) -> None:
@@ -586,7 +614,9 @@ class TopologyPreviewApp(App[int]):
             mark = "▶ " if sid == office.selected else "  "
             style = "bold cyan" if sid == office.selected else ""
             out.append(f"{mark}{seat} {PROVIDER_TEXT[s['provider']]} {short} · "
-                       f"{INTENT_TEXT[s['presentation']['intent']]}\n", style=style)
+                       f"{INTENT_TEXT[s['presentation']['intent']]}"
+                       + (" · 자리 비움(미확인)" if s["presentation"].get("visibility") == "AWAY" else "") + "\n", style=style)
+        self._append_apart(out)
         selected = office.sessions.get(office.selected) if office.selected else None
         if selected is not None:
             s = selected
@@ -613,6 +643,24 @@ class TopologyPreviewApp(App[int]):
             for line in lines:
                 out.append(line + "\n")
         self.query_one("#pv-list", Static).update(out)
+
+    def _append_apart(self, out: Text) -> None:
+        """What the office does not show: dormant and cleared sessions of this room, and sessions of no known room."""
+
+        dormant = [s for s in self.office.asleep if s["presentation"]["visibility"] == "DORMANT"]
+        cleared = len(self.office.asleep) - len(dormant)
+        if dormant:
+            out.append(f"\n휴면 {len(dormant)} (종료 아님 · 다시 보이면 돌아옴)\n", style="bold")
+            for s in sorted(dormant, key=lambda s: -s["arrival"])[:8]:
+                out.append(f"  {PROVIDER_TEXT[s['provider']]} …{s['session_id'][-6:]} · "
+                           f"{REASON_TEXT.get(s['presentation']['reason'], '')}\n", style="dim")
+        if cleared:
+            out.append(f"\n정리 {cleared} (화면에서만 숨김)\n", style="dim")
+        lost = [s for s in self.doc["agent_sessions"] if s["placement"]["state"] == "unresolved" and on_floor(s)]
+        if lost:
+            out.append(f"\n방 미확정 {len(lost)} (호스트를 확인하지 못함)\n", style="bold")
+            for s in lost[:8]:
+                out.append(f"  {PROVIDER_TEXT[s['provider']]} …{s['session_id'][-6:]}\n", style="dim")
 
     # -- input --------------------------------------------------------------------------------
 
@@ -642,6 +690,19 @@ class TopologyPreviewApp(App[int]):
 
     def action_poll_now(self) -> None:
         self.request_poll()
+
+    def action_dismiss(self) -> None:
+        """Clears the selected pet from the display when it is not observed now. Nothing is sent or ended."""
+
+        sid = self.office.selected
+        s = self.office.sessions.get(sid) if sid else None
+        if s is None or self.doc is None or s["presentation"]["visibility"] != "AWAY":
+            return
+        self._dismissed.add(sid)
+        self.feed.dismiss(sid)
+        self.doc = self._without_dismissed(self.doc)
+        self.office.show(self.doc, self.room_id)
+        self._paint()
 
     def action_motion(self) -> None:
         office = self.office

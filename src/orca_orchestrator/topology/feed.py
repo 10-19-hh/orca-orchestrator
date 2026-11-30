@@ -98,6 +98,7 @@ class TopologyFeed:
         self._in_flight = False
         self._closed = False
         self._requests = 0
+        self._dismiss: set[str] = set()
         self.last_document: dict | None = None
         self.last_error: str | None = None
         self.polls = 0
@@ -133,6 +134,10 @@ class TopologyFeed:
                 raw_obs = replace(raw_obs, order=order)
                 if self._closed:
                     return None
+                with self._lock:
+                    dismissed, self._dismiss = self._dismiss, set()
+                for session_id in sorted(dismissed):
+                    self.tracker.dismiss(session_id)
                 ends = None
                 if isinstance(source, TimelineSource):
                     self.tracker.demo = source.demo_meta()
@@ -155,6 +160,12 @@ class TopologyFeed:
         finally:
             with self._lock:
                 self._in_flight = False
+
+    def dismiss(self, session_id: str) -> None:
+        """Clears an unobserved session from the display at the next poll. Display only; an observation undoes it."""
+
+        with self._lock:
+            self._dismiss.add(session_id)
 
     def poll_now(self) -> PollResult | None:
         """``begin`` + ``poll`` in the caller's thread; None when a poll already runs or the feed is closed."""

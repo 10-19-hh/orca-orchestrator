@@ -697,8 +697,12 @@ class TopologyTracker:
         for row, host, wid in rows:
             for st in self._upgrades(row, host, wid, incarnation(wid, row.pane_key), named[wid, row.pane_key]):
                 candidates[host, row.kind, row.session_id][st.session_id] = st
+        claims = Counter(key for found in candidates.values() for key in found)
         absorbed = {}
         for canonical, found in candidates.items():
+            found = {key: st for key, st in found.items() if claims[key] == 1}
+            if not found:
+                continue  # Two sessions (on two hosts, say) could each be this record: it continues neither.
             keep = self._session_keys.get(canonical)
             if keep is None:
                 keep = min(found.values(), key=lambda s: (s.first_seq, s.arrival, s.session_id)).session_id
@@ -783,7 +787,6 @@ class TopologyTracker:
             if not view.covers(host):
                 places.extend(replace(p, observed_now=False) for p in st.places
                               if (p.worktree_id, p.pane_key) not in placed)
-            places = places[:self.limits.places]
             if st.worktree_id != wid:
                 st.station = None  # A station belongs to one room.
         st.identity_basis, st.kind, st.worktree_id = basis, primary.kind, wid
@@ -791,7 +794,7 @@ class TopologyTracker:
         st.host, st.orca_id = host, primary.session_id
         st.canonical_ref = (_key("canonical", self.mode, self._recording_runtime, host, primary.kind, primary.session_id)
                             if basis is IdentityBasis.ORCA_SESSION_ID else None)
-        self._index(st, places)
+        self._index(st, places[:self.limits.places])
         if primary.updated_at is None or (st.activity_updated_at is not None
                                          and primary.updated_at < st.activity_updated_at):
             st.activity = Activity.UNKNOWN

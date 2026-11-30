@@ -153,6 +153,16 @@ class N04PromotionTest(unittest.TestCase):
         self.assertEqual(len(doc["agent_sessions"]), 3)
         self.assertTrue(all(not s["identity"]["merged_from"] for s in doc["agent_sessions"]))
 
+    def test_one_record_is_never_claimed_by_two_hosts(self):
+        watch = Watch()
+        watch.see(raw(1, [agent(host=None)], [term(host=None)], wt_scope=None))
+        doc = watch.see(raw(2, [agent(), agent(host="ssh:example")], [term(), term(host="ssh:example")]))
+        confirmed = by_confirmed(doc)
+        self.assertEqual(len(confirmed), 2)
+        self.assertEqual(len({s["session_id"] for s in confirmed}), 2)
+        self.assertEqual(len(watch.tracker._session_keys), 2)
+        self.assertEqual(len(by_confirmed(doc, False)), 1)  # nothing says whose the unresolved record was
+
     def test_weak_promotion_hands_the_station_over_without_claiming_identity(self):
         for inc_before, inc_after in ((None, None), (None, "inc-now"), ("inc-old", "inc-now")):
             with self.subTest(before=inc_before, after=inc_after):
