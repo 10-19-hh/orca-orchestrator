@@ -66,10 +66,10 @@ Observation ──► TopologyTracker (이전 관측을 기억: 동일성, 누�
 | --- | --- |
 | `worktree_id` | Orca의 `identity.key`(`wt2:<host>:<instanceId>`). 경로가 들어 있지 않고 폴더를 옮겨도 유지된다. 이 키가 없는 호스트에서는 locator 해시 `loc:<16 hex>`를 쓴다. 이때 `identity_basis = locator_hash`이며 폴더를 옮기면 값이 바뀐다. |
 | `repo_id` · `display_name` · `branch` · `is_main` · `archived` · `host` | Orca 응답 값. `branch`는 `refs/heads/`를 뗀 이름이다. |
-| `lifecycle` | `active` · `missing`(Orca 목록에서 빠짐) · `removed`(Orca와 Git 모두에서 없어짐, 또는 Git이 `prunable` 표시) · `unknown` |
-| `git` | `listed`, `prunable`, `branch_matches`. Git 교차 확인 결과이며 해당 저장소를 조회하지 못하면 `null`이다. |
+| `lifecycle` | `active` · `missing`(Orca 목록에서 빠짐) · `removed`(Orca와 로컬 Git 모두에서 없어짐, 또는 Git이 `prunable` 표시) · `unknown`. **방의 상태일 뿐이며 그 안의 세션을 끝내지 않는다.** |
+| `git` | `listed`, `prunable`, `branch_matches`. 로컬 Git 교차 확인 결과다. 아래 경우에는 `null`이고 제거 판정에 쓰지 않는다: 해당 저장소를 조회하지 못함, 원격 호스트(`host`가 `local`이 아님)이거나 호스트 미상, 경로 표기를 확실히 비교할 수 없음(UNC, `\\?\` 확장 경로, 8.3 짧은 이름), 같은 Git 응답이 Orca가 지금 나열한 Worktree와 하나도 일치하지 않음. |
 | `arrival` | 처음 관측된 순서. 방 배치를 안정적으로 유지하는 데 쓴다. |
-| `room.state` | `open` · `unobservable` · `closing`(삭제 확인) |
+| `room.state` | `open` · `unobservable` · `closing`(삭제 확인). 세션이 남아 있는 닫힌 방은 화면에서 숨기지 않는다. |
 
 ### `terminals[]` — 패널 하나
 
@@ -79,7 +79,7 @@ Observation ──► TopologyTracker (이전 관측을 기억: 동일성, 누�
 | `listed` · `connected` · `orphaned` | 목록 포함 여부와 PTY 연결 |
 | `incarnation_id` · `incarnation_changed` | 그 패널에서 실행 중인 프로세스 세대. 바뀌었으면 새 프로세스다. |
 | `agent_identity` | 호스트가 본 **에이전트 종류**. 세션 식별이 아니며 같은 종류의 패널 둘이 같은 값을 갖는다. |
-| `exit_reported` · `exit_cause` | Orca가 `exitCause`를 보고했는지. 1.4.264 계약에만 있고 실제로는 관측하지 못했다. |
+| `exit_reported` · `exit_cause` · `exit_proof` | Orca가 `exitCause`를 보고했는지와 그 종류(`exited`·`signaled`·`operator_close`·`unknown`, 형식이 맞지 않으면 `malformed`). `exit_proof`는 [`terminal-exit-cause.ts`](https://github.com/stablyai/orca/blob/v1.4.264/src/shared/terminal/pty/lifecycle/terminal-exit-cause.ts) 기준의 판정이다: `proven`(`exited`·`exitCode ≥ 0`, `signaled`·`signal > 0`), `unverified`(`unknown`·`operator_close`: 프로세스가 살아 있을 수 있음), `malformed`. 1.4.264 계약에만 있고 실제로는 관측하지 못했다. **프로세스에 대한 사실이며 세션 종료가 아니다.** |
 | `role` | `agent_session`(세션이 열려 있음) 또는 `terminal_device`(일반 터미널) |
 | `session_ids` | 이 패널에 열린 세션 |
 
@@ -92,7 +92,8 @@ Observation ──► TopologyTracker (이전 관측을 기억: 동일성, 누�
 | `provider` · `provider_basis` · `agent_type` | `claude`·`codex`·`other`·`unknown`과 근거. 근거는 `orca_agent_type`(agent 행) 또는 `terminal_agent_identity`(패널의 종류 힌트), 없으면 `none`. 제목은 쓰지 않는다. |
 | `places[]` | 열린 패널(`pane_key`, `tab_id`, `incarnation_id`). 두 패널에서 재개된 세션은 두 곳이다. |
 | `lifecycle` | `active` · `missing` · `ended` · `unknown` (아래 규칙) |
-| `end_evidence` · `ended_at` | `terminal_exit` 또는 `worktree_removed`. `ended`일 때만 값이 있다. |
+| `end_evidence` · `ended_at` | `ended`일 때만 값이 있다. 값은 `demo_synthetic`뿐이다(합성 DEMO 단계가 종료를 직접 선언). Orca 1.4.264에는 세션 종료 필드가 없어 Live·Recorded에서는 생기지 않는다. 다시 관측되면 둘 다 `null`로 돌아간다. |
+| `process_exit` | 세션이 열린 **모든** 패널이 그 세션이 관측된 프로세스 세대(양쪽 `incarnation_id`가 있고 같음)로 종료를 보고할 때 가장 약한 `exit_proof`. 아니면 `null`. 생애 주기를 바꾸지 않는다. |
 | `activity` · `last_activity` | Orca가 보고한 `working`·`blocked`·`waiting`·`done`. 이번에 관측하지 못하면 `unknown`이고 마지막 값은 `last_activity`에 남는다. |
 | `activity_detail` | 항상 `null`. Thinking·Coding·Building을 구분하는 필드가 없다. |
 | `connection` | 패널 PTY와 Runtime 연결: `connected` · `disconnected` · `unknown` |
@@ -108,13 +109,16 @@ Observation ──► TopologyTracker (이전 관측을 기억: 동일성, 누�
 2. 같은 Provider의 세션은 Provider로 합치지 않는다. Codex 셋이면 자리와 펫이 셋이다.
 3. 에이전트 행이 없는 패널은 `terminal_device`다. `agentIdentity`가 있어도 세션을 만들지 않는다. 탭·패널 제목은 내보내지도 판정에 쓰지도 않는다.
 4. ID 없는 행의 임시 ID에는 패널의 프로세스 세대가 들어간다. 같은 패널에 새 세대가 오면 새 임시 세션이 된다. 이전 세션과 합치지 않고 `possible_predecessor`로만 남긴다.
-5. 같은 `orcaSessionId`가 누락이나 재연결 뒤 다시 보이면 같은 세션이다(`reappeared`). 프로세스 세대가 바뀌었으면 `incarnation_changed`를 표시한다.
+5. 같은 `orcaSessionId`가 누락·재연결·합성 종료 뒤 다시 보이면 같은 세션이다(`reappeared`, `arrival`·`first_seen_at` 유지, `missing_since`·`ended_at`·`end_evidence` 초기화). 프로세스 세대가 바뀌었으면 `incarnation_changed`를 표시한다.
 6. 완전한 목록에서 빠지면 `missing`, 실패하거나 잘린 목록에서 빠지면 `unknown`이다. 둘 다 종료가 아니며 자리와 펫을 유지한다.
-7. `ended`에는 명시적 근거가 필요하다.
-   - 세션이 열려 있던 모든 패널이 같은 프로세스 세대로 `exitCause`를 보고하거나,
-   - 그 Worktree가 삭제로 확인돼야 한다(Orca와 Git 모두에서 없어지거나 Git이 `prunable` 표시).
+7. `ended`에는 **Agent Session 자체**의 종료 근거가 필요하다.
+   - PTY 종료는 그 프로세스의 상태일 뿐이다(`process_exit`). 확인된 종료(`proven`)라도 세션을 끝내지 않는다.
+   - Worktree 제거는 방의 상태일 뿐이다(`room.state = closing`). 그 안의 세션은 `missing` 또는 `unknown`으로 남는다.
+   - 시간 경과는 종료 근거가 아니다.
+   - Orca 1.4.264에는 세션 종료 근거가 없으므로 Live·Recorded에서는 `ended`가 생기지 않는다. 합성 DEMO 단계만 종료를 선언할 수 있다(`demo_synthetic`). 다른 모드에서 넘기면 거부한다.
+   - 사용자가 직접 숨기는 기능은 후속 UI 과제다.
 8. Runtime 연결이 끊기면 목록 명령을 묻지 않는다. 모든 출처는 `unknown`, 모든 세션은 `unknown`·`disconnected`가 되고 자리는 유지된다.
-9. 종료된 세션은 기본 10분 동안 문서에 남는다. 화면이 퇴장 연출을 놓치지 않게 하기 위해서다.
+9. 종료된(DEMO) 세션은 기본 10분 동안 문서에 남는다. 화면이 퇴장 연출을 놓치지 않게 하기 위해서다. 제거된 Worktree는 그 Worktree를 가리키는 세션이 남아 있는 한 지우지 않는다.
 10. 이름이나 목록 순서로 ID를 만들지 않는다. 방 배치는 `arrival`로 안정적으로 유지한다.
 
 ## 장면 의도 (`presentation.intent`) — 위에서부터 처음 맞는 것
@@ -155,7 +159,9 @@ Observation ──► TopologyTracker (이전 관측을 기억: 동일성, 누�
 | `terminals-and-agents` | 일반 터미널(종류 힌트만 있는 패널 포함)과 세션 혼재 |
 | `unknown-provider` | `agent` 없음 → `unknown`, 다른 종류 → `other` |
 | `new-session` | 새 세션의 `presentation.new` |
-| `session-ended` | `exitCause`로 종료 확인 → `exit` |
+| `session-ended` | 합성 DEMO 단계가 선언한 종료 → `exit` (`demo_synthetic`). 실제 Orca 종료 관측이 아님 |
+| `pty-exited` | 확인된 PTY 종료(`process_exit = proven`)와 목록 누락 → 세션은 `missing`, 자리 유지 |
+| `worktree-removed` | Orca·Git 모두에서 Worktree 제거 → 방은 `closing`, 세션은 `missing` |
 | `disconnected` | 연결 끊김: 자리 유지, `unknown` |
 | `session-missing` | 누락(`missing`) 후 같은 ID 재등장 |
 | `reconnect-unconfirmed` | 재연결 후 ID 없는 세션은 합치지 않음, ID 있는 세션은 `incarnation_changed` |

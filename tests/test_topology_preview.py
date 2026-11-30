@@ -91,6 +91,37 @@ class SeatBookTest(unittest.TestCase):
         self.assertEqual(book.desks("w1"), 2)
 
 
+class NoImplicitEndTest(unittest.TestCase):
+    """Phase 2.7-R R1 through the preview: a PTY exit or a removed worktree keeps the pet, its seat and its room."""
+
+    def docs(self, scene: str) -> list[dict]:
+        feed = TopologyFeed(TimelineSource(sc.SCENES[scene]))
+        return [feed.poll_now().document for _ in sc.SCENES[scene].steps]
+
+    def test_pty_exit_keeps_the_seat(self):
+        before, after = self.docs("pty-exited")
+        book = SeatBook()
+        seats = book.sync(sc.W1.key, before["agent_sessions"])
+        self.assertEqual(book.sync(sc.W1.key, after["agent_sessions"]), seats)
+        self.assertEqual(after["agent_sessions"][0]["presentation"]["intent"], "unobservable")
+
+    def test_removed_worktree_keeps_its_room_while_a_session_is_held(self):
+        before, after = self.docs("worktree-removed")
+        room = sc.W2.key
+        listed = {r.worktree_id: r for r in rooms(after)}
+        self.assertIn(room, listed)
+        self.assertEqual((listed[room].state, listed[room].sessions, listed[room].unobservable), ("closing", 1, 1))
+        book = SeatBook()
+        self.assertEqual(book.sync(room, after["agent_sessions"]), book.sync(room, before["agent_sessions"]))
+        empty = dict(after, agent_sessions=[])
+        self.assertNotIn(room, {r.worktree_id for r in rooms(empty)})  # nothing held: the closed room is hidden
+
+    def test_only_the_declared_demo_end_frees_the_seat(self):
+        _, after = self.docs("session-ended")
+        self.assertEqual(SeatBook().sync(sc.W1.key, after["agent_sessions"]), {})
+        self.assertEqual(after["agent_sessions"][0]["end_evidence"], "demo_synthetic")
+
+
 class GeometryTest(unittest.TestCase):
     def test_seats_are_on_the_floor_inside_the_room_and_do_not_overlap(self):
         for size in ((80, 24), (110, 34), (160, 45), (220, 60)):
@@ -317,7 +348,7 @@ class CliTest(unittest.TestCase):
         code, text = self.run_cli(["--topology-preview", "--demo", "--once"])
         self.assertEqual(code, 0)
         self.assertEqual(text.count("장면 preview-timeline ("), 11)
-        self.assertIn("퇴장 (종료 확인)", text)
+        self.assertIn("퇴장 (합성 종료)", text)
 
     def test_a_named_scene(self):
         code, text = self.run_cli(["--topology-preview", "--demo", "--topology-scene", "eight-sessions", "--once"])

@@ -103,6 +103,7 @@ def _session(s: SessionState, observed_at: datetime) -> dict[str, Any]:
         "missing_since": _iso(s.missing_since),
         "ended_at": _iso(s.ended_at),
         "end_evidence": _v(s.end_evidence),
+        "process_exit": _v(s.process_exit),
         "activity": s.activity.value,
         "last_activity": s.last_activity.value,
         "activity_basis": "orca_agent_status",
@@ -189,6 +190,7 @@ def topology_document(t: Topology) -> dict[str, Any]:
                        "orphaned": term.orphaned, "incarnation_id": term.incarnation_id,
                        "incarnation_changed": term.incarnation_changed, "agent_identity": term.agent_identity,
                        "exit_reported": term.exit_cause is not None, "exit_cause": term.exit_cause,
+                       "exit_proof": _v(term.exit_proof),
                        "liveness": term.liveness, "role": "agent_session" if term.session_ids else "terminal_device",
                        "session_ids": list(term.session_ids),
                        "first_seen_at": _iso(term.first_seen_at), "last_seen_at": _iso(term.last_seen_at)}

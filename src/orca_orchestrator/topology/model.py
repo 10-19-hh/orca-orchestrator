@@ -95,8 +95,21 @@ INTENT_ORDER = tuple(Intent)
 
 
 class EndEvidence(str, Enum):
-    TERMINAL_EXIT = "terminal_exit"        # the session's pane reports exitCause for the same incarnation
-    WORKTREE_REMOVED = "worktree_removed"  # its worktree is confirmed removed (Orca and Git)
+    """Evidence that an Agent Session itself ended.
+
+    Orca 1.4.264 reports no session-end field, so a live or recorded observation never produces one. A PTY exit
+    ends a process (``ExitProof``) and a removed worktree closes a room; neither ends the session.
+    """
+
+    DEMO_SYNTHETIC = "demo_synthetic"  # a synthetic DEMO step states the end; never evidence of live behaviour
+
+
+class ExitProof(str, Enum):
+    """What a terminal's ``exitCause`` proves about its process (Orca ``terminal-exit-cause.ts``, v1.4.264)."""
+
+    PROVEN = "proven"          # ``exited`` with exitCode >= 0, or ``signaled`` with signal > 0
+    UNVERIFIED = "unverified"  # ``unknown`` (stop_unverified, ...) or ``operator_close``: the process may live
+    MALFORMED = "malformed"    # present but not of the documented shape: proves nothing
 
 
 class IdentityBasis(str, Enum):
@@ -178,7 +191,8 @@ class TerminalObs:
     orphaned: bool | None = None
     incarnation_id: str | None = None
     agent_identity: str | None = None  # agent type only, never a session identity
-    exit_cause: str | None = None      # absent while running (documented, not yet observed)
+    exit_cause: str | None = None      # documented kind word or "malformed"; absent while running (not yet observed)
+    exit_proof: "ExitProof | None" = None
     liveness: str | None = None        # verdict, when the host reports it
     last_output_at: int | None = None
 
@@ -300,6 +314,7 @@ class TerminalState:
     incarnation_id: str | None
     agent_identity: str | None
     exit_cause: str | None
+    exit_proof: "ExitProof | None"
     liveness: str | None
     first_seen_at: datetime
     last_seen_at: datetime
@@ -347,6 +362,7 @@ class SessionState:
     missing_since: datetime | None = None
     ended_at: datetime | None = None
     end_evidence: EndEvidence | None = None
+    process_exit: "ExitProof | None" = None  # what the panes say about the session's processes; never an end
     reappeared: bool = False
     incarnation_changed: bool = False
     possible_predecessor: str | None = None

@@ -46,10 +46,13 @@ from .sprites import PETS, desk_frames, pet_frames, pet_layers, pet_size, prop_f
 from .yard_screen import PLAIN, _corners, colors_for
 
 PROVIDER_TEXT = {"claude": "Claude", "codex": "Codex", "other": "기타", "unknown": "미상"}
+PROCESS_EXIT_TEXT = {"proven": "PTY 프로세스 종료 확인 · 세션 종료는 아님 (자리 유지)",
+                     "unverified": "PTY 종료 보고 · 프로세스 종료 미확인", "malformed": "PTY 종료 보고 형식 불명"}
+ROOM_STATE_TEXT = {"unobservable": "관측 불가", "closing": "Worktree 제거됨 · 세션 유지"}
 INTENT_TEXT = {"work": "작업 중", "attention": "확인 필요", "unobservable": "관측 불가", "finishing": "Worker 정리 중",
-               "work_done": "작업 끝남", "ambient": "대기", "exit": "퇴장 (종료 확인)"}
+               "work_done": "작업 끝남", "ambient": "대기", "exit": "퇴장 (합성 종료)"}
 LIFECYCLE_TEXT = {"active": "목록에 있음", "missing": "목록에서 빠짐 (자리 유지)", "unknown": "확인 불가 (자리 유지)",
-                  "ended": "종료 확인"}
+                  "ended": "종료 (DEMO 합성)"}
 DOOR_COLORS = {"frame": "#3a2d22", "inside": "#07080b", "step": "#1f1a16"}
 NARROW = 110
 
@@ -539,7 +542,7 @@ class TopologyPreviewApp(App[int]):
         for r in listed:
             mark = "▶" if r.worktree_id == self.room_id else " "
             extra = f" (작업 {r.working}" + (f", 확인 {r.attention}" if r.attention else "") + ")" if r.sessions else ""
-            state = "" if r.state == "open" else f" · {r.state}"
+            state = "" if r.state == "open" else f" · {ROOM_STATE_TEXT.get(r.state, r.state)}"
             items.append((r.worktree_id, f"{mark} {fit(r.name, 22)} · 세션 {r.sessions}{extra}{state}"))
         key = tuple(items)
         if getattr(self, "_room_key", None) == key:
@@ -586,6 +589,8 @@ class TopologyPreviewApp(App[int]):
                                       ("이전 세션과 동일성 미확인", bool(s["possible_predecessor"]))) if on_]
             if flags:
                 lines.append(" · ".join(flags))
+            if s.get("process_exit"):
+                lines.append(PROCESS_EXIT_TEXT[s["process_exit"]])
             if s["presentation"]["intent"] == "attention":
                 lines.append("답은 그 에이전트의 터미널에서 (여기서는 보내지 않음)")
             for line in lines:

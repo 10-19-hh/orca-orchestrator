@@ -232,6 +232,7 @@
         "agent_identity": "codex",
         "exit_reported": false,
         "exit_cause": null,
+        "exit_proof": null,
         "liveness": null,
         "role": "agent_session",
         "session_ids": [
@@ -253,6 +254,7 @@
         "agent_identity": "codex",
         "exit_reported": false,
         "exit_cause": null,
+        "exit_proof": null,
         "liveness": null,
         "role": "agent_session",
         "session_ids": [
@@ -290,6 +292,7 @@
         "missing_since": null,
         "ended_at": null,
         "end_evidence": null,
+        "process_exit": null,
         "activity": "working",
         "last_activity": "working",
         "activity_basis": "orca_agent_status",

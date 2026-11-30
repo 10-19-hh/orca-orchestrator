@@ -59,6 +59,7 @@ class TimelineSource:
         self.notes = notes
         self.polls = 0
         self.step = 0  # index of the step the last poll showed
+        self.ends: frozenset[str] = frozenset()  # synthetic session ends the last step declared
 
     @property
     def total(self) -> int:
@@ -69,6 +70,7 @@ class TimelineSource:
         step = self.scene.steps[self.step]
         at = START + STEP * self.polls
         self.polls += 1
+        self.ends = step.ends
         return raw(step, at), step.links
 
     def demo_meta(self) -> dict:
@@ -122,9 +124,11 @@ class TopologyFeed:
                 raw_obs, links = self.source.collect()
                 if self._closed:
                     return None
+                ends = None
                 if isinstance(self.source, TimelineSource):
                     self.tracker.demo = self.source.demo_meta()
-                doc = topology_document(self.tracker.observe(parse_observation(raw_obs), links))
+                    ends = self.source.ends
+                doc = topology_document(self.tracker.observe(parse_observation(raw_obs), links, demo_ends=ends))
                 error = None
             except Exception as exc:  # the screen keeps the last document and says the poll failed
                 doc, error = None, f"{type(exc).__name__}: {exc}"

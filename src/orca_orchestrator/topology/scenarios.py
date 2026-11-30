@@ -22,6 +22,7 @@ START = datetime(2026, 11, 29, 3, 0, tzinfo=timezone.utc)
 STEP = timedelta(seconds=30)
 
 SHAPE_OBSERVED = "응답 형태: Orca 1.4.264 실제 응답과 같은 필드 구조"
+EXITED = {"kind": "exited", "exitCode": 0}  # a proven process exit (terminal-exit-cause.ts, v1.4.264)
 NOT_OBSERVED = "이 전이는 실제 호스트에서 관측되지 않음 (합성)"
 
 
@@ -165,6 +166,7 @@ class Step:
     git_prunable: frozenset[str] = frozenset()
     links: dict[str, WorkerLink] | None = None
     repos: tuple[int, ...] = (1,)
+    ends: frozenset[str] = frozenset()  # synthetic session ends (DEMO only; Orca reports none)
 
 
 def raw(step: Step, at: datetime) -> RawObservation:
@@ -195,8 +197,8 @@ class Scene:
     evidence: str
     steps: tuple[Step, ...]
 
-    def observations(self) -> list[tuple[RawObservation, dict[str, WorkerLink] | None]]:
-        return [(raw(s, START + STEP * i), s.links) for i, s in enumerate(self.steps)]
+    def observations(self) -> list[tuple[RawObservation, dict[str, WorkerLink] | None, frozenset[str]]]:
+        return [(raw(s, START + STEP * i), s.links, s.ends) for i, s in enumerate(self.steps)]
 
 
 # --- the scenes ---------------------------------------------------------------------------
@@ -268,11 +270,20 @@ def _scenes() -> dict[str, Scene]:
               (Step([W1], n_panes, n_agents), Step([W1], n2_panes, n2_agents))))
 
     e_pane = pane(W1, 1, "claude")
-    e_exit = pane(W1, 1, "claude", exit_cause={"kind": "exited"})
-    add(Scene("session-ended", "세션 종료 확인 (패널 exitCause)",
-              f"{SHAPE_OBSERVED}. exitCause는 1.4.264 계약에만 있음. {NOT_OBSERVED}",
+    e_exit = pane(W1, 1, "claude", exit_cause=EXITED)
+    add(Scene("session-ended", "세션 종료 (합성 종료 의도 · DEMO 전용)",
+              f"{SHAPE_OBSERVED}. Orca에는 세션 종료 필드가 없어 종료는 이 장면이 직접 선언함. {NOT_OBSERVED}",
+              (Step([W1], [e_pane], [Agent("example-session-1-1", "claude", "working", e_pane)]),
+               Step([W1], [e_exit], [], ends=frozenset({"example-session-1-1"})))))
+    add(Scene("pty-exited", "PTY 종료 확인 · 세션은 누락 (종료 아님)",
+              f"{SHAPE_OBSERVED}. exitCause 형태는 1.4.264 계약(terminal-exit-cause.ts)을 따름. {NOT_OBSERVED}",
               (Step([W1], [e_pane], [Agent("example-session-1-1", "claude", "working", e_pane)]),
                Step([W1], [e_exit], []))))
+    r_pane = pane(W2, 1, "codex")
+    add(Scene("worktree-removed", "Worktree 제거 · 방은 닫힘, 세션은 누락 (종료 아님)",
+              f"{SHAPE_OBSERVED}. Worktree 제거는 {NOT_OBSERVED}",
+              (Step([W1, W2], [r_pane], [Agent("example-session-2-1", "codex", "working", r_pane)]),
+               Step([W1], [], [], git_worktrees=[W1]))))
 
     d_panes, d_agents = sessions(W1, [("claude", "working"), ("codex", "done")])
     add(Scene("disconnected", "Runtime 연결 끊김",
@@ -325,7 +336,8 @@ SCENES: dict[str, Scene] = _scenes()
 
 def preview_timeline() -> Scene:
     """One synthetic sequence through the preview's checks: empty room, arrivals, working <-> done, a plain
-    terminal, a temporary gap, a disconnection, reconnection without duplicates, and a confirmed end.
+    terminal, a temporary gap, a disconnection, reconnection without duplicates, and a synthetic end (the step
+    declares it: Orca reports no session end, and a PTY exit alone never ends a session).
 
     Not part of ``SCENES`` (the golden set); the preview tests check its meaning step by step.
     """
@@ -335,7 +347,7 @@ def preview_timeline() -> Scene:
     e = pane(W2, 1, "claude")
     shell = pane(W1, 5)                              # a plain terminal: never a pet
     a2 = pane(W1, 1, "codex", inc="example-inc-1-1b")  # same pane, new process after reconnecting
-    b_gone = pane(W1, 2, "claude", exit_cause={"kind": "exited"})
+    b_gone = pane(W1, 2, "claude", exit_cause=EXITED)
     A = lambda state, p=a: Agent("example-session-1-1", "codex", state, p)  # noqa: E731
     B = lambda state, p=b: Agent("example-session-1-2", "claude", state, p)  # noqa: E731
     C = lambda state: Agent("example-session-1-3", "codex", state, c)  # noqa: E731
@@ -355,7 +367,8 @@ def preview_timeline() -> Scene:
         Step(wts, four + [shell], [], connected=False),                     # 9 runtime disconnected
         Step(wts, [a2, b, c, d, e, shell],                                  # 10 reconnect: same IDs, no duplicates
              [A("working", a2), B("working"), C("done"), D("done"), D("done"), E("done")]),
-        Step(wts, [a2, b_gone, c, d, e, shell], [A("working", a2), C("done"), D("done"), E("done")]),  # 11 B ends
+        Step(wts, [a2, b_gone, c, d, e, shell], [A("working", a2), C("done"), D("done"), E("done")],  # 11 B ends
+             ends=frozenset({"example-session-1-2"})),
     )
     return Scene("preview-timeline", "Topology Preview 합성 진행 (11단계)",
                  f"{SHAPE_OBSERVED}. 진행 순서와 전이는 합성이며 실제 세션 관측이 아님", steps)
@@ -372,5 +385,5 @@ PREVIEW_STEP_NOTES = (
     "Claude #4 목록에서 일시 누락 (자리 유지)",
     "Runtime 연결 끊김 (모두 관측 불가)",
     "재연결: 같은 ID는 같은 펫, 중복 행은 하나로",
-    "Claude #2 종료 확인 → 퇴장",
+    "Claude #2 합성 종료 의도 → 퇴장 (DEMO 전용)",
 )

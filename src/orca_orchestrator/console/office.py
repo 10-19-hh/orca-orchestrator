@@ -363,11 +363,14 @@ class RoomSummary:
 
 
 def rooms(doc: dict) -> list[RoomSummary]:
+    """Rooms to show. A removed worktree's room is hidden only once no session is held in it: removing a checkout
+    closes the room but never ends its sessions, so their pets and seats stay visible (``closing``)."""
+
     out = []
     for w in doc["worktrees"]:
-        if w["lifecycle"] == "removed":
-            continue
         mine = [s for s in doc["agent_sessions"] if s["worktree_id"] == w["worktree_id"] and s["lifecycle"] != "ended"]
+        if w["lifecycle"] == "removed" and not mine:
+            continue
         count = lambda *i: sum(1 for s in mine if s["presentation"]["intent"] in i)  # noqa: E731
         devices = sum(1 for t in doc["terminals"] if t["worktree_id"] == w["worktree_id"]
                       and t["role"] == "terminal_device" and t["listed"] and not t["exit_reported"])

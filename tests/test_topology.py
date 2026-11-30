@@ -56,7 +56,7 @@ REQUIRED_SCENES = {
     "empty-worktree", "one-codex", "one-claude", "codex-and-claude", "same-provider-three", "four-sessions",
     "eight-sessions", "three-worktrees", "terminals-and-agents", "unknown-provider", "new-session", "session-ended",
     "disconnected", "session-missing", "reconnect-unconfirmed", "duplicate-entity", "worker-finishing",
-    "query-failed",
+    "query-failed", "pty-exited", "worktree-removed",
 }
 TOP_LEVEL = {"schema", "mode", "demo", "observed_at", "sequence", "runtime", "capabilities", "sources", "summary",
              "repositories", "worktrees", "tabs", "terminals", "agent_sessions", "diagnostics", "provenance",
@@ -83,7 +83,8 @@ def scene_docs(name: str) -> list[dict]:
 
 def run(steps: list[sc.Step], links=None) -> list[dict]:
     tracker = TopologyTracker("demo", {"scenario": "test"})
-    return [topology_document(tracker.observe(parse_observation(sc.raw(step, sc.START + sc.STEP * i)), links))
+    return [topology_document(tracker.observe(parse_observation(sc.raw(step, sc.START + sc.STEP * i)), links,
+                                              demo_ends=step.ends))
             for i, step in enumerate(steps)]
 
 
@@ -234,13 +235,28 @@ class SceneMeaningTest(unittest.TestCase):
         self.assertEqual(new["arrival"], 2)
         self.assertEqual(old["session_id"], first["agent_sessions"][0]["session_id"])
 
-    def test_confirmed_end_needs_the_pane_exit(self):
+    def test_only_a_declared_demo_end_ends_a_session(self):
         before, after = scene_docs("session-ended")
         s = after["agent_sessions"][0]
         self.assertEqual((s["lifecycle"], s["end_evidence"], s["presentation"]["intent"]),
-                         ("ended", "terminal_exit", "exit"))
+                         ("ended", "demo_synthetic", "exit"))
         self.assertEqual(after["summary"]["ended"], 1)
         self.assertEqual(after["summary"]["sessions"], 0)
+        self.assertTrue(after["provenance"]["synthetic"])
+
+    def test_pty_exit_scene_keeps_the_session(self):
+        _, after = scene_docs("pty-exited")
+        s = after["agent_sessions"][0]
+        self.assertEqual((s["lifecycle"], s["end_evidence"], s["process_exit"], s["presentation"]["intent"]),
+                         ("missing", None, "proven", "unobservable"))
+        self.assertEqual((after["summary"]["ended"], after["summary"]["sessions"]), (0, 1))
+
+    def test_worktree_removed_scene_closes_the_room_only(self):
+        _, after = scene_docs("worktree-removed")
+        room = after["worktrees"][1]
+        self.assertEqual((room["lifecycle"], room["room"]["state"], room["git"]["listed"]), ("removed", "closing", False))
+        s = after["agent_sessions"][0]
+        self.assertEqual((s["lifecycle"], s["end_evidence"], s["worktree_id"]), ("missing", None, room["worktree_id"]))
 
     def test_missing_row_without_exit_is_not_an_end(self):
         _, missing, back = scene_docs("session-missing")
@@ -410,11 +426,11 @@ class RuleTest(unittest.TestCase):
 
     def test_exit_for_another_incarnation_is_not_an_end(self):
         p = sc.pane(sc.W1, 1, "claude", inc="example-inc-old")
-        replaced = sc.pane(sc.W1, 1, "claude", inc="example-inc-new", exit_cause="exited")
+        replaced = sc.pane(sc.W1, 1, "claude", inc="example-inc-new", exit_cause=sc.EXITED)
         docs = run([sc.Step([sc.W1], [p], [sc.Agent("s1", "claude", "working", p)]), sc.Step([sc.W1], [replaced], [])])
         self.assertEqual(docs[1]["agent_sessions"][0]["lifecycle"], "missing")
 
-    def test_removed_worktree_needs_git_and_ends_its_sessions(self):
+    def test_removed_worktree_needs_git_and_keeps_its_sessions(self):
         p = sc.pane(sc.W2, 1, "codex")
         live = sc.Step([sc.W1, sc.W2], [p], [sc.Agent("s1", "codex", "working", p)])
         hidden = sc.Step([sc.W1], [], [], git_worktrees=[sc.W1, sc.W2])   # Git still has it
@@ -426,17 +442,19 @@ class RuleTest(unittest.TestCase):
                          ("removed", "closing"))
         s = docs[2]["agent_sessions"][0]
         self.assertEqual((s["lifecycle"], s["end_evidence"], s["presentation"]["intent"]),
-                         ("ended", "worktree_removed", "exit"))
+                         ("missing", None, "unobservable"))
         prunable = run([live, sc.Step([sc.W1], [], [], git_worktrees=[sc.W1, sc.W2],
                                       git_prunable=frozenset({sc.W2.key}))])[1]
         self.assertEqual(prunable["worktrees"][1]["lifecycle"], "removed")
 
     def test_ended_sessions_are_dropped_after_retention(self):
         p = sc.pane(sc.W1, 1, "claude")
-        gone = sc.pane(sc.W1, 1, "claude", exit_cause="exited")
+        gone = sc.pane(sc.W1, 1, "claude", exit_cause=sc.EXITED)
         tracker = TopologyTracker("demo", {}, ended_retention=timedelta(seconds=45))
-        steps = [sc.Step([sc.W1], [p], [sc.Agent("s1", "claude", "working", p)])] + [sc.Step([sc.W1], [gone], [])] * 3
-        counts = [len(tracker.observe(parse_observation(sc.raw(s, sc.START + sc.STEP * i))).sessions)
+        steps = [sc.Step([sc.W1], [p], [sc.Agent("s1", "claude", "working", p)]),
+                 sc.Step([sc.W1], [gone], [], ends=frozenset({"s1"}))] + [sc.Step([sc.W1], [gone], [])] * 2
+        counts = [len(tracker.observe(parse_observation(sc.raw(s, sc.START + sc.STEP * i)),
+                                      demo_ends=s.ends).sessions)
                   for i, s in enumerate(steps)]
         self.assertEqual(counts, [1, 1, 1, 0])
 
@@ -445,6 +463,172 @@ class RuleTest(unittest.TestCase):
         docs = run([sc.Step([sc.W1], panes, agents), sc.Step([sc.W1], panes, [agents[0], agents[2]])])
         self.assertEqual([(s["session_id"], s["arrival"]) for s in docs[1]["agent_sessions"]],
                          [("example-session-1-1", 1), ("example-session-1-2", 2), ("example-session-1-3", 3)])
+
+
+def run_mode(steps: list[sc.Step], mode: str = "live") -> list[dict]:
+    tracker = TopologyTracker(mode, {"scenario": "test"} if mode == "demo" else None)
+    return [topology_document(tracker.observe(parse_observation(sc.raw(step, sc.START + sc.STEP * i)), step.links,
+                                              demo_ends=step.ends or None))
+            for i, step in enumerate(steps)]
+
+
+def wt_reply(rows: list[dict]) -> Reply:
+    return Reply({"worktrees": rows, "totalCount": len(rows), "truncated": False,
+                  "hostScope": {"hostIds": ["local"], "omittedHostIds": []}})
+
+
+def git_reply(paths: list[str]) -> Reply:
+    text = "\n\n".join(f"worktree {p}\nHEAD {'0' * 40}\nbranch refs/heads/x" for p in paths) + "\n"
+    return Reply({"example-repo-1": {"porcelain": text}})
+
+
+PROVEN_EXIT = {"kind": "exited", "exitCode": 0}
+AGENTS_TIMEOUT = {"agents": Reply(error=SourceError("outcome_unknown"))}
+
+
+class ProcessAndRoomEndTest(unittest.TestCase):
+    """Phase 2.7-R R1: a PTY exit ends a process, a worktree removal closes a room; neither ends a session."""
+
+    def one(self, exit_cause=None, *, inc_after="example-inc-1-1", overrides=None, mode="live"):
+        p = sc.pane(sc.W1, 1, "claude")
+        after = sc.pane(sc.W1, 1, "claude", inc=inc_after, exit_cause=exit_cause)
+        docs = run_mode([sc.Step([sc.W1], [p], [sc.Agent("s1", "claude", "working", p)]),
+                         sc.Step([sc.W1], [after], [], overrides=overrides or {})], mode)
+        return docs[1]["agent_sessions"][0], docs[1]["terminals"][0]
+
+    def test_unverified_or_malformed_exit_is_not_a_process_exit(self):
+        for cause in ({"kind": "unknown", "reason": "stop_unverified"},
+                      {"kind": "unknown", "reason": "host_status_unavailable"},
+                      {"kind": "unknown", "reason": "cause_unreported"},
+                      {"kind": "operator_close"}):
+            with self.subTest(cause=cause):
+                s, t = self.one(cause)
+                self.assertEqual((t["exit_reported"], t["exit_proof"]), (True, "unverified"))
+                self.assertEqual((s["lifecycle"], s["end_evidence"], s["process_exit"]), ("missing", None, "unverified"))
+                self.assertEqual(s["presentation"]["intent"], "unobservable")
+        for cause in ({}, "exited", 5, True, [], {"kind": "exited"}, {"kind": "exited", "exitCode": -1},
+                      {"kind": "exited", "exitCode": True}, {"kind": "exited", "exitCode": "0"},
+                      {"kind": "signaled", "signal": 0}, {"kind": "unknown"}, {"kind": "Exited", "exitCode": 0},
+                      {"kind": "vanished"}):
+            with self.subTest(cause=cause):
+                s, t = self.one(cause)
+                self.assertEqual((t["exit_reported"], t["exit_cause"], t["exit_proof"]), (True, "malformed", "malformed"))
+                self.assertEqual((s["lifecycle"], s["end_evidence"]), ("missing", None))
+
+    def test_proven_pty_exit_is_a_process_fact_not_a_session_end(self):
+        for cause, kind in ((PROVEN_EXIT, "exited"), ({"kind": "exited", "exitCode": 3}, "exited"),
+                            ({"kind": "signaled", "signal": 9}, "signaled")):
+            with self.subTest(cause=cause):
+                s, t = self.one(cause)
+                self.assertEqual((t["exit_cause"], t["exit_proof"]), (kind, "proven"))
+                self.assertEqual((s["lifecycle"], s["end_evidence"], s["ended_at"]), ("missing", None, None))
+                self.assertEqual((s["process_exit"], s["presentation"]["intent"]), ("proven", "unobservable"))
+
+    def test_process_exit_needs_both_incarnations_to_match(self):
+        s, _ = self.one(PROVEN_EXIT, inc_after="example-inc-other")
+        self.assertIsNone(s["process_exit"])
+        p = sc.pane(sc.W1, 1, "claude")
+        docs = run_mode([sc.Step([sc.W1], [p], [sc.Agent("s1", "claude", "working", p)]), sc.Step([sc.W1], [p], [])])
+        self.assertIsNone(docs[1]["agent_sessions"][0]["process_exit"])  # no exit reported at all
+        # the session was first seen without a terminal row: its place has no incarnation to compare
+        steps = [sc.Step([sc.W1], [p], [sc.Agent("s1", "claude", "working", p)],
+                         overrides={"terminals": Reply(error=SourceError("outcome_unknown"))}),
+                 sc.Step([sc.W1], [sc.pane(sc.W1, 1, "claude", exit_cause=PROVEN_EXIT)], [])]
+        s = run_mode(steps)[1]["agent_sessions"][0]
+        self.assertEqual(s["places"][0]["incarnation_id"], None)
+        self.assertEqual((s["process_exit"], s["lifecycle"]), (None, "missing"))
+
+    def test_failed_agent_listing_with_exit_stays_unknown(self):
+        s, _ = self.one(PROVEN_EXIT, overrides=AGENTS_TIMEOUT)
+        self.assertEqual((s["lifecycle"], s["end_evidence"], s["presentation"]["intent"]),
+                         ("unknown", None, "unobservable"))
+
+    def test_time_never_ends_a_session(self):
+        p = sc.pane(sc.W1, 1, "claude")
+        gone = sc.pane(sc.W1, 1, "claude", exit_cause=PROVEN_EXIT)
+        tracker = TopologyTracker("live", None, ended_retention=timedelta(seconds=45))
+        steps = [sc.Step([sc.W1], [p], [sc.Agent("s1", "claude", "working", p)])] + [sc.Step([sc.W1], [gone], [])] * 40
+        for i, step in enumerate(steps):
+            t = tracker.observe(parse_observation(sc.raw(step, sc.START + sc.STEP * i)))
+        self.assertEqual([(s.lifecycle, s.end_evidence) for s in t.sessions], [(Lifecycle.MISSING, None)])
+
+    def test_removed_worktree_closes_the_room_only(self):
+        p = sc.pane(sc.W2, 1, "codex")
+        live = sc.Step([sc.W1, sc.W2], [p], [sc.Agent("s1", "codex", "working", p)])
+        removed = sc.Step([sc.W1], [], [], git_worktrees=[sc.W1])
+        for overrides, lifecycle in (({}, "missing"), (AGENTS_TIMEOUT, "unknown")):
+            with self.subTest(lifecycle=lifecycle):
+                doc = run_mode([live, replace(removed, overrides=overrides)])[1]
+                self.assertEqual((doc["worktrees"][1]["lifecycle"], doc["worktrees"][1]["room"]["state"]),
+                                 ("removed", "closing"))
+                s = doc["agent_sessions"][0]
+                self.assertEqual((s["lifecycle"], s["end_evidence"], s["presentation"]["intent"]),
+                                 (lifecycle, None, "unobservable"))
+                self.assertEqual(doc["summary"]["ended"], 0)
+
+    def test_room_with_a_held_session_is_kept_after_retention(self):
+        p = sc.pane(sc.W2, 1, "codex")
+        tracker = TopologyTracker("live", None, ended_retention=timedelta(seconds=45))
+        steps = [sc.Step([sc.W1, sc.W2], [p], [sc.Agent("s1", "codex", "working", p)])]
+        steps += [sc.Step([sc.W1], [], [], git_worktrees=[sc.W1])] * 6
+        for i, step in enumerate(steps):
+            t = tracker.observe(parse_observation(sc.raw(step, sc.START + sc.STEP * i)))
+        self.assertEqual([w.worktree_id for w in t.worktrees], [sc.W1.key, sc.W2.key])
+        self.assertEqual(t.sessions[0].worktree_id, sc.W2.key)
+
+    def test_git_cross_check_is_local_only(self):
+        remote = dict(sc.worktree(sc.W2), hostId="ssh-example",
+                      identity={"key": sc.W2.key, "executionHostId": "ssh-example", "instanceId": "example-wt-1-2"})
+        for host_row in (remote, {k: v for k, v in remote.items() if k != "hostId"}):
+            with self.subTest(host=host_row.get("hostId")):
+                first = sc.Step([sc.W1, sc.W2], overrides={"worktrees": wt_reply([sc.worktree(sc.W1), host_row])})
+                docs = run_mode([first, sc.Step([sc.W1], git_worktrees=[sc.W1])])
+                w = docs[1]["worktrees"][1]
+                self.assertIsNone(w["git"]["listed"])
+                self.assertEqual(w["lifecycle"], "missing")
+
+    def test_uncertain_path_forms_never_confirm_a_removal(self):
+        for odd in ("//server/share/example-wt", "\\\\server\\share\\example-wt", "\\\\?\\C:\\example\\wt",
+                    "//?/C:/example/wt", "C:/EXAMPL~1/wt"):
+            with self.subTest(path=odd):
+                row = dict(sc.worktree(sc.W2), path=odd)
+                first = sc.Step([sc.W1, sc.W2], overrides={"worktrees": wt_reply([sc.worktree(sc.W1), row])})
+                docs = run_mode([first, sc.Step([sc.W1], git_worktrees=[sc.W1])])
+                self.assertEqual((docs[1]["worktrees"][1]["git"]["listed"], docs[1]["worktrees"][1]["lifecycle"]),
+                                 (None, "missing"))
+
+    def test_git_answer_must_match_a_listed_worktree_first(self):
+        # Git answered, but none of its paths matches any worktree Orca lists for the repository: the path
+        # comparison itself is not shown to work, so absence from Git proves nothing.
+        first = sc.Step([sc.W1, sc.W2])
+        gone = sc.Step([sc.W1], overrides={"git": git_reply(["/elsewhere/repo-1"])})
+        w = run_mode([first, gone])[1]["worktrees"]
+        self.assertEqual([(x["git"]["listed"], x["lifecycle"]) for x in w], [(None, "active"), (None, "missing")])
+
+    def test_demo_end_is_explicit_and_demo_only(self):
+        p = sc.pane(sc.W1, 1, "claude")
+        steps = [sc.Step([sc.W1], [p], [sc.Agent("s1", "claude", "working", p)]),
+                 sc.Step([sc.W1], [p], [], ends=frozenset({"s1"}))]
+        s = run_mode(steps, "demo")[1]["agent_sessions"][0]
+        self.assertEqual((s["lifecycle"], s["end_evidence"], s["presentation"]["intent"]),
+                         ("ended", "demo_synthetic", "exit"))
+        for mode in ("live", "recorded"):
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                run_mode(steps, mode)
+
+    def test_reappearance_restores_identity_and_clears_end_metadata(self):
+        p = sc.pane(sc.W1, 1, "claude")
+        seen = sc.Step([sc.W1], [p], [sc.Agent("s1", "claude", "working", p)])
+        docs = run_mode([seen, sc.Step([sc.W1], [p], [], ends=frozenset({"s1"})), seen], "demo")
+        s = docs[2]["agent_sessions"][0]
+        self.assertEqual((s["lifecycle"], s["reappeared"], s["arrival"], s["ended_at"], s["end_evidence"]),
+                         ("active", True, 1, None, None))
+        self.assertEqual(s["freshness"]["first_seen_at"], docs[0]["agent_sessions"][0]["freshness"]["first_seen_at"])
+        exited = sc.pane(sc.W1, 1, "claude", exit_cause=PROVEN_EXIT)
+        docs = run_mode([seen, sc.Step([sc.W1], [exited], []), seen])
+        s = docs[2]["agent_sessions"][0]
+        self.assertEqual((s["lifecycle"], s["reappeared"], s["arrival"], s["missing_since"], s["process_exit"]),
+                         ("active", True, 1, None, None))
 
 
 class RedactionTest(unittest.TestCase):

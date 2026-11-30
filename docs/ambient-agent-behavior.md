@@ -1,6 +1,6 @@
 # Ambient Agent Behavior — 관측에서 펫 행동까지
 
-Orca Studio의 펫은 사무실에서 산다. 일이 없으면 탕비실·라운지에 있고, 작업이 관측되면 자기 책상으로 간다. 종료가 확인되면 출입구로 나간다. 이 문서는 그 행동이 **무엇을 근거로** 정해지는지 정한다. 애니메이션·좌표·타이밍은 [BEHAVIOR_SPEC](../design/orca-studio/living-workspace/BEHAVIOR_SPEC.md)에 있다.
+Orca Studio의 펫은 사무실에서 산다. 일이 없으면 탕비실·라운지에 있고, 작업이 관측되면 자기 책상으로 간다. 세션 자체의 종료 근거가 있을 때만 출입구로 나간다. PTY 종료나 Worktree 제거는 세션 종료가 아니며, Orca 1.4.264에는 세션 종료 근거가 없어 지금은 합성 DEMO만 퇴장한다. 이 문서는 그 행동이 **무엇을 근거로** 정해지는지 정한다. 애니메이션·좌표·타이밍은 [BEHAVIOR_SPEC](../design/orca-studio/living-workspace/BEHAVIOR_SPEC.md)에 있다.
 
 ## 1. 세 층
 

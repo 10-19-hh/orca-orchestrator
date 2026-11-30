@@ -26,7 +26,9 @@ from .parse import RawObservation, Reply, parse_observation
 from .scenarios import SCENES
 from .tracker import TopologyTracker
 
-INTENT_TEXT = {"exit": "퇴장 (종료 확인)", "attention": "사용자 확인 필요", "unobservable": "관측 불가 (자리 유지)",
+PROCESS_EXIT_TEXT = {"proven": "PTY 프로세스 종료 확인 (세션 종료 아님)", "unverified": "PTY 종료 미확인 (보고만 있음)",
+                     "malformed": "PTY 종료 보고 형식 불명"}
+INTENT_TEXT = {"exit": "퇴장 (합성 종료)", "attention": "사용자 확인 필요", "unobservable": "관측 불가 (자리 유지)",
                "finishing": "Worker 작업 완료·정리 중", "work": "작업 중 (책상)", "work_done": "작업 끝남 (일어섬)",
                "ambient": "대기 (공용 공간)"}
 PROVIDER_TEXT = {"claude": "Claude", "codex": "Codex", "other": "기타", "unknown": "미상"}
@@ -38,10 +40,10 @@ def demo_documents(name: str) -> list[dict[str, Any]]:
     scene = SCENES[name]
     tracker = TopologyTracker("demo")
     out = []
-    for i, (raw, links) in enumerate(scene.observations(), 1):
+    for i, (raw, links, ends) in enumerate(scene.observations(), 1):
         tracker.demo = {"scenario": name, "label": scene.title, "step": i, "steps": len(scene.steps),
                         "evidence": scene.evidence, "note": "합성 DEMO · 실제 세션 관측 아님"}
-        out.append(topology_document(tracker.observe(parse_observation(raw), links)))
+        out.append(topology_document(tracker.observe(parse_observation(raw), links, demo_ends=ends)))
     return out
 
 
@@ -114,6 +116,8 @@ def text_lines(doc: dict[str, Any]) -> list[str]:
                 extra.append("이전 세션과 동일성 미확인")
             if x["end_evidence"]:
                 extra.append(f"근거 {x['end_evidence']}")
+            if x["process_exit"]:
+                extra.append(PROCESS_EXIT_TEXT[x["process_exit"]])
             if len(x["places"]) > 1:
                 extra.append(f"패널 {len(x['places'])}곳")
             lines.append(f"  #{x['arrival']} {PROVIDER_TEXT[x['provider']]} {x['session_id']}{ident} · "

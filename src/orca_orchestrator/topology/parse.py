@@ -29,6 +29,7 @@ from typing import Any, Callable, Mapping
 from .model import (
     AgentRowObs,
     Availability,
+    ExitProof,
     GitWorktreeObs,
     Observation,
     PaneNode,
@@ -205,28 +206,50 @@ def parse_worktrees(reply: Reply) -> SourceView:
 
 def _terminal(row: Mapping[str, Any]) -> TerminalObs:
     tab, leaf = _req(row, "tabId", str), _req(row, "leafId", str)
+    exit_kind, exit_proof = _exit_cause(row.get("exitCause"))
     return TerminalObs(
         pane_key=f"{tab}:{leaf}", tab_id=tab, leaf_id=leaf, locator=_req(row, "worktreeId", str),
         connected=_req(row, "connected", bool), orphaned=_opt(row, "orphaned", bool),
         incarnation_id=_opt(row, "incarnationId", str), agent_identity=_opt(row, "agentIdentity", str),
-        exit_cause=_exit_cause(row.get("exitCause")), liveness=_opt(row, "verdict", str),
+        exit_cause=exit_kind, exit_proof=exit_proof, liveness=_opt(row, "verdict", str),
         last_output_at=_opt(row, "lastOutputAt", int))
 
 
-def _exit_cause(value: Any) -> str | None:
-    """``exitCause`` is documented in the v1.4.264 contract; its inner shape is not observed yet.
+_EXIT_KINDS = ("operator_close", "signaled", "exited", "unknown")
+_WORD = re.compile(r"[a-z][a-z0-9_]{0,31}")
 
-    Any present, non-null value counts as an explicit exit; only a short kind word is kept.
+
+def _int(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _exit_cause(value: Any) -> tuple[str | None, ExitProof | None]:
+    """``exitCause`` as Orca v1.4.264 ``TerminalExitCause`` defines it; its live shape is not observed yet.
+
+    * ``{kind: exited, exitCode >= 0}`` and ``{kind: signaled, signal > 0}``: the process ended (proven).
+    * ``{kind: unknown, reason}``: "nothing here is provable"; ``stop_unverified`` says the process may still be
+      alive. ``{kind: operator_close}``: Orca was asked to tear the pane down, its death is not reported. Both are
+      unverified.
+    * Anything else that is present (a bare string, an empty object, a negative code, a wrong type) is malformed
+      and proves nothing.
     """
 
     if value is None:
-        return None
-    if isinstance(value, str):
-        return value if re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", value) else "reported"
-    if isinstance(value, Mapping):
-        kind = value.get("kind") or value.get("type") or value.get("reason")
-        return kind if isinstance(kind, str) and re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", kind) else "reported"
-    return "reported"
+        return None, None
+    malformed = ("malformed", ExitProof.MALFORMED)
+    if not isinstance(value, Mapping) or value.get("kind") not in _EXIT_KINDS:
+        return malformed
+    kind = value["kind"]
+    if kind == "exited":
+        code = _int(value.get("exitCode"))
+        return (kind, ExitProof.PROVEN) if code is not None and code >= 0 else malformed
+    if kind == "signaled":
+        signal = _int(value.get("signal"))
+        return (kind, ExitProof.PROVEN) if signal is not None and signal > 0 else malformed
+    if kind == "unknown":
+        reason = value.get("reason")
+        return (kind, ExitProof.UNVERIFIED) if isinstance(reason, str) and _WORD.fullmatch(reason) else malformed
+    return kind, ExitProof.UNVERIFIED  # operator_close
 
 
 def _pane(node: Any) -> PaneNode:

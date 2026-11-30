@@ -14,9 +14,17 @@ Rules (``docs/workspace-topology-v1.md`` § identity and lifecycle):
   even when ``agentIdentity`` names an agent type.
 * Absence from a complete listing makes a session ``missing`` (stale, seat kept).
   Absence from a failed or partial listing makes it ``unknown``. Neither is an end.
-* ``ended`` needs explicit evidence: the session's pane reports ``exitCause`` for
-  the incarnation the session was seen in, or its worktree is confirmed removed
-  (Orca stopped listing it and Git no longer registers it or marks it prunable).
+* ``ended`` needs evidence that the Agent Session itself ended. Orca 1.4.264 has
+  no such field, so only a DEMO step that states a synthetic end produces it
+  (``demo_ends``; refused in live and recorded mode). Time never ends a session.
+* A PTY exit is a fact about one process: ``process_exit`` is ``proven`` only when
+  every pane of the session reports a proven ``exitCause`` for the very incarnation
+  the session was seen in (both IDs present and equal). It never ends the session.
+* A removed worktree closes its room (``removed``): Orca stopped listing it and the
+  local Git checkout is confirmed gone or prunable. Its sessions stay ``missing`` or
+  ``unknown``; the room is kept while any session still refers to it. The Git check
+  runs only for local worktrees whose path compares reliably, and only when the same
+  Git answer matches a worktree Orca still lists; otherwise the result is unknown.
 * A disconnected runtime or a failed query keeps everything as last seen and
   marks it unknown. Nothing is deleted because it could not be observed.
 
@@ -27,6 +35,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import re
 from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Mapping
@@ -38,6 +47,8 @@ from .model import (
     Availability,
     Connection,
     EndEvidence,
+    ExitProof,
+    GitWorktreeObs,
     IdentityBasis,
     Intent,
     KNOWN_PROVIDERS,
@@ -61,6 +72,8 @@ from .parse import locator_hash
 
 ENDED_RETENTION = timedelta(minutes=10)
 _ATTENTION = (Activity.BLOCKED, Activity.WAITING)
+LOCAL_HOSTS = frozenset({"local"})  # the host the Git cross-check runs on (Orca hostId)
+_SHORT_NAME = re.compile(r"~\d")    # an 8.3 short-name segment: not comparable with its long form
 
 
 def normalize_path(path: str) -> str:
@@ -68,6 +81,15 @@ def normalize_path(path: str) -> str:
 
     p = path.replace("\\", "/").rstrip("/")
     return p.casefold() if len(p) >= 2 and p[1] == ":" else p
+
+
+def path_comparable(path: str | None) -> bool:
+    """False when two spellings of one directory could differ: UNC, extended-length (``//?/``), 8.3 short names."""
+
+    if not path:
+        return False
+    p = path.replace("\\", "/")
+    return not p.startswith("//") and not _SHORT_NAME.search(p)
 
 
 def provisional_id(worktree_id: str, pane_key: str, incarnation: str | None) -> str:
@@ -113,7 +135,12 @@ class TopologyTracker:
 
     # --- public ---------------------------------------------------------------------------
 
-    def observe(self, obs: Observation, worker_links: Mapping[str, WorkerLink] | None = None) -> Topology:
+    def observe(self, obs: Observation, worker_links: Mapping[str, WorkerLink] | None = None, *,
+                demo_ends: frozenset[str] | set[str] | None = None) -> Topology:
+        """``demo_ends``: session IDs a synthetic DEMO step declares ended. Refused outside DEMO mode."""
+
+        if demo_ends and self.mode != "demo":
+            raise ValueError("synthetic session ends are DEMO-only")
         self.sequence += 1
         at = obs.at
         diagnostics: list[dict] = []
@@ -121,7 +148,7 @@ class TopologyTracker:
         self._worktrees(obs, at)
         current_terms = self._terminals(obs, at)
         self._tabs(obs)
-        self._sessions(obs, at, current_terms, worker_links or {})
+        self._sessions(obs, at, current_terms, worker_links or {}, frozenset(demo_ends or ()))
         self._expire(at)
         for name, view in self._source_views(obs).items():
             if view.availability not in (Availability.AVAILABLE, Availability.NOT_CONFIGURED):
@@ -194,12 +221,22 @@ class TopologyTracker:
         view = obs.git
         if not view.usable:
             return
-        answered = {g.repo_id for g in view.items}
-        by_path = {normalize_path(g.path): g for g in view.items}
-        for st in self.worktrees.values():
-            if not st.path or st.repo_id not in answered:
+        by_repo: dict[str, dict[str, GitWorktreeObs]] = defaultdict(dict)
+        for g in view.items:
+            by_repo[g.repo_id][normalize_path(g.path)] = g
+        checkable = {key for key, st in self.worktrees.items()
+                     if st.repo_id in by_repo and st.host in LOCAL_HOSTS and path_comparable(st.path)}
+        # The comparison is trusted for a repository only when this Git answer matches a worktree Orca lists now.
+        anchored = {self.worktrees[key].repo_id for key in checkable
+                    if self.worktrees[key].lifecycle is WorktreeLifecycle.ACTIVE
+                    and normalize_path(self.worktrees[key].path) in by_repo[self.worktrees[key].repo_id]}
+        for key, st in self.worktrees.items():
+            if st.repo_id not in by_repo:
                 continue
-            g = by_path.get(normalize_path(st.path))
+            if key not in checkable or st.repo_id not in anchored:
+                st.git_listed = st.git_prunable = st.git_branch_matches = None
+                continue
+            g = by_repo[st.repo_id].get(normalize_path(st.path))
             st.git_listed = g is not None and not g.prunable
             st.git_prunable = g.prunable if g is not None else None
             st.git_branch_matches = (g.branch == st.branch) if g is not None and g.branch and st.branch else None
@@ -220,11 +257,13 @@ class TopologyTracker:
                 changed = bool(st and st.incarnation_id and t.incarnation_id and st.incarnation_id != t.incarnation_id)
                 if st is None:
                     st = TerminalState(t.pane_key, t.tab_id, t.leaf_id, self._wkey(t.locator), t.connected,
-                                       t.orphaned, t.incarnation_id, t.agent_identity, t.exit_cause, t.liveness, at, at)
+                                       t.orphaned, t.incarnation_id, t.agent_identity, t.exit_cause, t.exit_proof,
+                                       t.liveness, at, at)
                     self.terminals[t.pane_key] = st
                 st.worktree_id = self._wkey(t.locator)
                 st.connected, st.orphaned, st.agent_identity = t.connected, t.orphaned, t.agent_identity
-                st.exit_cause, st.liveness, st.last_seen_at, st.listed = t.exit_cause, t.liveness, at, True
+                st.exit_cause, st.exit_proof = t.exit_cause, t.exit_proof
+                st.liveness, st.last_seen_at, st.listed = t.liveness, at, True
                 st.incarnation_changed = changed
                 st.incarnation_id = t.incarnation_id
         for key, st in self.terminals.items():
@@ -271,7 +310,7 @@ class TopologyTracker:
         return Provider.UNKNOWN, ProviderBasis.NONE, None
 
     def _sessions(self, obs: Observation, at: datetime, terms: dict[str, TerminalObs],
-                  links: Mapping[str, WorkerLink]) -> None:
+                  links: Mapping[str, WorkerLink], demo_ends: frozenset[str]) -> None:
         view = obs.agents
         groups: dict[str, list[AgentRowObs]] = defaultdict(list)
         bases: dict[str, IdentityBasis] = {}
@@ -287,9 +326,8 @@ class TopologyTracker:
             if key in groups or st.lifecycle is Lifecycle.ENDED:
                 continue
             st.previous_activity, st.activity = st.activity, Activity.UNKNOWN
-            evidence = self._end_evidence(st)
-            if evidence is not None:
-                st.lifecycle, st.end_evidence, st.ended_at = Lifecycle.ENDED, evidence, at
+            if key in demo_ends:  # only a synthetic DEMO step states an end (observe refuses it elsewhere)
+                st.lifecycle, st.end_evidence, st.ended_at = Lifecycle.ENDED, EndEvidence.DEMO_SYNTHETIC, at
             elif view.complete:
                 st.lifecycle = Lifecycle.MISSING
                 st.missing_since = st.missing_since or at
@@ -297,6 +335,7 @@ class TopologyTracker:
                 st.lifecycle = Lifecycle.UNKNOWN
             st.reappeared = st.incarnation_changed = False
         for st in self.sessions.values():
+            st.process_exit = self._process_exit(st)
             st.connection = self._connection(st, obs)
             st.worker = links.get(st.session_id)
             st.intent = decide_intent(st)
@@ -325,7 +364,7 @@ class TopologyTracker:
             self.sessions[key] = st
             st.previous_activity = Activity.UNKNOWN
         else:
-            st.reappeared = st.lifecycle in (Lifecycle.MISSING, Lifecycle.UNKNOWN)
+            st.reappeared = st.lifecycle in (Lifecycle.MISSING, Lifecycle.UNKNOWN, Lifecycle.ENDED)
             old = {p.pane_key: p.incarnation_id for p in st.places}
             st.incarnation_changed = any(p.incarnation_id and old.get(p.pane_key)
                                          and old[p.pane_key] != p.incarnation_id for p in places)
@@ -336,6 +375,7 @@ class TopologyTracker:
         st.activity = st.last_activity = activity
         st.activity_updated_at = primary.updated_at
         st.lifecycle, st.missing_since, st.last_seen_at = Lifecycle.ACTIVE, None, at
+        st.ended_at = st.end_evidence = None
 
     def _predecessor(self, wid: str, places: list[Place], groups: Mapping[str, list[AgentRowObs]]) -> str | None:
         panes = {p.pane_key for p in places}
@@ -345,19 +385,19 @@ class TopologyTracker:
                 return other.session_id
         return None
 
-    def _end_evidence(self, st: SessionState) -> EndEvidence | None:
-        wt = self.worktrees.get(st.worktree_id)
-        if wt is not None and wt.lifecycle is WorktreeLifecycle.REMOVED:
-            return EndEvidence.WORKTREE_REMOVED
-        if not st.places:
-            return None
+    def _process_exit(self, st: SessionState) -> ExitProof | None:
+        """The weakest exit proof over the session's panes when every pane reports an exit for the incarnation the
+        session was seen in (both IDs present and equal); ``None`` otherwise. A process fact, never a session end."""
+
+        rank = (ExitProof.MALFORMED, ExitProof.UNVERIFIED, ExitProof.PROVEN)
+        proofs = []
         for place in st.places:
             term = self.terminals.get(place.pane_key)
-            if term is None or term.listed is not True or term.exit_cause is None:
+            if (term is None or term.listed is not True or term.exit_proof is None
+                    or not place.incarnation_id or place.incarnation_id != term.incarnation_id):
                 return None
-            if place.incarnation_id and term.incarnation_id and place.incarnation_id != term.incarnation_id:
-                return None
-        return EndEvidence.TERMINAL_EXIT
+            proofs.append(term.exit_proof)
+        return min(proofs, key=rank.index) if proofs else None
 
     def _connection(self, st: SessionState, obs: Observation) -> Connection:
         if obs.runtime.health == "disconnected":
