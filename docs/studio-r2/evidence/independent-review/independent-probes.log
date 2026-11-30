@@ -1,0 +1,14 @@
+CE-01 {"observed": [["pane_only", "active", "ambient", true], ["pane_only", "unknown", "unobservable", false], ["pane_only", "unknown", "unobservable", false]]}
+CE-02 {"null_keys_invalid": 1, "alternate_key_linked": false}
+CE-04 {"provisional_before": 2, "after": [[true, "active", 2], [false, "missing", 1]], "canonical_keys": 1}
+CE-05 {"current": 1, "old": 7, "seat_reservations": 8, "desks": 8}
+CE-06 {"no_scope": "unknown", "global_complete_without_scope": true, "missing_required_scope_member": "missing", "covered_and_omitted": "unknown"}
+CE-07 {"unknown_close_proven_invalid": [["active", "unverified", "connected", "ambient"], ["active", "unverified", "connected", "ambient"], ["active", "proven", "connected", "ambient"], ["active", "malformed", "connected", "ambient"]], "hours_absent": "missing"}
+CE-08 {"equal_and_rollback": [[1, "working"], [1, "working"], [1, "working"], [1, "working"], [2, "done"]]}
+CE-09 {"identity": "host_unknown", "assigned_local_room": true, "room_population": 1}
+CE-10 {"lifecycle": "active", "connection": "unknown", "intent": "ambient", "terminal_count": 0, "advertised_places": 1}
+CE-11 {"schema": "orca-orchestrator/topology@1", "old_end_evidence": "terminal_exit", "new_end_evidence": "demo_synthetic", "new_session_fields": ["process_exit"]}
+CE-12 {"corroborated_promotion": true, "lost_terminal_sample_stable": true, "different_process_not_merged": true, "live_reused_id_same_key": true, "recorded_new_runtime_different_key": true, "explicit_worktree_move_same_key": true, "explicit_different_hosts_separate": true}
+CE-13 {"private_fields_suppressed": true, "public_branch_echoes_canary": true, "legacy_cross_mode_id_equal": true, "wrong_executable_calls": 0, "bounded_process": ["CommandTimeout", "CommandOutputTooLarge", "CommandOutputTooLarge"]}
+lifecycle-extra {"removed_room": "closing", "session": "missing", "end_evidence": null}
+bounded-extra {"polls": 100, "canonical_sessions": 100, "worktrees": 100, "locator_index": 100, "arrival_index": 100, "seat_room_index": 100, "desks_room_index": 100}

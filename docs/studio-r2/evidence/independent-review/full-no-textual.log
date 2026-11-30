@@ -1,0 +1,560 @@
+﻿test_bin_dir_inherited_from_an_orca_terminal (test_adapter.CliResolutionTest.test_bin_dir_inherited_from_an_orca_terminal) ... ok
+test_explicit_wins (test_adapter.CliResolutionTest.test_explicit_wins) ... ok
+test_launch_failure (test_adapter.CliResolutionTest.test_launch_failure) ... ok
+test_not_found (test_adapter.CliResolutionTest.test_not_found) ... ok
+test_override_env (test_adapter.CliResolutionTest.test_override_env) ... ok
+test_fixture_cases_are_consistent (test_adapter.FixtureConsistencyTest.test_fixture_cases_are_consistent) ... ok
+test_empty_objective_rejected (test_adapter.RunCreateTest.test_empty_objective_rejected) ... ok
+test_explicit_retry_request_only (test_adapter.RunCreateTest.test_explicit_retry_request_only) ... ok
+test_null_run_id_is_invalid_for_run_create (test_adapter.RunCreateTest.test_null_run_id_is_invalid_for_run_create) ... ok
+test_success_argv_has_no_from (test_adapter.RunCreateTest.test_success_argv_has_no_from) ... ok
+test_timeout_is_outcome_unknown_and_not_retried (test_adapter.RunCreateTest.test_timeout_is_outcome_unknown_and_not_retried) ... ok
+test_unbound_terminal_error_from_orca (test_adapter.RunCreateTest.test_unbound_terminal_error_from_orca) ... ok
+test_error_parsed_from_stderr_when_stdout_empty (test_adapter.RunCurrentTest.test_error_parsed_from_stderr_when_stdout_empty) ... ok
+test_explicit_null_run_id_means_no_run (test_adapter.RunCurrentTest.test_explicit_null_run_id_means_no_run) ... ok
+test_malformed_run_id (test_adapter.RunCurrentTest.test_malformed_run_id) ... ok
+test_missing_run_id (test_adapter.RunCurrentTest.test_missing_run_id) ... ok
+test_missing_run_id_key_is_invalid_not_no_run (test_adapter.RunCurrentTest.test_missing_run_id_key_is_invalid_not_no_run) ... ok
+test_non_string_run_id_is_invalid (test_adapter.RunCurrentTest.test_non_string_run_id_is_invalid) ... ok
+test_ok_false_with_exit_zero_is_invalid (test_adapter.RunCurrentTest.test_ok_false_with_exit_zero_is_invalid) ... ok
+test_ok_false_without_code_is_invalid (test_adapter.RunCurrentTest.test_ok_false_without_code_is_invalid) ... ok
+test_requires_binding_before_invoking (test_adapter.RunCurrentTest.test_requires_binding_before_invoking) ... ok
+test_runtime_unavailable (test_adapter.RunCurrentTest.test_runtime_unavailable) ... ok
+test_success_returns_run_id (test_adapter.RunCurrentTest.test_success_returns_run_id) ... ok
+test_unknown_orca_code_is_generic_command_error (test_adapter.RunCurrentTest.test_unknown_orca_code_is_generic_command_error) ... ok
+test_unrecognized_failure (test_adapter.RunCurrentTest.test_unrecognized_failure) ... ok
+test_missing_ok (test_adapter.StatusTest.test_missing_ok) ... ok
+test_missing_runtime_object (test_adapter.StatusTest.test_missing_runtime_object) ... ok
+test_non_json_stdout (test_adapter.StatusTest.test_non_json_stdout) ... ok
+test_ok_true_with_nonzero_exit (test_adapter.StatusTest.test_ok_true_with_nonzero_exit) ... ok
+test_ready_runtime (test_adapter.StatusTest.test_ready_runtime) ... ok
+test_runtime_not_running_is_reported_not_raised (test_adapter.StatusTest.test_runtime_not_running_is_reported_not_raised) ... ok
+test_wrong_field_type (test_adapter.StatusTest.test_wrong_field_type) ... ok
+test_argv_without_shell (test_adapter.SubprocessRunnerTest.test_argv_without_shell) ... ok
+test_missing_executable (test_adapter.SubprocessRunnerTest.test_missing_executable) ... ok
+test_timeout (test_adapter.SubprocessRunnerTest.test_timeout) ... ok
+test_approval_never_clears_the_worker_gate (test_console.ApprovalTest.test_approval_never_clears_the_worker_gate) ... ok
+test_approve_what_was_reviewed (test_console.ApprovalTest.test_approve_what_was_reviewed) ... ok
+test_change_after_review_refuses_and_writes_nothing (test_console.ApprovalTest.test_change_after_review_refuses_and_writes_nothing) ... ok
+test_hold_with_reason (test_console.ApprovalTest.test_hold_with_reason) ... ok
+test_unlinked_changes_need_the_explicit_confirmation (test_console.ApprovalTest.test_unlinked_changes_need_the_explicit_confirmation) ... ok
+test_finishing_blocks_verification_and_flow (test_console.AvailabilityTest.test_finishing_blocks_verification_and_flow) ... ok
+test_plan_shows_target_scope_and_what_stays_untouched (test_console.AvailabilityTest.test_plan_shows_target_scope_and_what_stays_untouched) ... ok
+test_verify_and_flow_follow_the_existing_judgment (test_console.AvailabilityTest.test_verify_and_flow_follow_the_existing_judgment) ... ok
+test_without_results_nothing_runs (test_console.AvailabilityTest.test_without_results_nothing_runs) ... ok
+test_demo_offers_nothing_that_records (test_console.DemoAvailabilityTest.test_demo_offers_nothing_that_records) ... ok
+test_demo_preflight_runs_no_process_and_sends_nothing (test_console.DemoAvailabilityTest.test_demo_preflight_runs_no_process_and_sends_nothing) ... ok
+test_flow_runs_in_order_and_never_approves (test_console.FlowTest.test_flow_runs_in_order_and_never_approves) ... ok
+test_stop_between_checks_starts_nothing_more (test_console.FlowTest.test_stop_between_checks_starts_nothing_more) ... ok
+test_interactive_terminal_opens_the_console (test_console.MainTest.test_interactive_terminal_opens_the_console) ... skipped 'textual is not installed'
+test_once_and_pipes_still_print_the_text_screen (test_console.MainTest.test_once_and_pipes_still_print_the_text_screen) ... ok
+test_plain_opens_the_earlier_screen (test_console.MainTest.test_plain_opens_the_earlier_screen) ... ok
+test_timeout_must_be_positive (test_console.MainTest.test_timeout_must_be_positive) ... ok
+test_without_textual_the_earlier_screen_opens_with_a_note (test_console.MainTest.test_without_textual_the_earlier_screen_opens_with_a_note) ... ok
+test_confirm_command_is_exact_and_nothing_is_recorded_by_the_screen (test_console.RecoveryTextTest.test_confirm_command_is_exact_and_nothing_is_recorded_by_the_screen) ... ok
+test_recovery_tab_shows_unconfirmed_runs_and_the_command (test_console.RecoveryTextTest.test_recovery_tab_shows_unconfirmed_runs_and_the_command) ... ok
+test_worker_scene_points_to_read_only_observe (test_console.RecoveryTextTest.test_worker_scene_points_to_read_only_observe) ... ok
+test_handle_kills_the_running_process (test_console.StoppableRunnerTest.test_handle_kills_the_running_process) ... ok
+test_output_and_pid (test_console.StoppableRunnerTest.test_output_and_pid) ... ok
+test_timeout_is_reported_like_the_tracked_runner (test_console.StoppableRunnerTest.test_timeout_is_reported_like_the_tracked_runner) ... ok
+test_another_session_holding_the_task_is_refused_and_nothing_runs (test_console.VerifyTest.test_another_session_holding_the_task_is_refused_and_nothing_runs) ... ok
+test_failure_shows_output_and_no_automatic_rerun (test_console.VerifyTest.test_failure_shows_output_and_no_automatic_rerun) ... ok
+test_result_that_cannot_be_saved_is_reported_with_recovery (test_console.VerifyTest.test_result_that_cannot_be_saved_is_reported_with_recovery) ... ok
+test_stop_before_the_process_starts_is_recorded_as_not_started (test_console.VerifyTest.test_stop_before_the_process_starts_is_recorded_as_not_started) ... ok
+test_stopping_a_real_run_kills_it_and_keeps_the_end_unconfirmed (test_console.VerifyTest.test_stopping_a_real_run_kills_it_and_keeps_the_end_unconfirmed) ... ok
+test_two_presses_in_one_console_cannot_run_the_task_twice (test_console.VerifyTest.test_two_presses_in_one_console_cannot_run_the_task_twice) ... ok
+test_verify_records_and_reports_progress (test_console.VerifyTest.test_verify_records_and_reports_progress) ... ok
+test_actions_sharing_a_reason_are_listed_once (test_console.ViewTest.test_actions_sharing_a_reason_are_listed_once) ... ok
+test_dependency_graph (test_console.ViewTest.test_dependency_graph) ... ok
+test_detail_shows_requirements_checks_changes_and_last_run (test_console.ViewTest.test_detail_shows_requirements_checks_changes_and_last_run) ... ok
+test_every_state_has_a_mark_and_label (test_console.ViewTest.test_every_state_has_a_mark_and_label) ... ok
+test_filters (test_console.ViewTest.test_filters) ... ok
+test_finishing_worker_has_a_distinct_recovery_row_and_read_only_next_step (test_console.ViewTest.test_finishing_worker_has_a_distinct_recovery_row_and_read_only_next_step) ... ok
+test_header_marks_demo_and_stale_results (test_console.ViewTest.test_header_marks_demo_and_stale_results) ... ok
+test_preflight_groups_reasons (test_console.ViewTest.test_preflight_groups_reasons) ... ok
+test_scenarios_in_the_header (test_console.ViewTest.test_scenarios_in_the_header) ... ok
+test_stale_and_blocked_scenes (test_console.ViewTest.test_stale_and_blocked_scenes) ... ok
+test_tree_lines (test_console.ViewTest.test_tree_lines) ... ok
+test_worker_observation_keeps_failure_and_last_confirmed_state_in_both_views (test_console.ViewTest.test_worker_observation_keeps_failure_and_last_confirmed_state_in_both_views) ... ok
+test_wrapped_lines_continue_under_the_value (test_console.ViewTest.test_wrapped_lines_continue_under_the_value) ... ok
+test_approval_is_refused_when_the_code_changes_after_review (test_console_app.ActionTest.test_approval_is_refused_when_the_code_changes_after_review) ... skipped 'textual is not installed'
+test_approval_of_the_reviewed_state (test_console_app.ActionTest.test_approval_of_the_reviewed_state) ... skipped 'textual is not installed'
+test_close_after_the_run_ends (test_console_app.ActionTest.test_close_after_the_run_ends) ... skipped 'textual is not installed'
+test_flow_and_hold_from_the_screen (test_console_app.ActionTest.test_flow_and_hold_from_the_screen) ... skipped 'textual is not installed'
+test_quit_while_running_stops_and_keeps_the_end_unconfirmed (test_console_app.ActionTest.test_quit_while_running_stops_and_keeps_the_end_unconfirmed) ... skipped 'textual is not installed'
+test_terminate_signal_stops_like_stop_and_close (test_console_app.ActionTest.test_terminate_signal_stops_like_stop_and_close) ... skipped 'textual is not installed'
+test_verify_after_confirmation_once_even_with_repeated_keys (test_console_app.ActionTest.test_verify_after_confirmation_once_even_with_repeated_keys) ... skipped 'textual is not installed'
+test_disabled_key_says_why (test_console_app.DemoScreenTest.test_disabled_key_says_why) ... skipped 'textual is not installed'
+test_hangul_keys_and_help (test_console_app.DemoScreenTest.test_hangul_keys_and_help) ... skipped 'textual is not installed'
+test_navigation_refresh_preflight_and_quit_start_no_process (test_console_app.DemoScreenTest.test_navigation_refresh_preflight_and_quit_start_no_process) ... skipped 'textual is not installed'
+test_scenarios_show_mode_connection_binding_and_hint (test_console_app.DemoScreenTest.test_scenarios_show_mode_connection_binding_and_hint) ... skipped 'textual is not installed'
+test_select_filter_and_keep_selection_across_refresh (test_console_app.DemoScreenTest.test_select_filter_and_keep_selection_across_refresh) ... skipped 'textual is not installed'
+test_tabs_show_review_recovery_and_preflight (test_console_app.DemoScreenTest.test_tabs_show_review_recovery_and_preflight) ... skipped 'textual is not installed'
+test_long_names_and_errors_wrap_in_the_detail (test_console_app.LayoutTest.test_long_names_and_errors_wrap_in_the_detail) ... skipped 'textual is not installed'
+test_narrow_terminal_stacks_and_switches_panels (test_console_app.LayoutTest.test_narrow_terminal_stacks_and_switches_panels) ... skipped 'textual is not installed'
+test_refresh_keeps_the_detail_scroll_position (test_console_app.LayoutTest.test_refresh_keeps_the_detail_scroll_position) ... skipped 'textual is not installed'
+test_a_stalled_refresh_is_given_up_and_a_new_one_can_start (test_console_app.RefreshBehaviourTest.test_a_stalled_refresh_is_given_up_and_a_new_one_can_start) ... skipped 'textual is not installed'
+test_an_older_result_never_replaces_a_newer_one (test_console_app.RefreshBehaviourTest.test_an_older_result_never_replaces_a_newer_one) ... skipped 'textual is not installed'
+test_failed_refresh_marks_the_screen_as_not_current (test_console_app.RefreshBehaviourTest.test_failed_refresh_marks_the_screen_as_not_current) ... skipped 'textual is not installed'
+test_keys_work_while_a_refresh_is_blocked_and_refreshes_coalesce (test_console_app.RefreshBehaviourTest.test_keys_work_while_a_refresh_is_blocked_and_refreshes_coalesce) ... skipped 'textual is not installed'
+test_refresh_result_is_ignored_after_exit_is_requested (test_console_app.RefreshBehaviourTest.test_refresh_result_is_ignored_after_exit_is_requested) ... skipped 'textual is not installed'
+test_default_4a_is_conditional (test_dispatch.DefaultBlockTest.test_default_4a_is_conditional) ... ok
+test_default_policy_blocks_with_reasons (test_dispatch.DefaultBlockTest.test_default_policy_blocks_with_reasons) ... ok
+test_fully_confirmed_policy_still_blocked_by_unverified_contract (test_dispatch.DefaultBlockTest.test_fully_confirmed_policy_still_blocked_by_unverified_contract) ... ok
+test_prohibited_fallbacks_are_declared (test_dispatch.DefaultBlockTest.test_prohibited_fallbacks_are_declared) ... ok
+test_invalid_status_response (test_dispatch.RuntimeFailureTest.test_invalid_status_response) ... ok
+test_runtime_not_running (test_dispatch.RuntimeFailureTest.test_runtime_not_running) ... ok
+test_runtime_unavailable_error (test_dispatch.RuntimeFailureTest.test_runtime_unavailable_error) ... ok
+test_unpinned_version (test_dispatch.RuntimeFailureTest.test_unpinned_version) ... ok
+test_api_key_auth_mode_forbidden (test_dispatch.SafetyReasonTest.test_api_key_auth_mode_forbidden) ... ok
+test_api_key_environment_names_only (test_dispatch.SafetyReasonTest.test_api_key_environment_names_only) ... ok
+test_missing_binding (test_dispatch.SafetyReasonTest.test_missing_binding) ... ok
+test_observe_auth_environment_reports_set_unset (test_dispatch.SafetyReasonTest.test_observe_auth_environment_reports_set_unset) ... ok
+test_retry_is_not_sent_automatically (test_dispatch.SafetyReasonTest.test_retry_is_not_sent_automatically) ... ok
+test_limit_reached_waits_for_reset (test_dispatch.UsageLimitTest.test_limit_reached_waits_for_reset) ... ok
+test_reset_passed_requires_fresh_observation (test_dispatch.UsageLimitTest.test_reset_passed_requires_fresh_observation) ... ok
+test_unknown_reset_time_still_waits (test_dispatch.UsageLimitTest.test_unknown_reset_time_still_waits) ... ok
+test_invalid_plan_is_refused (test_flow.BlockedFlowTest.test_invalid_plan_is_refused) ... ok
+test_plan_command_text_never_runs (test_flow.BlockedFlowTest.test_plan_command_text_never_runs) ... ok
+test_unsupported_check_waits_with_reason (test_flow.BlockedFlowTest.test_unsupported_check_waits_with_reason) ... ok
+test_argument_checks (test_flow.CliTest.test_argument_checks) ... ok
+test_dry_run_changes_nothing (test_flow.CliTest.test_dry_run_changes_nothing) ... ok
+test_exit_codes (test_flow.CliTest.test_exit_codes) ... ok
+test_output_explains_each_step (test_flow.CliTest.test_output_explains_each_step) ... ok
+test_waiting_exit_code_and_refusal (test_flow.CliTest.test_waiting_exit_code_and_refusal) ... ok
+test_fix_and_verify_then_flow_continues (test_flow.FailureStopsFlowTest.test_fix_and_verify_then_flow_continues) ... ok
+test_no_tests_timeout_and_unsaved_stop_without_recording (test_flow.FailureStopsFlowTest.test_no_tests_timeout_and_unsaved_stop_without_recording) ... ok
+test_prerequisite_failure_blocks_successor (test_flow.FailureStopsFlowTest.test_prerequisite_failure_blocks_successor) ... ok
+test_prerequisites_complete_in_order (test_flow.OrderedFlowTest.test_prerequisites_complete_in_order) ... ok
+test_same_input_gives_same_choice (test_flow.OrderedFlowTest.test_same_input_gives_same_choice) ... ok
+test_selection_follows_plan_order_and_explains (test_flow.OrderedFlowTest.test_selection_follows_plan_order_and_explains) ... ok
+test_two_tasks_then_screen (test_flow.RealProcessFlowTest.test_two_tasks_then_screen) ... ok
+test_existing_and_concurrent_results_are_kept (test_flow.ResumeTest.test_existing_and_concurrent_results_are_kept) ... ok
+test_plan_change_marks_recheck_and_reruns_only_that_task (test_flow.ResumeTest.test_plan_change_marks_recheck_and_reruns_only_that_task) ... ok
+test_results_without_digest (test_flow.ResumeTest.test_results_without_digest) ... ok
+test_resume_after_interrupted_run (test_flow.ResumeTest.test_resume_after_interrupted_run) ... ok
+test_stop_then_resume_without_rerunning_done_tasks (test_flow.ResumeTest.test_stop_then_resume_without_rerunning_done_tasks) ... ok
+test_screen_marks_recheck (test_flow.TraceAndScreenTest.test_screen_marks_recheck) ... ok
+test_screen_shows_next_flow_and_approval (test_flow.TraceAndScreenTest.test_screen_shows_next_flow_and_approval) ... ok
+test_status_file_name (test_flow.TraceAndScreenTest.test_status_file_name) ... ok
+test_trace_from_requirement_to_result (test_flow.TraceAndScreenTest.test_trace_from_requirement_to_result) ... ok
+test_unreadable_flow_status_is_reported_not_fatal (test_flow.TraceAndScreenTest.test_unreadable_flow_status_is_reported_not_fatal) ... ok
+test_busy_exit_code (test_handoff.CliTest.test_busy_exit_code) ... ok
+test_show_and_confirm (test_handoff.CliTest.test_show_and_confirm) ... ok
+test_killed_session_then_new_session_is_held_until_confirmed (test_handoff.RealSessionsTest.test_killed_session_then_new_session_is_held_until_confirmed) ... ok
+test_second_session_is_refused_while_the_first_runs (test_handoff.RealSessionsTest.test_second_session_is_refused_while_the_first_runs) ... ok
+test_attempt_records_scope_basis_and_references (test_handoff.RecordTest.test_attempt_records_scope_basis_and_references) ... ok
+test_real_runner_records_the_process_id (test_handoff.RecordTest.test_real_runner_records_the_process_id) ... ok
+test_another_session_continues_after_a_normal_end (test_handoff.ResumeAcrossSessionsTest.test_another_session_continues_after_a_normal_end) ... ok
+test_code_and_plan_changes_after_an_attempt_need_recheck (test_handoff.ResumeAcrossSessionsTest.test_code_and_plan_changes_after_an_attempt_need_recheck) ... ok
+test_cut_off_session_blocks_a_duplicate_run (test_handoff.ResumeAcrossSessionsTest.test_cut_off_session_blocks_a_duplicate_run) ... ok
+test_screen_only_reads (test_handoff.ResumeAcrossSessionsTest.test_screen_only_reads) ... ok
+test_two_sessions_cannot_take_the_same_task (test_handoff.ResumeAcrossSessionsTest.test_two_sessions_cannot_take_the_same_task) ... ok
+test_unknown_end_is_held_until_confirmed_or_the_executor_says_so (test_handoff.ResumeAcrossSessionsTest.test_unknown_end_is_held_until_confirmed_or_the_executor_says_so) ... ok
+test_unreadable_record_blocks_and_is_kept (test_handoff.ResumeAcrossSessionsTest.test_unreadable_record_blocks_and_is_kept) ... ok
+test_change_outside_scope_after_approval_needs_reapproval (test_review.ApprovalTest.test_change_outside_scope_after_approval_needs_reapproval) ... ok
+test_code_change_after_approval_needs_reapproval (test_review.ApprovalTest.test_code_change_after_approval_needs_reapproval) ... ok
+test_code_change_after_verification (test_review.ApprovalTest.test_code_change_after_verification) ... ok
+test_dependency_change_after_approval_needs_reapproval (test_review.ApprovalTest.test_dependency_change_after_approval_needs_reapproval) ... ok
+test_failed_verification_holds_approval (test_review.ApprovalTest.test_failed_verification_holds_approval) ... ok
+test_hold_is_recorded_with_a_reason (test_review.ApprovalTest.test_hold_is_recorded_with_a_reason) ... ok
+test_normal_approval (test_review.ApprovalTest.test_normal_approval) ... ok
+test_plan_change_after_approval_needs_reapproval (test_review.ApprovalTest.test_plan_change_after_approval_needs_reapproval) ... ok
+test_protected_path_change_holds_approval (test_review.ApprovalTest.test_protected_path_change_holds_approval) ... ok
+test_root_module_change_after_verification_needs_recheck (test_review.ApprovalTest.test_root_module_change_after_verification_needs_recheck) ... ok
+test_uncommitted_change_with_same_head_is_not_the_same_code (test_review.ApprovalTest.test_uncommitted_change_with_same_head_is_not_the_same_code) ... ok
+test_unlinked_change_needs_confirmation (test_review.ApprovalTest.test_unlinked_change_needs_confirmation) ... ok
+test_unreadable_decision_file_is_not_overwritten (test_review.ApprovalTest.test_unreadable_decision_file_is_not_overwritten) ... ok
+test_refusals (test_review.CliTest.test_refusals) ... ok
+test_show_approve_and_hold (test_review.CliTest.test_show_approve_and_hold) ... ok
+test_not_a_repository_root (test_review.CompatibilityTest.test_not_a_repository_root) ... ok
+test_old_results_are_read_but_need_recheck (test_review.CompatibilityTest.test_old_results_are_read_but_need_recheck) ... ok
+test_plan_without_base_or_with_unknown_base (test_review.CompatibilityTest.test_plan_without_base_or_with_unknown_base) ... ok
+test_demo_scenes (test_review.DemoReviewTest.test_demo_scenes) ... ok
+test_review_lines_reachable_in_a_narrow_low_tab (test_review.DemoReviewTest.test_review_lines_reachable_in_a_narrow_low_tab) ... ok
+test_git_does_not_receive_credentials_or_binding (test_review.GitReaderTest.test_git_does_not_receive_credentials_or_binding) ... ok
+test_only_read_commands_reach_the_runner (test_review.GitReaderTest.test_only_read_commands_reach_the_runner) ... ok
+test_flow_refresh_and_passing_tests_record_nothing (test_review.NeverAutomaticTest.test_flow_refresh_and_passing_tests_record_nothing) ... ok
+test_paths_and_base_are_validated (test_review.PlanContractTest.test_paths_and_base_are_validated) ... ok
+test_byproducts_do_not_change_the_digest (test_review.SourceDigestTest.test_byproducts_do_not_change_the_digest) ... ok
+test_code_and_test_edits_change_the_digest (test_review.SourceDigestTest.test_code_and_test_edits_change_the_digest) ... ok
+test_code_changed_while_tests_ran_is_not_recorded (test_review.SourceDigestTest.test_code_changed_while_tests_ran_is_not_recorded) ... ok
+test_digest_without_root_modules_is_unchanged_from_before (test_review.SourceDigestTest.test_digest_without_root_modules_is_unchanged_from_before) ... ok
+test_other_root_files_are_not_verified_code (test_review.SourceDigestTest.test_other_root_files_are_not_verified_code) ... ok
+test_root_modules_and_packages_are_verified_code (test_review.SourceDigestTest.test_root_modules_and_packages_are_verified_code) ... ok
+test_demo_once_json_prints_one_document (test_snapshot_document.CliTest.test_demo_once_json_prints_one_document) ... ok
+test_json_needs_once_and_excludes_screens (test_snapshot_document.CliTest.test_json_needs_once_and_excludes_screens) ... ok
+test_text_once_is_unchanged (test_snapshot_document.CliTest.test_text_once_is_unchanged) ... ok
+test_deterministic_and_input_unchanged (test_snapshot_document.ContractTest.test_deterministic_and_input_unchanged) ... ok
+test_every_section_states_source_judgment_and_availability (test_snapshot_document.ContractTest.test_every_section_states_source_judgment_and_availability) ... ok
+test_json_types_only_and_schema (test_snapshot_document.ContractTest.test_json_types_only_and_schema) ... ok
+test_no_io (test_snapshot_document.ContractTest.test_no_io) ... ok
+test_golden_files_hold_no_local_or_secret_values (test_snapshot_document.GoldenTest.test_golden_files_hold_no_local_or_secret_values) ... ok
+test_golden_fixtures_match (test_snapshot_document.GoldenTest.test_golden_fixtures_match) ... ok
+test_allowlist_only (test_snapshot_document.MeaningTest.test_allowlist_only) ... ok
+test_demo_is_marked_and_every_fact_comes_from_the_fixtures (test_snapshot_document.MeaningTest.test_demo_is_marked_and_every_fact_comes_from_the_fixtures) ... ok
+test_failure_and_unconfirmed_end_are_not_success (test_snapshot_document.MeaningTest.test_failure_and_unconfirmed_end_are_not_success) ... ok
+test_live_mode_and_not_configured_tasks (test_snapshot_document.MeaningTest.test_live_mode_and_not_configured_tasks) ... ok
+test_no_invented_ids (test_snapshot_document.MeaningTest.test_no_invented_ids) ... ok
+test_secrets_environment_and_local_paths_are_not_exposed (test_snapshot_document.MeaningTest.test_secrets_environment_and_local_paths_are_not_exposed) ... ok
+test_snapshot_drops_unknown_cli_error_codes_and_runtime_metadata (test_snapshot_document.MeaningTest.test_snapshot_drops_unknown_cli_error_codes_and_runtime_metadata) ... ok
+test_stale_results_and_approval_stay_stale (test_snapshot_document.MeaningTest.test_stale_results_and_approval_stay_stale) ... ok
+test_unavailable_runtime_keeps_category_not_message (test_snapshot_document.MeaningTest.test_unavailable_runtime_keeps_category_not_message) ... ok
+test_unknown_and_unavailable_run (test_snapshot_document.MeaningTest.test_unknown_and_unavailable_run) ... ok
+test_worker_lifecycle_uses_existing_recorded_fields (test_snapshot_document.MeaningTest.test_worker_lifecycle_uses_existing_recorded_fields) ... ok
+test_workers_and_mascots_are_separate (test_snapshot_document.MeaningTest.test_workers_and_mascots_are_separate) ... ok
+test_cycles (test_tasks.ContractTest.test_cycles) ... ok
+test_duplicate_ids (test_tasks.ContractTest.test_duplicate_ids) ... ok
+test_format_errors (test_tasks.ContractTest.test_format_errors) ... ok
+test_result_format_errors (test_tasks.ContractTest.test_result_format_errors) ... ok
+test_result_issues (test_tasks.ContractTest.test_result_issues) ... ok
+test_task_needs_requirement_and_check (test_tasks.ContractTest.test_task_needs_requirement_and_check) ... ok
+test_unknown_dependency_and_requirement (test_tasks.ContractTest.test_unknown_dependency_and_requirement) ... ok
+test_valid_plan_links_ids (test_tasks.ContractTest.test_valid_plan_links_ids) ... ok
+test_digest_field_is_optional_and_checked (test_tasks.DigestTest.test_digest_field_is_optional_and_checked) ... ok
+test_digest_tracks_check_definition_only (test_tasks.DigestTest.test_digest_tracks_check_definition_only) ... ok
+test_stale_results_need_recheck (test_tasks.DigestTest.test_stale_results_need_recheck) ... ok
+test_evaluate_refuses_invalid_plan (test_tasks.ProgressTest.test_evaluate_refuses_invalid_plan) ... ok
+test_no_results (test_tasks.ProgressTest.test_no_results) ... ok
+test_one_failed_check_blocks_completion (test_tasks.ProgressTest.test_one_failed_check_blocks_completion) ... ok
+test_partial_checks_are_not_complete (test_tasks.ProgressTest.test_partial_checks_are_not_complete) ... ok
+test_prerequisite_failed_makes_successor_wait (test_tasks.ProgressTest.test_prerequisite_failed_makes_successor_wait) ... ok
+test_prerequisite_passed_makes_successor_ready (test_tasks.ProgressTest.test_prerequisite_passed_makes_successor_ready) ... ok
+test_requirement_without_tasks_is_unmet (test_tasks.ProgressTest.test_requirement_without_tasks_is_unmet) ... ok
+test_waits_on_every_unfinished_prerequisite (test_tasks.ProgressTest.test_waits_on_every_unfinished_prerequisite) ... ok
+test_board_states (test_tasks.SourceTest.test_board_states) ... ok
+test_demo_variants (test_tasks.SourceTest.test_demo_variants) ... ok
+test_file_source_rereads_and_hides_directories (test_tasks.SourceTest.test_file_source_rereads_and_hides_directories) ... ok
+test_unknown_demo_variant (test_tasks.SourceTest.test_unknown_demo_variant) ... ok
+test_allowlist_is_read_only_words (test_topology.DiscoveryTest.test_allowlist_is_read_only_words) ... ok
+test_disconnected_runtime_asks_nothing_else (test_topology.DiscoveryTest.test_disconnected_runtime_asks_nothing_else) ... ok
+test_live_clock_is_whole_seconds (test_topology.DiscoveryTest.test_live_clock_is_whole_seconds) ... ok
+test_one_failed_source_does_not_stop_the_others (test_topology.DiscoveryTest.test_one_failed_source_does_not_stop_the_others) ... ok
+test_only_listed_read_commands_run (test_topology.DiscoveryTest.test_only_listed_read_commands_run) ... ok
+test_other_commands_are_refused_before_running (test_topology.DiscoveryTest.test_other_commands_are_refused_before_running) ... ok
+test_package_never_names_a_sending_command (test_topology.DiscoveryTest.test_package_never_names_a_sending_command) ... ok
+test_documents_match_golden_files (test_topology.GoldenTest.test_documents_match_golden_files) ... ok
+test_every_document_follows_the_contract (test_topology.GoldenTest.test_every_document_follows_the_contract) ... ok
+test_every_required_scene_exists (test_topology.GoldenTest.test_every_required_scene_exists) ... ok
+test_same_input_gives_the_same_document (test_topology.GoldenTest.test_same_input_gives_the_same_document) ... ok
+test_demo_never_builds_discovery (test_topology.IsolationTest.test_demo_never_builds_discovery) ... ok
+test_recorded_replay_matches_and_is_marked (test_topology.IsolationTest.test_recorded_replay_matches_and_is_marked) ... ok
+test_status_screen_and_snapshot_do_not_import_topology (test_topology.IsolationTest.test_status_screen_and_snapshot_do_not_import_topology) ... ok
+test_text_summary_names_demo (test_topology.IsolationTest.test_text_summary_names_demo) ... ok
+test_demo_end_is_explicit_and_demo_only (test_topology.ProcessAndRoomEndTest.test_demo_end_is_explicit_and_demo_only) ... ok
+test_failed_agent_listing_with_exit_stays_unknown (test_topology.ProcessAndRoomEndTest.test_failed_agent_listing_with_exit_stays_unknown) ... ok
+test_git_answer_must_match_a_listed_worktree_first (test_topology.ProcessAndRoomEndTest.test_git_answer_must_match_a_listed_worktree_first) ... ok
+test_git_cross_check_is_local_only (test_topology.ProcessAndRoomEndTest.test_git_cross_check_is_local_only) ... ok
+test_process_exit_needs_both_incarnations_to_match (test_topology.ProcessAndRoomEndTest.test_process_exit_needs_both_incarnations_to_match) ... ok
+test_proven_pty_exit_is_a_process_fact_not_a_session_end (test_topology.ProcessAndRoomEndTest.test_proven_pty_exit_is_a_process_fact_not_a_session_end) ... ok
+test_reappearance_restores_identity_and_clears_end_metadata (test_topology.ProcessAndRoomEndTest.test_reappearance_restores_identity_and_clears_end_metadata) ... ok
+test_removed_worktree_closes_the_room_only (test_topology.ProcessAndRoomEndTest.test_removed_worktree_closes_the_room_only) ... ok
+test_room_with_a_held_session_is_kept_after_retention (test_topology.ProcessAndRoomEndTest.test_room_with_a_held_session_is_kept_after_retention) ... ok
+test_time_never_ends_a_session (test_topology.ProcessAndRoomEndTest.test_time_never_ends_a_session) ... ok
+test_uncertain_path_forms_never_confirm_a_removal (test_topology.ProcessAndRoomEndTest.test_uncertain_path_forms_never_confirm_a_removal) ... ok
+test_unverified_or_malformed_exit_is_not_a_process_exit (test_topology.ProcessAndRoomEndTest.test_unverified_or_malformed_exit_is_not_a_process_exit) ... ok
+test_golden_files_hold_no_host_paths (test_topology.RedactionTest.test_golden_files_hold_no_host_paths) ... ok
+test_no_private_value_in_any_scene (test_topology.RedactionTest.test_no_private_value_in_any_scene) ... ok
+test_arrival_order_is_stable_when_a_session_leaves (test_topology.RuleTest.test_arrival_order_is_stable_when_a_session_leaves) ... ok
+test_disconnected_pane_is_unobservable_but_still_active (test_topology.RuleTest.test_disconnected_pane_is_unobservable_but_still_active) ... ok
+test_ended_sessions_are_dropped_after_retention (test_topology.RuleTest.test_ended_sessions_are_dropped_after_retention) ... ok
+test_exit_for_another_incarnation_is_not_an_end (test_topology.RuleTest.test_exit_for_another_incarnation_is_not_an_end) ... ok
+test_intent_priority (test_topology.RuleTest.test_intent_priority) ... ok
+test_omitted_hosts_make_a_listing_partial (test_topology.RuleTest.test_omitted_hosts_make_a_listing_partial) ... ok
+test_partial_listing_never_makes_sessions_missing (test_topology.RuleTest.test_partial_listing_never_makes_sessions_missing) ... ok
+test_removed_worktree_needs_git_and_keeps_its_sessions (test_topology.RuleTest.test_removed_worktree_needs_git_and_keeps_its_sessions) ... ok
+test_unknown_state_value_is_unknown_activity (test_topology.RuleTest.test_unknown_state_value_is_unknown_activity) ... ok
+test_unreadable_reply_and_bad_rows (test_topology.RuleTest.test_unreadable_reply_and_bad_rows) ... ok
+test_work_done_is_shown_for_one_observation (test_topology.RuleTest.test_work_done_is_shown_for_one_observation) ... ok
+test_worktree_identity_survives_a_folder_move (test_topology.RuleTest.test_worktree_identity_survives_a_folder_move) ... ok
+test_worktree_without_identity_uses_a_locator_hash (test_topology.RuleTest.test_worktree_without_identity_uses_a_locator_hash) ... ok
+test_counts_for_two_four_eight_and_three_rooms (test_topology.SceneMeaningTest.test_counts_for_two_four_eight_and_three_rooms) ... ok
+test_disconnection_keeps_every_seat (test_topology.SceneMeaningTest.test_disconnection_keeps_every_seat) ... ok
+test_empty_worktree_has_a_room_and_no_pets (test_topology.SceneMeaningTest.test_empty_worktree_has_a_room_and_no_pets) ... ok
+test_failed_query_keeps_the_last_observation (test_topology.SceneMeaningTest.test_failed_query_keeps_the_last_observation) ... ok
+test_missing_row_without_exit_is_not_an_end (test_topology.SceneMeaningTest.test_missing_row_without_exit_is_not_an_end) ... ok
+test_new_session_is_marked_new_once (test_topology.SceneMeaningTest.test_new_session_is_marked_new_once) ... ok
+test_one_session_in_two_panes_is_one_pet (test_topology.SceneMeaningTest.test_one_session_in_two_panes_is_one_pet) ... ok
+test_only_a_declared_demo_end_ends_a_session (test_topology.SceneMeaningTest.test_only_a_declared_demo_end_ends_a_session) ... ok
+test_plain_terminals_are_devices_not_sessions (test_topology.SceneMeaningTest.test_plain_terminals_are_devices_not_sessions) ... ok
+test_provider_falls_back_to_the_pane_agent_type_only (test_topology.SceneMeaningTest.test_provider_falls_back_to_the_pane_agent_type_only) ... ok
+test_pty_exit_scene_keeps_the_session (test_topology.SceneMeaningTest.test_pty_exit_scene_keeps_the_session) ... ok
+test_reconnection_without_an_id_is_not_merged (test_topology.SceneMeaningTest.test_reconnection_without_an_id_is_not_merged) ... ok
+test_same_provider_sessions_stay_separate (test_topology.SceneMeaningTest.test_same_provider_sessions_stay_separate) ... ok
+test_the_same_row_twice_is_one_place (test_topology.SceneMeaningTest.test_the_same_row_twice_is_one_place) ... ok
+test_unknown_provider_is_not_guessed (test_topology.SceneMeaningTest.test_unknown_provider_is_not_guessed) ... ok
+test_worker_finishing_link_is_demo_only (test_topology.SceneMeaningTest.test_worker_finishing_link_is_demo_only) ... ok
+test_worktree_removed_scene_closes_the_room_only (test_topology.SceneMeaningTest.test_worktree_removed_scene_closes_the_room_only) ... ok
+test_a_new_session_enters_through_the_door (test_topology_preview.ActorTest.test_a_new_session_enters_through_the_door) ... ok
+test_ambient_uses_only_rest_flavours_without_thinking (test_topology_preview.ActorTest.test_ambient_uses_only_rest_flavours_without_thinking) ... ok
+test_attention_waits_at_the_desk (test_topology_preview.ActorTest.test_attention_waits_at_the_desk) ... ok
+test_done_then_working_again (test_topology_preview.ActorTest.test_done_then_working_again) ... ok
+test_exit_walks_to_the_door_and_is_gone (test_topology_preview.ActorTest.test_exit_walks_to_the_door_and_is_gone) ... ok
+test_reduced_motion_places_without_walking (test_topology_preview.ActorTest.test_reduced_motion_places_without_walking) ... ok
+test_same_session_same_choices (test_topology_preview.ActorTest.test_same_session_same_choices) ... ok
+test_unobservable_stops_where_it_is (test_topology_preview.ActorTest.test_unobservable_stops_where_it_is) ... ok
+test_work_walks_to_the_own_desk_and_stays_with_the_generic_pose (test_topology_preview.ActorTest.test_work_walks_to_the_own_desk_and_stays_with_the_generic_pose) ... ok
+test_a_named_scene (test_topology_preview.CliTest.test_a_named_scene) ... ok
+test_conflicting_or_misplaced_options (test_topology_preview.CliTest.test_conflicting_or_misplaced_options) ... ok
+test_default_screen_is_unchanged (test_topology_preview.CliTest.test_default_screen_is_unchanged) ... skipped 'textual is not installed'
+test_demo_once_prints_every_step (test_topology_preview.CliTest.test_demo_once_prints_every_step) ... ok
+test_live_preview_uses_the_read_only_source (test_topology_preview.CliTest.test_live_preview_uses_the_read_only_source) ... skipped 'textual is not installed'
+test_without_textual_prints_the_text_summary (test_topology_preview.CliTest.test_without_textual_prints_the_text_summary) ... ok
+test_a_failed_poll_keeps_the_last_document (test_topology_preview.FeedTest.test_a_failed_poll_keeps_the_last_document) ... ok
+test_one_poll_at_a_time_and_closed_feeds_discard (test_topology_preview.FeedTest.test_one_poll_at_a_time_and_closed_feeds_discard) ... ok
+test_the_tracker_lasts_across_polls (test_topology_preview.FeedTest.test_the_tracker_lasts_across_polls) ... ok
+test_unanswered_sources_keep_sessions_unknown (test_topology_preview.FeedTest.test_unanswered_sources_keep_sessions_unknown) ... ok
+test_bigger_screens_hold_more_seats (test_topology_preview.GeometryTest.test_bigger_screens_hold_more_seats) ... ok
+test_seats_are_on_the_floor_inside_the_room_and_do_not_overlap (test_topology_preview.GeometryTest.test_seats_are_on_the_floor_inside_the_room_and_do_not_overlap) ... ok
+test_only_the_declared_demo_end_frees_the_seat (test_topology_preview.NoImplicitEndTest.test_only_the_declared_demo_end_frees_the_seat) ... ok
+test_pty_exit_keeps_the_seat (test_topology_preview.NoImplicitEndTest.test_pty_exit_keeps_the_seat) ... ok
+test_removed_worktree_keeps_its_room_while_a_session_is_held (test_topology_preview.NoImplicitEndTest.test_removed_worktree_keeps_its_room_while_a_session_is_held) ... ok
+test_clicking_a_pet_selects_it (test_topology_preview.PreviewAppTest.test_clicking_a_pet_selects_it) ... skipped 'textual is not installed'
+test_disconnection_and_gap_keep_seats_and_pets (test_topology_preview.PreviewAppTest.test_disconnection_and_gap_keep_seats_and_pets) ... skipped 'textual is not installed'
+test_failed_poll_keeps_the_office_and_says_so (test_topology_preview.PreviewAppTest.test_failed_poll_keeps_the_office_and_says_so) ... skipped 'textual is not installed'
+test_frames_never_poll (test_topology_preview.PreviewAppTest.test_frames_never_poll) ... skipped 'textual is not installed'
+test_new_session_gets_a_desk_and_existing_seats_never_move (test_topology_preview.PreviewAppTest.test_new_session_gets_a_desk_and_existing_seats_never_move) ... skipped 'textual is not installed'
+test_overlapping_polls_are_skipped_and_quitting_mid_poll_is_clean (test_topology_preview.PreviewAppTest.test_overlapping_polls_are_skipped_and_quitting_mid_poll_is_clean) ... skipped 'textual is not installed'
+test_pets_follow_the_timeline_without_restarting (test_topology_preview.PreviewAppTest.test_pets_follow_the_timeline_without_restarting) ... skipped 'textual is not installed'
+test_resize_keeps_pets_inside_and_seats_assigned (test_topology_preview.PreviewAppTest.test_resize_keeps_pets_inside_and_seats_assigned) ... skipped 'textual is not installed'
+test_room_switch_shows_that_rooms_sessions (test_topology_preview.PreviewAppTest.test_room_switch_shows_that_rooms_sessions) ... skipped 'textual is not installed'
+test_arrival_order_lowest_free_slot_and_no_moves (test_topology_preview.SeatBookTest.test_arrival_order_lowest_free_slot_and_no_moves) ... ok
+test_desks_stay_when_sessions_leave (test_topology_preview.SeatBookTest.test_desks_stay_when_sessions_leave) ... ok
+test_missing_and_unknown_keep_their_seat (test_topology_preview.SeatBookTest.test_missing_and_unknown_keep_their_seat) ... ok
+test_rooms_are_separate_and_same_provider_sessions_each_get_a_seat (test_topology_preview.SeatBookTest.test_rooms_are_separate_and_same_provider_sessions_each_get_a_seat) ... ok
+test_steps (test_topology_preview.TimelineTest.test_steps) ... ok
+test_adapter_read_itself_rejects_mutations (test_topology_reliability.ReliabilityTest.test_adapter_read_itself_rejects_mutations) ... ok
+test_allowlisted_tail_is_not_enough_to_use_another_executable (test_topology_reliability.ReliabilityTest.test_allowlisted_tail_is_not_enough_to_use_another_executable) ... ok
+test_ambient_allocator_handles_more_sessions_than_spots (test_topology_reliability.ReliabilityTest.test_ambient_allocator_handles_more_sessions_than_spots) ... ok
+test_conflicting_named_rows_do_not_share_provisional_identity (test_topology_reliability.ReliabilityTest.test_conflicting_named_rows_do_not_share_provisional_identity) ... ok
+test_conflicting_terminal_rows_do_not_lend_connection (test_topology_reliability.ReliabilityTest.test_conflicting_terminal_rows_do_not_lend_connection) ... ok
+test_deep_malformed_layout_does_not_discard_agent_observation (test_topology_reliability.ReliabilityTest.test_deep_malformed_layout_does_not_discard_agent_observation) ... ok
+test_different_named_session_in_reused_pane_gets_new_identity (test_topology_reliability.ReliabilityTest.test_different_named_session_in_reused_pane_gets_new_identity) ... ok
+test_feed_cannot_accept_a_demo_source_in_live_mode (test_topology_reliability.ReliabilityTest.test_feed_cannot_accept_a_demo_source_in_live_mode) ... ok
+test_feed_failure_does_not_expose_exception_contents (test_topology_reliability.ReliabilityTest.test_feed_failure_does_not_expose_exception_contents) ... ok
+test_legacy_raw_export_option_never_writes_a_file (test_topology_reliability.ReliabilityTest.test_legacy_raw_export_option_never_writes_a_file) ... ok
+test_live_pty_exit_is_not_session_end (test_topology_reliability.ReliabilityTest.test_live_pty_exit_is_not_session_end) ... ok
+test_lost_host_metadata_on_known_pane_does_not_duplicate_session (test_topology_reliability.ReliabilityTest.test_lost_host_metadata_on_known_pane_does_not_duplicate_session) ... ok
+test_mixed_runtime_replies_cannot_enter_same_poll (test_topology_reliability.ReliabilityTest.test_mixed_runtime_replies_cannot_enter_same_poll) ... ok
+test_older_agent_status_in_a_new_poll_preserves_latest_activity (test_topology_reliability.ReliabilityTest.test_older_agent_status_in_a_new_poll_preserves_latest_activity) ... ok
+test_only_explicitly_covered_hosts_can_be_missing (test_topology_reliability.ReliabilityTest.test_only_explicitly_covered_hosts_can_be_missing) ... ok
+test_oversized_command_reply_is_unavailable_without_parsing (test_topology_reliability.ReliabilityTest.test_oversized_command_reply_is_unavailable_without_parsing) ... ok
+test_partial_agent_listing_keeps_unobserved_place_without_connection_evidence (test_topology_reliability.ReliabilityTest.test_partial_agent_listing_keeps_unobserved_place_without_connection_evidence) ... ok
+test_partial_terminal_failure_does_not_create_second_provisional (test_topology_reliability.ReliabilityTest.test_partial_terminal_failure_does_not_create_second_provisional) ... ok
+test_present_but_unscoped_list_does_not_prove_absence (test_topology_reliability.ReliabilityTest.test_present_but_unscoped_list_does_not_prove_absence) ... ok
+test_recorded_errors_cannot_echo_arbitrary_codes (test_topology_reliability.ReliabilityTest.test_recorded_errors_cannot_echo_arbitrary_codes) ... ok
+test_recording_with_changed_runtime_cannot_merge_local_ids (test_topology_reliability.ReliabilityTest.test_recording_with_changed_runtime_cannot_merge_local_ids) ... ok
+test_relative_git_paths_never_reach_the_runner (test_topology_reliability.ReliabilityTest.test_relative_git_paths_never_reach_the_runner) ... ok
+test_retry_and_out_of_order_poll_do_not_replace_latest_state (test_topology_reliability.ReliabilityTest.test_retry_and_out_of_order_poll_do_not_replace_latest_state) ... ok
+test_same_host_rows_in_reverse_order_keep_document_order (test_topology_reliability.ReliabilityTest.test_same_host_rows_in_reverse_order_keep_document_order) ... ok
+test_same_host_session_survives_move_and_title_change (test_topology_reliability.ReliabilityTest.test_same_host_session_survives_move_and_title_change) ... ok
+test_same_process_provisional_becomes_confirmed_without_new_station (test_topology_reliability.ReliabilityTest.test_same_process_provisional_becomes_confirmed_without_new_station) ... ok
+test_same_raw_session_and_pane_on_different_hosts (test_topology_reliability.ReliabilityTest.test_same_raw_session_and_pane_on_different_hosts) ... ok
+test_status_timeout_keeps_known_session_but_clears_current_connection (test_topology_reliability.ReliabilityTest.test_status_timeout_keeps_known_session_but_clears_current_connection) ... ok
+test_terminal_and_worktree_absence_preserve_session (test_topology_reliability.ReliabilityTest.test_terminal_and_worktree_absence_preserve_session) ... ok
+test_unknown_host_rows_do_not_merge_across_places (test_topology_reliability.ReliabilityTest.test_unknown_host_rows_do_not_merge_across_places) ... ok
+test_untrusted_success_values_are_projected_by_field (test_topology_reliability.ReliabilityTest.test_untrusted_success_values_are_projected_by_field) ... ok
+test_unverifiable_pty_does_not_claim_connection (test_topology_reliability.ReliabilityTest.test_unverifiable_pty_does_not_claim_connection) ... ok
+test_worker_links_are_refused_in_live_and_recorded (test_topology_reliability.ReliabilityTest.test_worker_links_are_refused_in_live_and_recorded) ... ok
+test_demo_ignores_real_environment (test_tui.DemoScenarioTest.test_demo_ignores_real_environment) ... ok
+test_demo_never_starts_a_process (test_tui.DemoScenarioTest.test_demo_never_starts_a_process) ... ok
+test_scenarios (test_tui.DemoScenarioTest.test_scenarios) ... ok
+test_80x24_demo_scrolls_to_task_flow_lines (test_tui.LayoutTest.test_80x24_demo_scrolls_to_task_flow_lines) ... ok
+test_80x24_long_tasks_and_reasons_scroll (test_tui.LayoutTest.test_80x24_long_tasks_and_reasons_scroll) ... ok
+test_lower_terminals_keep_title_and_keys (test_tui.LayoutTest.test_lower_terminals_keep_title_and_keys) ... ok
+test_scroll_footer_fits_80_columns (test_tui.LayoutTest.test_scroll_footer_fits_80_columns) ... ok
+test_scrolling_reaches_every_body_line (test_tui.LayoutTest.test_scrolling_reaches_every_body_line) ... ok
+test_tall_terminal_shows_demo_without_scrolling (test_tui.LayoutTest.test_tall_terminal_shows_demo_without_scrolling) ... ok
+test_auth_environment_names_only (test_tui.LiveStateTest.test_auth_environment_names_only) ... ok
+test_cli_missing (test_tui.LiveStateTest.test_cli_missing) ... ok
+test_connected_and_bound (test_tui.LiveStateTest.test_connected_and_bound) ... ok
+test_explicit_null_run_id_shows_no_run (test_tui.LiveStateTest.test_explicit_null_run_id_shows_no_run) ... ok
+test_missing_run_id_key_shows_unreadable (test_tui.LiveStateTest.test_missing_run_id_key_shows_unreadable) ... ok
+test_run_current_malformed_run_id (test_tui.LiveStateTest.test_run_current_malformed_run_id) ... ok
+test_run_current_timeout (test_tui.LiveStateTest.test_run_current_timeout) ... ok
+test_runtime_unavailable_error (test_tui.LiveStateTest.test_runtime_unavailable_error) ... ok
+test_stale_binding (test_tui.LiveStateTest.test_stale_binding) ... ok
+test_status_not_json (test_tui.LiveStateTest.test_status_not_json) ... ok
+test_status_timeout_is_not_reported_as_unreadable (test_tui.LiveStateTest.test_status_timeout_is_not_reported_as_unreadable) ... ok
+test_status_wrong_shape (test_tui.LiveStateTest.test_status_wrong_shape) ... ok
+test_unbound_skips_run_current (test_tui.LiveStateTest.test_unbound_skips_run_current) ... ok
+test_other_quit_keys (test_tui.LoopTest.test_other_quit_keys) ... ok
+test_refresh_and_quit (test_tui.LoopTest.test_refresh_and_quit) ... ok
+test_terminal_restored_on_quit_and_on_error (test_tui.LoopTest.test_terminal_restored_on_quit_and_on_error) ... ok
+test_real_mode_uses_read_only_subprocess_runner (test_tui.MainTest.test_real_mode_uses_read_only_subprocess_runner) ... ok
+test_unknown_demo_scenario_rejected (test_tui.MainTest.test_unknown_demo_scenario_rejected) ... ok
+test_flow_lines_in_a_narrow_low_tab (test_tui.NarrowTaskFlowScreenTest.test_flow_lines_in_a_narrow_low_tab) ... ok
+test_once_and_no_tty_print_everything (test_tui.OnceOutputTest.test_once_and_no_tty_print_everything) ... ok
+test_allowlist (test_tui.ReadOnlyTest.test_allowlist) ... ok
+test_mutation_refused_before_reaching_runner (test_tui.ReadOnlyTest.test_mutation_refused_before_reaching_runner) ... ok
+test_every_reason_has_a_label (test_tui.RenderTest.test_every_reason_has_a_label) ... ok
+test_hints_fit_80_columns (test_tui.RenderTest.test_hints_fit_80_columns) ... ok
+test_lines_fit_narrow_terminal (test_tui.RenderTest.test_lines_fit_narrow_terminal) ... ok
+test_key_decoding (test_tui.ScrollLoopTest.test_key_decoding) ... ok
+test_keys_scroll_without_requerying (test_tui.ScrollLoopTest.test_keys_scroll_without_requerying) ... ok
+test_refresh_keeps_position_and_quit_still_works (test_tui.ScrollLoopTest.test_refresh_keeps_position_and_quit_still_works) ... ok
+test_resize_between_keys (test_tui.ScrollLoopTest.test_resize_between_keys) ... ok
+test_short_content_unchanged (test_tui.ScrollLoopTest.test_short_content_unchanged) ... ok
+test_demo_shows_two_dependent_tasks (test_tui.TaskOptionTest.test_demo_shows_two_dependent_tasks) ... ok
+test_option_combinations_rejected (test_tui.TaskOptionTest.test_option_combinations_rejected) ... ok
+test_real_mode_reads_task_files (test_tui.TaskOptionTest.test_real_mode_reads_task_files) ... ok
+test_every_issue_has_a_label (test_tui.TaskScreenTest.test_every_issue_has_a_label) ... ok
+test_invalid_plan_lists_issues_and_judges_nothing (test_tui.TaskScreenTest.test_invalid_plan_lists_issues_and_judges_nothing) ... ok
+test_many_issues_are_capped (test_tui.TaskScreenTest.test_many_issues_are_capped) ... ok
+test_no_results (test_tui.TaskScreenTest.test_no_results) ... ok
+test_not_configured (test_tui.TaskScreenTest.test_not_configured) ... ok
+test_prerequisite_failed (test_tui.TaskScreenTest.test_prerequisite_failed) ... ok
+test_prerequisite_passed (test_tui.TaskScreenTest.test_prerequisite_passed) ... ok
+test_task_section_keeps_orca_view_and_hint_position (test_tui.TaskScreenTest.test_task_section_keeps_orca_view_and_hint_position) ... ok
+test_unreadable_plan (test_tui.TaskScreenTest.test_unreadable_plan) ... ok
+test_arguments_required (test_verify.CliTest.test_arguments_required) ... ok
+test_exit_codes_and_messages (test_verify.CliTest.test_exit_codes_and_messages) ... ok
+test_issue_list_on_invalid_plan (test_verify.CliTest.test_issue_list_on_invalid_plan) ... ok
+test_child_environment (test_verify.CommandSafetyTest.test_child_environment) ... ok
+test_only_unit_tests_are_supported (test_verify.CommandSafetyTest.test_only_unit_tests_are_supported) ... ok
+test_plan_command_text_is_never_executed (test_verify.CommandSafetyTest.test_plan_command_text_is_never_executed) ... ok
+test_subprocess_runner_uses_argv_without_shell (test_verify.CommandSafetyTest.test_subprocess_runner_uses_argv_without_shell) ... ok
+test_lock_timeout_keeps_file (test_verify.ConcurrentSaveTest.test_lock_timeout_keeps_file) ... ok
+test_result_saved_by_another_run_during_tests_is_kept (test_verify.ConcurrentSaveTest.test_result_saved_by_another_run_during_tests_is_kept) ... ok
+test_save_waits_for_another_process_holding_the_lock (test_verify.ConcurrentSaveTest.test_save_waits_for_another_process_holding_the_lock) ... ok
+test_two_real_processes_on_one_results_file (test_verify.ConcurrentSaveTest.test_two_real_processes_on_one_results_file) ... ok
+test_cli_reports_no_tests (test_verify.NoTestsTest.test_cli_reports_no_tests) ... ok
+test_cli_reports_unsaved_outcome (test_verify.NoTestsTest.test_cli_reports_unsaved_outcome) ... ok
+test_exit_zero_without_test_count_is_not_passed (test_verify.NoTestsTest.test_exit_zero_without_test_count_is_not_passed) ... ok
+test_real_empty_tests_folder (test_verify.NoTestsTest.test_real_empty_tests_folder) ... ok
+test_zero_tests_is_not_completed (test_verify.NoTestsTest.test_zero_tests_is_not_completed) ... ok
+test_exit_zero_records_passed (test_verify.OutcomeTest.test_exit_zero_records_passed) ... ok
+test_nonzero_exit_records_failed (test_verify.OutcomeTest.test_nonzero_exit_records_failed) ... ok
+test_runs_once_with_given_timeout (test_verify.OutcomeTest.test_runs_once_with_given_timeout) ... ok
+test_timeout_and_launch_failure_record_nothing (test_verify.OutcomeTest.test_timeout_and_launch_failure_record_nothing) ... ok
+test_file_is_readable_by_status_screen_after_each_write (test_verify.PreserveTest.test_file_is_readable_by_status_screen_after_each_write) ... ok
+test_other_results_kept_and_same_pair_replaced (test_verify.PreserveTest.test_other_results_kept_and_same_pair_replaced) ... ok
+test_second_task_does_not_touch_first (test_verify.PreserveTest.test_second_task_does_not_touch_first) ... ok
+test_missing_interpreter_records_nothing (test_verify.RealProcessTest.test_missing_interpreter_records_nothing) ... ok
+test_pass_then_fail (test_verify.RealProcessTest.test_pass_then_fail) ... ok
+test_real_timeout_records_nothing (test_verify.RealProcessTest.test_real_timeout_records_nothing) ... ok
+test_bad_existing_results_are_not_overwritten (test_verify.RefusalTest.test_bad_existing_results_are_not_overwritten) ... ok
+test_defined_but_unsupported_check (test_verify.RefusalTest.test_defined_but_unsupported_check) ... ok
+test_invalid_plan (test_verify.RefusalTest.test_invalid_plan) ... ok
+test_missing_tests_folder_or_results_folder (test_verify.RefusalTest.test_missing_tests_folder_or_results_folder) ... ok
+test_unknown_task_or_check (test_verify.RefusalTest.test_unknown_task_or_check) ... ok
+test_unreadable_plan (test_verify.RefusalTest.test_unreadable_plan) ... ok
+test_busy_destination_is_retried_briefly_then_reported (test_verify.SaveFailureTest.test_busy_destination_is_retried_briefly_then_reported) ... ok
+test_latest_file_unreadable_is_preserved (test_verify.SaveFailureTest.test_latest_file_unreadable_is_preserved) ... ok
+test_latest_results_with_errors_are_preserved (test_verify.SaveFailureTest.test_latest_results_with_errors_are_preserved) ... ok
+test_lock_file_is_separate_and_left_in_place (test_verify.SaveFailureTest.test_lock_file_is_separate_and_left_in_place) ... ok
+test_plan_changed_during_run (test_verify.SaveFailureTest.test_plan_changed_during_run) ... ok
+test_write_failure_keeps_original_and_removes_temp (test_verify.SaveFailureTest.test_write_failure_keeps_original_and_removes_temp) ... ok
+test_bad_requests_are_refused_before_anything_is_built (test_workers.CommandShapeTest.test_bad_requests_are_refused_before_anything_is_built) ... ok
+test_contract_separates_documented_from_observed (test_workers.CommandShapeTest.test_contract_separates_documented_from_observed) ... ok
+test_dispatch_ids_are_opaque (test_workers.CommandShapeTest.test_dispatch_ids_are_opaque) ... ok
+test_each_command_carries_only_its_own_options (test_workers.CommandShapeTest.test_each_command_carries_only_its_own_options) ... ok
+test_worker_start_argv_is_built_exactly (test_workers.CommandShapeTest.test_worker_start_argv_is_built_exactly) ... ok
+test_public_evidence_does_not_present_a_personal_answer_as_general_permission (test_workers.EvidenceBoundaryTest.test_public_evidence_does_not_present_a_personal_answer_as_general_permission) ... ok
+test_unchanged_usage_display_is_not_billing_evidence (test_workers.EvidenceBoundaryTest.test_unchanged_usage_display_is_not_billing_evidence) ... ok
+test_missing_approval_blocks_even_when_everything_else_is_confirmed (test_workers.GateTest.test_missing_approval_blocks_even_when_everything_else_is_confirmed) ... ok
+test_no_production_code_sends_worker_start (test_workers.GateTest.test_no_production_code_sends_worker_start) ... ok
+test_this_build_never_allows_sending (test_workers.GateTest.test_this_build_never_allows_sending) ... ok
+test_an_ended_worker_is_not_queried_again (test_workers.LifecycleTest.test_an_ended_worker_is_not_queried_again) ... ok
+test_failed_query_keeps_the_last_confirmed_state_visible (test_workers.LifecycleTest.test_failed_query_keeps_the_last_confirmed_state_visible) ... ok
+test_reply_for_another_run_is_not_trusted (test_workers.LifecycleTest.test_reply_for_another_run_is_not_trusted) ... ok
+test_start_then_work_done_then_terminal_released (test_workers.LifecycleTest.test_start_then_work_done_then_terminal_released) ... ok
+test_worker_success_is_not_task_verification_or_approval (test_workers.LifecycleTest.test_worker_success_is_not_task_verification_or_approval) ... ok
+test_adapter_reads_worker_show_and_reports_failures (test_workers.ObservationTest.test_adapter_reads_worker_show_and_reports_failures) ... ok
+test_work_process_and_terminal_are_separate_evidence (test_workers.ObservationTest.test_work_process_and_terminal_are_separate_evidence) ... ok
+test_auth_variable_names_shown_values_never (test_workers.PreflightTest.test_auth_variable_names_shown_values_never) ... ok
+test_demo_cli_uses_fixture_and_exits_blocked (test_workers.PreflightTest.test_demo_cli_uses_fixture_and_exits_blocked) ... ok
+test_next_task_from_plan_is_named (test_workers.PreflightTest.test_next_task_from_plan_is_named) ... ok
+test_offline_runs_nothing_and_unbound_skips_the_run (test_workers.PreflightTest.test_offline_runs_nothing_and_unbound_skips_the_run) ... ok
+test_reads_status_and_run_only_and_blocks (test_workers.PreflightTest.test_reads_status_and_run_only_and_blocks) ... ok
+test_task_with_unconfirmed_worker_run_is_not_offered (test_workers.PreflightTest.test_task_with_unconfirmed_worker_run_is_not_offered) ... ok
+test_a_marker_in_the_output_is_never_proof (test_workers.ReceiptTest.test_a_marker_in_the_output_is_never_proof) ... ok
+test_failed_unobserved_and_unreadable_replies_are_unknown (test_workers.ReceiptTest.test_failed_unobserved_and_unreadable_replies_are_unknown) ... ok
+test_mistyped_or_mismatched_ready_reply_is_not_a_start (test_workers.ReceiptTest.test_mistyped_or_mismatched_ready_reply_is_not_a_start) ... ok
+test_only_ready_with_a_dispatch_counts_as_started (test_workers.ReceiptTest.test_only_ready_with_a_dispatch_counts_as_started) ... ok
+test_refused_before_a_dispatch_exists_is_not_started (test_workers.ReceiptTest.test_refused_before_a_dispatch_exists_is_not_started) ... ok
+test_demo_failed_query_shows_last_confirmed_state (test_workers.ScreenTest.test_demo_failed_query_shows_last_confirmed_state) ... ok
+test_demo_finishing_and_exited_scenes (test_workers.ScreenTest.test_demo_finishing_and_exited_scenes) ... ok
+test_demo_texts_match_what_the_adapter_reads_from_the_lifecycle_fixture (test_workers.ScreenTest.test_demo_texts_match_what_the_adapter_reads_from_the_lifecycle_fixture) ... ok
+test_refresh_never_starts_a_worker (test_workers.ScreenTest.test_refresh_never_starts_a_worker) ... ok
+test_cut_off_session_after_start_never_sends_twice (test_workers.WorkerRecordTest.test_cut_off_session_after_start_never_sends_twice) ... ok
+test_handoff_observe_reads_worker_show_only (test_workers.WorkerRecordTest.test_handoff_observe_reads_worker_show_only) ... ok
+test_local_verification_records_keep_their_format (test_workers.WorkerRecordTest.test_local_verification_records_keep_their_format) ... ok
+test_observe_stores_what_orca_reported (test_workers.WorkerRecordTest.test_observe_stores_what_orca_reported) ... ok
+test_proven_exit_lets_the_next_session_take_the_task (test_workers.WorkerRecordTest.test_proven_exit_lets_the_next_session_take_the_task) ... ok
+test_refusal_before_dispatch_does_not_block (test_workers.WorkerRecordTest.test_refusal_before_dispatch_does_not_block) ... ok
+test_running_worker_blocks_resend_and_reassignment (test_workers.WorkerRecordTest.test_running_worker_blocks_resend_and_reassignment) ... ok
+test_started_worker_records_dispatch_and_stays_open (test_workers.WorkerRecordTest.test_started_worker_records_dispatch_and_stays_open) ... ok
+test_timeout_and_missing_reply_record_unknown_and_block_resend (test_workers.WorkerRecordTest.test_timeout_and_missing_reply_record_unknown_and_block_resend) ... ok
+test_unknown_or_missing_status_blocks (test_workers.WorkerRecordTest.test_unknown_or_missing_status_blocks) ... ok
+test_blocked_dispatch_is_not_a_failure_and_reset_wait_needs_the_gate (test_yard.MappingTest.test_blocked_dispatch_is_not_a_failure_and_reset_wait_needs_the_gate) ... ok
+test_failure_passed_review_and_approval_are_different (test_yard.MappingTest.test_failure_passed_review_and_approval_are_different) ... ok
+test_finishing_worker_waits_for_cleanup_and_links_to_recovery (test_yard.MappingTest.test_finishing_worker_waits_for_cleanup_and_links_to_recovery) ... ok
+test_only_a_start_event_means_working (test_yard.MappingTest.test_only_a_start_event_means_working) ... ok
+test_ready_is_not_running (test_yard.MappingTest.test_ready_is_not_running) ... ok
+test_stale_shows_the_last_observation_and_invents_nothing (test_yard.MappingTest.test_stale_shows_the_last_observation_and_invents_nothing) ... ok
+test_unconfirmed_end_wins_over_everything (test_yard.MappingTest.test_unconfirmed_end_wins_over_everything) ... ok
+test_unjudged_board_is_a_problem_not_idle (test_yard.MappingTest.test_unjudged_board_is_a_problem_not_idle) ... ok
+test_bubble_never_covers_the_pet_when_there_is_room (test_yard.MotionTest.test_bubble_never_covers_the_pet_when_there_is_room) ... ok
+test_end_or_failure_while_running_shows_at_once (test_yard.MotionTest.test_end_or_failure_while_running_shows_at_once) ... ok
+test_hit_rects_use_the_drawing_rule (test_yard.MotionTest.test_hit_rects_use_the_drawing_rule) ... ok
+test_off_is_a_still_picture (test_yard.MotionTest.test_off_is_a_still_picture) ... ok
+test_passed_after_work_is_a_short_reaction_then_rest (test_yard.MotionTest.test_passed_after_work_is_a_short_reaction_then_rest) ... ok
+test_pets_roam_in_two_directions_and_avoid_the_desk (test_yard.MotionTest.test_pets_roam_in_two_directions_and_avoid_the_desk) ... ok
+test_pets_start_apart_once_the_room_has_a_size (test_yard.MotionTest.test_pets_start_apart_once_the_room_has_a_size) ... ok
+test_ready_does_not_send_the_pets_to_the_desk (test_yard.MotionTest.test_ready_does_not_send_the_pets_to_the_desk) ... ok
+test_reduced_motion_never_walks_or_runs (test_yard.MotionTest.test_reduced_motion_never_walks_or_runs) ... ok
+test_resize_keeps_everything_inside (test_yard.MotionTest.test_resize_keeps_everything_inside) ... ok
+test_rest_actions_follow_the_state (test_yard.MotionTest.test_rest_actions_follow_the_state) ... ok
+test_same_seed_same_walk (test_yard.MotionTest.test_same_seed_same_walk) ... ok
+test_unconfirmed_end_fidgets_in_place (test_yard.MotionTest.test_unconfirmed_end_fidgets_in_place) ... ok
+test_work_spots_flank_the_desk (test_yard.MotionTest.test_work_spots_flank_the_desk) ... ok
+test_working_runs_to_the_desk_then_watches (test_yard.MotionTest.test_working_runs_to_the_desk_then_watches) ... ok
+test_black_pixels_stay_opaque_and_only_the_dot_is_transparent (test_yard.PixelTest.test_black_pixels_stay_opaque_and_only_the_dot_is_transparent) ... ok
+test_half_block_rules (test_yard.PixelTest.test_half_block_rules) ... ok
+test_moving_leaves_no_trace_and_the_background_is_untouched (test_yard.PixelTest.test_moving_leaves_no_trace_and_the_background_is_untouched) ... ok
+test_odd_height_leaves_the_last_lower_half_empty (test_yard.PixelTest.test_odd_height_leaves_the_last_lower_half_empty) ... ok
+test_off_canvas_pixels_are_clipped (test_yard.PixelTest.test_off_canvas_pixels_are_clipped) ... ok
+test_sprites_are_validated (test_yard.PixelTest.test_sprites_are_validated) ... ok
+test_demo_scenes_are_marked_as_mock (test_yard.RequestTest.test_demo_scenes_are_marked_as_mock) ... ok
+test_read_is_not_resolved_and_new_evidence_resolves (test_yard.RequestTest.test_read_is_not_resolved_and_new_evidence_resolves) ... ok
+test_reconnect_rebuilds_every_open_request_unread (test_yard.RequestTest.test_reconnect_rebuilds_every_open_request_unread) ... ok
+test_requests_have_stable_ids_and_no_duplicates (test_yard.RequestTest.test_requests_have_stable_ids_and_no_duplicates) ... ok
+test_failure_and_unconfirmed_end_never_look_successful (test_yard.SemanticTest.test_failure_and_unconfirmed_end_never_look_successful) ... ok
+test_local_check_is_watched_at_the_monitor (test_yard.SemanticTest.test_local_check_is_watched_at_the_monitor) ... ok
+test_mock_scenes_say_so_and_the_local_check_scene_is_not_a_worker (test_yard.SemanticTest.test_mock_scenes_say_so_and_the_local_check_scene_is_not_a_worker) ... ok
+test_no_mood_ever_shows_coding_or_building (test_yard.SemanticTest.test_no_mood_ever_shows_coding_or_building) ... ok
+test_other_session_keeps_the_pets_in_place_and_away_from_the_desk (test_yard.SemanticTest.test_other_session_keeps_the_pets_in_place_and_away_from_the_desk) ... ok
+test_other_session_label_names_no_agent (test_yard.SemanticTest.test_other_session_label_names_no_agent) ... ok
+test_every_action_has_a_body_and_known_props (test_yard.SpriteTest.test_every_action_has_a_body_and_known_props) ... ok
+test_every_frame_of_every_pet_has_one_size (test_yard.SpriteTest.test_every_frame_of_every_pet_has_one_size) ... ok
+test_palette_swap_keeps_black_eyes_opaque (test_yard.SpriteTest.test_palette_swap_keeps_black_eyes_opaque) ... ok
+test_room_is_dark_fixed_and_fully_drawn (test_yard.SpriteTest.test_room_is_dark_fixed_and_fully_drawn) ... ok
+test_yard_is_the_default_and_console_opens_the_tabs (test_yard_app.YardCliTest.test_yard_is_the_default_and_console_opens_the_tabs) ... skipped 'textual is not installed'
+test_bubble_opens_its_request_and_closing_is_not_resolving (test_yard_app.YardScreenTest.test_bubble_opens_its_request_and_closing_is_not_resolving) ... skipped 'textual is not installed'
+test_click_bench_opens_and_grass_does_nothing (test_yard_app.YardScreenTest.test_click_bench_opens_and_grass_does_nothing) ... skipped 'textual is not installed'
+test_click_character_opens_its_task_and_esc_returns_with_focus (test_yard_app.YardScreenTest.test_click_character_opens_its_task_and_esc_returns_with_focus) ... skipped 'textual is not installed'
+test_colour_support_decision (test_yard_app.YardScreenTest.test_colour_support_decision) ... skipped 'textual is not installed'
+test_demo_scenes_step_through_without_running_anything (test_yard_app.YardScreenTest.test_demo_scenes_step_through_without_running_anything) ... skipped 'textual is not installed'
+test_dialogs_and_text_input_are_not_taken_by_yard_keys (test_yard_app.YardScreenTest.test_dialogs_and_text_input_are_not_taken_by_yard_keys) ... skipped 'textual is not installed'
+test_frames_never_collect_run_or_record (test_yard_app.YardScreenTest.test_frames_never_collect_run_or_record) ... skipped 'textual is not installed'
+test_keyboard_reaches_every_target (test_yard_app.YardScreenTest.test_keyboard_reaches_every_target) ... skipped 'textual is not installed'
+test_limited_colours_use_the_text_scene (test_yard_app.YardScreenTest.test_limited_colours_use_the_text_scene) ... skipped 'textual is not installed'
+test_motion_modes_and_pausing_while_hidden (test_yard_app.YardScreenTest.test_motion_modes_and_pausing_while_hidden) ... skipped 'textual is not installed'
+test_motion_off_from_the_start (test_yard_app.YardScreenTest.test_motion_off_from_the_start) ... skipped 'textual is not installed'
+test_narrow_screen_is_still_and_lists_tasks (test_yard_app.YardScreenTest.test_narrow_screen_is_still_and_lists_tasks) ... skipped 'textual is not installed'
+test_no_color_environment_renders_the_text_scene (test_yard_app.YardScreenTest.test_no_color_environment_renders_the_text_scene) ... skipped 'textual is not installed'
+test_reconnect_rebuilds_open_requests (test_yard_app.YardScreenTest.test_reconnect_rebuilds_open_requests) ... skipped 'textual is not installed'
+test_recording_keys_do_nothing_on_the_yard (test_yard_app.YardScreenTest.test_recording_keys_do_nothing_on_the_yard) ... skipped 'textual is not installed'
+test_refresh_does_not_duplicate_requests_and_keeps_read_marks (test_yard_app.YardScreenTest.test_refresh_does_not_duplicate_requests_and_keeps_read_marks) ... skipped 'textual is not installed'
+test_resize_keeps_targets_inside_and_clickable (test_yard_app.YardScreenTest.test_resize_keeps_targets_inside_and_clickable) ... skipped 'textual is not installed'
+test_run_events_drive_the_character_and_end_beats_running (test_yard_app.YardScreenTest.test_run_events_drive_the_character_and_end_beats_running) ... skipped 'textual is not installed'
+test_scene_key_is_off_outside_the_demo (test_yard_app.YardScreenTest.test_scene_key_is_off_outside_the_demo) ... skipped 'textual is not installed'
+test_stale_refresh_shows_last_observation (test_yard_app.YardScreenTest.test_stale_refresh_shows_last_observation) ... skipped 'textual is not installed'
+test_two_pets_are_separate_targets (test_yard_app.YardScreenTest.test_two_pets_are_separate_targets) ... skipped 'textual is not installed'
+test_yard_is_the_default_screen_and_says_it_is_a_mock (test_yard_app.YardScreenTest.test_yard_is_the_default_screen_and_says_it_is_a_mock) ... skipped 'textual is not installed'
+System.Management.Automation.RemoteException
+----------------------------------------------------------------------
+Ran 555 tests in 113.063s
+System.Management.Automation.RemoteException
+OK (skipped=56)

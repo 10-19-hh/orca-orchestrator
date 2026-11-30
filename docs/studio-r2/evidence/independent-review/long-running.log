@@ -1,0 +1,7 @@
+CE-03 {"polls": 50, "sessions": 50, "provisional": 25, "canonical_index": 25, "terminals": 50, "tabs": 50, "seats": 50, "room_total": 50, "ended": 0, "window_mean_ms": 9.924, "total_seconds": 0.334}
+CE-03 {"polls": 100, "sessions": 100, "provisional": 50, "canonical_index": 50, "terminals": 100, "tabs": 100, "seats": 100, "room_total": 100, "ended": 0, "window_mean_ms": 30.116, "total_seconds": 1.485}
+CE-03 {"polls": 200, "sessions": 200, "provisional": 100, "canonical_index": 100, "terminals": 200, "tabs": 200, "seats": 200, "room_total": 200, "ended": 0, "window_mean_ms": 56.048, "total_seconds": 6.015}
+CE-03 {"polls": 400, "sessions": 400, "provisional": 200, "canonical_index": 200, "terminals": 400, "tabs": 400, "seats": 400, "room_total": 400, "ended": 0, "window_mean_ms": 144.836, "total_seconds": 27.851}
+CE-03 {"polls": 1000, "sessions": 1000, "provisional": 500, "canonical_index": 500, "terminals": 1000, "tabs": 1000, "seats": 1000, "room_total": 1000, "ended": 0, "window_mean_ms": 678.425, "total_seconds": 273.163}
+CE-03 {"polls": 1001, "sessions": 1001, "provisional": 501, "canonical_index": 500, "terminals": 1001, "tabs": 1001, "seats": 1001, "room_total": 1001, "ended": 0, "window_mean_ms": 675.717, "total_seconds": 273.834}
+CE-03-recovery {"partial_unobservable": 1001, "restored": 1, "retained": 1001}
