@@ -56,6 +56,45 @@ def _bounded(result: CommandResult) -> CommandResult:
     return result
 
 
+class AbsoluteExecutableRunner:
+    """Starts only executables named by an absolute path: a bare or relative name would be searched for in the
+    current directory on some systems. The file itself is trusted, not verified."""
+
+    def __init__(self, inner: CommandRunner) -> None:
+        self._inner = inner
+
+    def run(self, argv: Sequence[str], *, timeout: float, cwd: str | None = None) -> CommandResult:
+        if not argv or not os.path.isabs(argv[0]):
+            raise CommandLaunchError("executable path is not absolute")
+        return self._inner.run(argv, timeout=timeout, cwd=cwd)
+
+
+def resolve_git(environ: Mapping[str, str]) -> str | None:
+    """``git`` from the absolute entries of PATH, in order. Never the current directory or a relative entry."""
+
+    name = "git.exe" if os.name == "nt" else "git"
+    path = next((v for k, v in environ.items() if k.upper() == "PATH"), "")
+    for entry in path.split(os.pathsep):
+        entry = entry.strip('"')
+        candidate = os.path.join(entry, name)
+        if os.path.isabs(entry) and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+class ResolvedGitRunner:
+    """Runs ``git`` as the one path ``resolve_git`` finds."""
+
+    def __init__(self, inner: CommandRunner, environ: Mapping[str, str]) -> None:
+        self._inner, self._environ = inner, dict(environ)
+
+    def run(self, argv: Sequence[str], *, timeout: float, cwd: str | None = None) -> CommandResult:
+        git = resolve_git(self._environ)
+        if git is None or not argv or argv[0] != "git":
+            raise CommandLaunchError("git was not found")
+        return self._inner.run((git, *argv[1:]), timeout=timeout, cwd=cwd)
+
+
 class TopologyCommandRefused(PermissionError):
     """A command outside the topology allowlist was about to run. A programming error, never a state."""
 
@@ -84,7 +123,10 @@ class GitWorktreeReader:
     """``git worktree list --porcelain`` in one repository; nothing else."""
 
     def __init__(self, runner: CommandRunner | None = None, timeout: float = GIT_TIMEOUT_SECONDS) -> None:
-        self._runner = runner if runner is not None else BoundedCommandRunner(MAX_REPLY_BYTES, git_environment())
+        if runner is None:
+            env = git_environment()
+            runner = ResolvedGitRunner(BoundedCommandRunner(MAX_REPLY_BYTES, env), env)
+        self._runner = runner
         self._timeout = timeout
 
     def read(self, repo_path: str) -> Reply:
@@ -123,7 +165,8 @@ class TopologyDiscovery:
             bundled = Path("/Applications/Orca.app/Contents/Resources/bin/orca")
             if bundled.is_file() and environ is None:
                 cli_path = str(bundled)
-        inner = runner if runner is not None else BoundedCommandRunner(MAX_REPLY_BYTES, env)
+        inner = (runner if runner is not None
+                 else AbsoluteExecutableRunner(BoundedCommandRunner(MAX_REPLY_BYTES, env)))
 
         def executable() -> str:
             return resolve_cli(cli_path, env)

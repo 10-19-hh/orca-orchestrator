@@ -1,0 +1,60 @@
+# RED - module test_studio_r2_e, HEAD caa42ce + working tree, exit 1
+test_every_finding_has_a_row_with_tests_files_and_limits (test_studio_r2_e.EvidenceTest.test_every_finding_has_a_row_with_tests_files_and_limits) ... FAIL
+test_pseudonyms_are_not_called_anonymous (test_studio_r2_e.EvidenceTest.test_pseudonyms_are_not_called_anonymous) ... ERROR
+test_published_evidence_holds_no_host_paths (test_studio_r2_e.EvidenceTest.test_published_evidence_holds_no_host_paths) ... ok
+test_the_named_test_classes_exist (test_studio_r2_e.EvidenceTest.test_the_named_test_classes_exist) ... FAIL
+test_the_r01_r22_tests_still_exist (test_studio_r2_e.EvidenceTest.test_the_r01_r22_tests_still_exist) ... ok
+test_the_review_is_kept_as_a_separate_source (test_studio_r2_e.EvidenceTest.test_the_review_is_kept_as_a_separate_source) ... ok
+test_a_relative_executable_is_never_started (test_studio_r2_e.ExecutableBoundaryTest.test_a_relative_executable_is_never_started) ... FAIL
+test_another_executable_or_command_is_refused (test_studio_r2_e.ExecutableBoundaryTest.test_another_executable_or_command_is_refused) ... ok
+test_git_is_resolved_from_absolute_path_entries_only (test_studio_r2_e.ExecutableBoundaryTest.test_git_is_resolved_from_absolute_path_entries_only) ... ERROR
+test_the_default_git_reader_starts_the_resolved_path (test_studio_r2_e.ExecutableBoundaryTest.test_the_default_git_reader_starts_the_resolved_path) ... ERROR
+test_timeout_and_output_limits_with_real_processes (test_studio_r2_e.ExecutableBoundaryTest.test_timeout_and_output_limits_with_real_processes) ... ok
+test_a_credential_in_a_public_name_is_not_published (test_studio_r2_e.ShareableByDefaultTest.test_a_credential_in_a_public_name_is_not_published) ...
+test_demo_is_synthetic (test_studio_r2_e.ShareableByDefaultTest.test_demo_is_synthetic) ... ERROR
+test_local_detail_is_explicit_and_labelled (test_studio_r2_e.ShareableByDefaultTest.test_local_detail_is_explicit_and_labelled) ... ERROR
+test_names_and_branches_are_withheld_by_default (test_studio_r2_e.ShareableByDefaultTest.test_names_and_branches_are_withheld_by_default) ... FAIL
+test_the_command_line_asks_for_local_names_explicitly (test_studio_r2_e.ShareableByDefaultTest.test_the_command_line_asks_for_local_names_explicitly) ... FAIL
+test_the_preview_feed_is_local_detail (test_studio_r2_e.ShareableByDefaultTest.test_the_preview_feed_is_local_detail) ... ERROR
+test_user_names_and_paths_are_not_published_in_either_profile (test_studio_r2_e.ShareableByDefaultTest.test_user_names_and_paths_are_not_published_in_either_profile) ...
+test_every_string_slot_is_closed_to_a_canary (test_studio_r2_e.ValuePolicyTest.test_every_string_slot_is_closed_to_a_canary)
+test_private_and_unknown_fields_never_leave (test_studio_r2_e.ValuePolicyTest.test_private_and_unknown_fields_never_leave) ... ERROR
+test_raw_saving_is_refused_before_any_query (test_studio_r2_e.ValuePolicyTest.test_raw_saving_is_refused_before_any_query) ... ok
+FileNotFoundError: [Errno 2] No such file or directory: '<path>'
+AttributeError: module 'orca_orchestrator.topology.discovery' has no attribute 'resolve_git'
+AttributeError: module 'orca_orchestrator.topology.discovery' has no attribute 'ResolvedGitRunner'
+KeyError: 'disclosure'
+TypeError: topology_document() got an unexpected keyword argument 'detail'
+KeyError: 'disclosure'
+TypeError: topology_document() got an unexpected keyword argument 'detail'
+TypeError: topology_document() got an unexpected keyword argument 'detail'
+TypeError: topology_document() got an unexpected keyword argument 'detail'
+TypeError: topology_document() got an unexpected keyword argument 'detail'
+TypeError: topology_document() got an unexpected keyword argument 'detail'
+TypeError: topology_document() got an unexpected keyword argument 'detail'
+TypeError: topology_document() got an unexpected keyword argument 'detail'
+TypeError: topology_document() got an unexpected keyword argument 'detail'
+TypeError: topology_document() got an unexpected keyword argument 'detail'
+TypeError: topology_document() got an unexpected keyword argument 'detail'
+TypeError: topology_document() got an unexpected keyword argument 'detail'
+TypeError: topology_document() got an unexpected keyword argument 'detail'
+TypeError: topology_document() got an unexpected keyword argument 'detail'
+TypeError: topology_document() got an unexpected keyword argument 'detail'
+TypeError: topology_document() got an unexpected keyword argument 'detail'
+TypeError: topology_document() got an unexpected keyword argument 'detail'
+TypeError: topology_document() got an unexpected keyword argument 'detail'
+TypeError: topology_document() got an unexpected keyword argument 'detail'
+AssertionError: False is not true : (11, ['CE-11', 'OPEN', '', '', ''])
+AssertionError: 7 not greater than or equal to 8
+AssertionError: 'timed_out' != 'cli_missing'
+AssertionError: 'sk-synthetic-canary-0123456789abcdef' unexpectedly found in '{"schema": "orca-orchestrator/topology@2", "mode": "live", "demo": null, "observed_at": "2026-01-01T00:00:01Z", "sequence": 1, "runtime": {"he
+AssertionError: 'ghp_syntheticCanary0123456789abcdefABCDEF' unexpectedly found in '{"schema": "orca-orchestrator/topology@2", "mode": "live", "demo": null, "observed_at": "2026-01-01T00:00:01Z", "sequence": 1, "runtime":
+AssertionError: 'AKIASYNTHETICCANARY7' unexpectedly found in '{"schema": "orca-orchestrator/topology@2", "mode": "live", "demo": null, "observed_at": "2026-01-01T00:00:01Z", "sequence": 1, "runtime": {"health": "connecte
+AssertionError: 'xoxb-synthetic-canary-123456' unexpectedly found in '{"schema": "orca-orchestrator/topology@2", "mode": "live", "demo": null, "observed_at": "2026-01-01T00:00:01Z", "sequence": 1, "runtime": {"health": "
+AssertionError: 'glpat-syntheticCanary12345678' unexpectedly found in '{"schema": "orca-orchestrator/topology@2", "mode": "live", "demo": null, "observed_at": "2026-01-01T00:00:01Z", "sequence": 1, "runtime": {"health":
+AssertionError: 'password-is-synthetic-canary' unexpectedly found in '{"schema": "orca-orchestrator/topology@2", "mode": "live", "demo": null, "observed_at": "2026-01-01T00:00:01Z", "sequence": 1, "runtime": {"health": "
+AssertionError: '0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f' unexpectedly found in '{"schema": "orca-orchestrator/topology@2", "mode": "live", "demo": null, "observed_at": "2026-01-01T00:00:01Z", "sequence": 1, "ru
+AssertionError: 'plain-branch' unexpectedly found in '{"schema": "orca-orchestrator/topology@2", "mode": "live", "demo": null, "observed_at": "2026-01-01T00:00:01Z", "sequence": 1, "runtime": {"health": "connected", "con
+AssertionError: 'plain-branch' unexpectedly found in '{\n  "schema": "orca-orchestrator/topology@2",\n  "mode": "live",\n  "demo": null,\n  "observed_at": "2026-01-01T00:00:01Z",\n  "sequence": 1,\n  "runtime": {\n    "h
+Ran 21 tests in 11.304s
+FAILED (failures=12, errors=24)

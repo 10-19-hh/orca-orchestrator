@@ -134,12 +134,10 @@ _BLOB = re.compile(r"(?:^|[^0-9A-Za-z])(?:[0-9a-fA-F]{32,}|(?=[0-9A-Za-z_-]*[0-9
                    r"(?=[0-9A-Za-z_-]*[a-z])[0-9A-Za-z_]{32,})")
 
 
-def looks_secret(value: str, *, identifier: bool = False) -> bool:
-    """Best effort: some credential shapes. A pass does not mean a value is not secret, so nothing relies on it alone.
+def looks_secret(value: str) -> bool:
+    """Best effort: some credential shapes. A pass does not mean a value is not secret, so nothing relies on it alone."""
 
-    ``identifier`` values may be long hex IDs by design; only labelled credential shapes are refused there."""
-
-    return bool(_SECRET.search(value) or not identifier and _BLOB.search(value))
+    return bool(_SECRET.search(value) or _BLOB.search(value))
 
 
 def _label(value: str | None, *, branch: bool = False) -> str | None:
@@ -255,7 +253,7 @@ def _worktree_id(value: str, mode: str) -> str | None:
         return None  # the host is not known: the row belongs to no room
     # A local worktree identity key is public in its path-free shape; it is the one ID that joins across modes.
     if mode == "demo" or (re.fullmatch(r"(?:wt2:local:[a-zA-Z0-9_-]{1,64}|loc:[0-9a-f]{16,32})", value)
-                          and not looks_secret(value.rpartition(":")[2], identifier=True)):
+                          and not looks_secret(value.rpartition(":")[2])):
         return value
     return _opaque("worktree", value, mode)
 

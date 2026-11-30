@@ -16,5 +16,5 @@
 | N09 | CE-09 | FIXED | `N09PlacementTest` (7) | `tracker._wkey`·`_sessions`, `document._placement` | 미확정 세션은 `worktree_id: null` |
 | N10 | CE-10 | FIXED | `test_studio_r2_c.N10OpenPanelTest` | `tracker.decide_intent`·`_open_place` | 세션이 잠든 pane과 닫힌 pane은 이 조회로 구별할 수 없음 |
 | N11 | CE-11 | FIXED | `test_studio_r2_d.VersionTest`·`SchemaTest`·`NamespaceTest`·`ModeGoldenTest`. RED는 CE-11(같은 이름·다른 의미)과 `red-d.log`(계약 모듈 부재). 스키마는 외부 `jsonschema`로 교차 확인 | `topology-v2.schema.json`, `topology/contract.py`, `document.py`, `workspace-topology-v2.md` | v1 변환 없음. 로컬 `worktree_id`는 모드 사이에서 같다 |
-| N12 | 재검수 보고 §2 | OPEN | | | |
-| N13 | CE-13 | OPEN | | | |
+| N12 | 재검수 보고 §2 | FIXED | `test_studio_r2_e.EvidenceTest`, `red-*.log`·`green-*.log`, `topology_v2_modes`(직접 작성한 기대값), `every_string_slot` 전수 주입 | `tests/test_studio_r2_*.py`, `tests/json_schema_mini.py`, `docs/studio-r2/evidence/` | RED 일부는 새 필드·모듈이 없어서 난 오류다. 결함 자체의 재현은 같은 번호의 CE가 근거다 |
+| N13 | CE-13 | FIXED | RED `red-e.log` → GREEN `green-e.log`, `test_studio_r2_e.ShareableByDefaultTest`·`ValuePolicyTest`·`ExecutableBoundaryTest` | `document.py`(disclosure·`looks_secret`), `discovery.resolve_git`·`AbsoluteExecutableRunner`, `feed.py`, `__main__.py` | 공개 ID는 결정적 가명. 지정된 실행 파일은 신뢰하고 검증하지 않음. 정규식은 비밀 제거를 보장하지 않음 |
