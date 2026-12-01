@@ -17,3 +17,22 @@ python -m unittest test_yard_app.YardScreenTest.test_resize_places_bubble_in_the
 ```
 
 기준선 결과는 2개 시험에서 실패 기록 6개(하위 사례 포함), 종료 코드 1이었다. 별도 baseline archive에서는 두 전달 순서와 후속 tick을 대조했다. 결정론적 시험은 한정된 구간에서만 YardView.size를 지정한다. 실제 terminal resize는 기존 test_resize_keeps_targets_inside_and_clickable가 맡는다.
+
+## 보완 시험과 프로브
+
+| 시나리오 | `91034c7` | `2c2ce38` |
+|---|---|---|
+| 실제 resize 30×12 → 120×36 → 34×12 → 31×12(두 번) → 100×30 → 36×12, 타이머 정지 | 오른쪽 끝 30 > 28, 34 > 32, 36 > 34 | 모두 안쪽, 폭은 현재 크기로 다시 계산한 값과 같음 |
+| Screen 먼저, View 폭 30(같은 크기 두 번) → 100 | 폭 36 ≠ 30 (2회) | 30, 30, 36. 일반 프레임은 글을 다시 만들지 않음 |
+
+```powershell
+$env:PYTHONUTF8='1'; $env:PYTHONPATH='src;tests'
+python -m unittest test_yard_app.YardScreenTest.test_bubble_is_sized_for_the_current_width_after_a_real_resize test_yard_app.YardScreenTest.test_bubble_width_follows_the_view_when_the_screen_resizes_first
+# 저장소 루트. 종료 코드가 아니라 출력한 관측값을 비교한다. 기준선 사본에서도 그대로 실행된다.
+python docs/yard-resize-fix/probes/real_resize.py
+python docs/yard-resize-fix/probes/stale_width.py
+```
+
+첫 시험은 처음에 높이 24로 써서 `91034c7`에서도 통과했다. 스크롤바가 생기지 않는 조건이었고, 실제 재현 조건인 12로 고쳐 RED를 확인했다.
+
+`real_resize.py`는 `size`를 바꿔치기하지 않는다. `single`·`same`·`tiny`·`text`는 `resize_terminal`, `burst`는 Resize 메시지 5개를 기다리지 않고 보낸다. 프로브 안의 `pause`는 이벤트 처리를 기다리는 것이며 시간 지연이 아니다.

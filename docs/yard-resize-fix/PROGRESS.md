@@ -11,3 +11,13 @@
 | 다음 단계 | 독립 검수자가 REPRODUCTION 절차로 기준선 RED와 수정본 GREEN을 비교한다. Worker Dispatch Gate는 CLOSED다. |
 
 [원인 분석](ROOT_CAUSE.md) · [재현 절차](REPRODUCTION.md) · [수정 내용](IMPLEMENTATION.md) · [시험 결과](VERIFICATION.md)
+
+## 보완 작업
+
+| 항목 | 기록 |
+|---|---|
+| 브랜치 | `fix/yard-resize-r2`, 별도 워크트리. `fix/yard-resize`(`91034c7`)와 그 워크트리는 변경하지 않음 |
+| 기준 | 공개 main `41a50d6b9145ec820e59d7bbd81f10c7b2ae8fce` → `91034c7e8e6a240f72c06d8e1b4411240f236dc1` |
+| 관계 | 앞선 수정의 작성 세션과 다른 세션이 RED·GREEN을 다시 확인했고, 남은 결함을 고쳤다. **보완 커밋에 대해서는 이 세션이 작성자다** |
+| 제품 수정과 시험 | `2c2ce38fc6ea27a88312f4d2b709471cd9158bf9` |
+| push·병합 | 하지 않음. Worker Dispatch Gate CLOSED |
