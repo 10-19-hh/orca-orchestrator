@@ -78,6 +78,14 @@ Orca Orchestrator does not try to automate everything. It makes each step tracea
   Detail console, demo scene <code>--demo-results failed</code>: T-1 failed its <code>unit-tests</code> check, so T-2 waits and approval is blocked.
 </sub></p>
 
+### Orchestration graph (G1, experimental)
+
+`python -m orca_orchestrator.graph` turns a task plan and its recorded results into one read-only graph document, `orchestrator-graph@1` ([contract](docs/graph-foundation/g1-contract.md)). It is merged into `main`, but its **independent review has not been recorded yet**.
+
+- **What it shows.** Requirements, tasks, checks, current evidence, approval state, declared and changed paths, and recorded execution attempts. It includes task order, what each waiting task waits on, and which tasks a change may affect.
+- **What it does not do.** It projects verdicts the core has already made. It never runs checks, records approvals, starts Workers or queries Orca, and it writes only to standard output.
+- **What it leaves out.** It does not link tasks to agent sessions, keep past evidence versions, or represent independent reviews. These are marked unavailable rather than guessed. File names are hidden unless you pass `--include-paths`; check that output before sharing it.
+
 ### Workspace observability (Phase 2.7, experimental)
 
 Phase 2.7 is merged into `main`, but its independent review gate remains **BLOCKED**. The last [independent review](https://github.com/10-19-hh/orca-orchestrator/blob/ebbeb6edf78c96f9b797e0a6505705e9e0174788/docs/studio-r2/evidence/independent-review/REPORT_ORIGINAL.md) returned *REMEDIATION REQUIRED* for this code. Candidate fixes are on [`fix/studio-r2`](https://github.com/10-19-hh/orca-orchestrator/tree/fix/studio-r2); they are not merged and await independent re-review. Live acceptance has not been run (see [Development status](#development-status)).
@@ -295,6 +303,17 @@ Run `python -m orca_orchestrator` in an Orca terminal tab. It runs only `status 
 
 The verified CLI version is Orca 1.4.264. The project notes also report an earlier read-only `--once` check in an Orca 1.4.268 terminal on macOS, which the screen labels as an unverified version. Live mode was not re-run for this README update. All screenshots in this README come from demo mode; no live-session screenshot is published.
 
+### Orchestration graph
+
+```bash
+python -m orca_orchestrator.graph --demo approved                  # text summary of bundled synthetic records
+python -m orca_orchestrator.graph --demo failed --task T-2         # what T-2 waits on
+python -m orca_orchestrator.graph --demo changed --json            # orchestrator-graph@1 JSON
+python -m orca_orchestrator.graph --tasks plan.json --results results.json --repo . --json
+```
+
+Experimental; independent review pending. With `--tasks`, it reads the local plan, results and Git state. A plan that cannot be read exits with code 2.
+
 ### Topology and office preview
 
 ```bash
@@ -326,6 +345,7 @@ Status as of 2026-12-01. *Implemented* means implemented on `main` and covered b
 | Evidence and approval flow | Implemented | `main` | Approval is always manual |
 | Read-only Orca status adapter | Implemented | `main` | Targets the Orca 1.4.264 CLI |
 | Snapshot contract (`snapshot@1`) | Implemented | `main` | Live Worker observation is `not_implemented` |
+| Orchestration graph (`orchestrator-graph@1`, G1) | Experimental | `main` | Read-only projection of core verdicts; independent review pending |
 | Pixel yard and detail console | Preview | `main` | Interactive use inside a real Orca tab not yet confirmed |
 | Claude worker integration | Blocked | `main` | Command builder and lifecycle model are tested with fakes. One separately approved experiment run was PARTIAL. No send path exists. |
 | Codex worker integration | Blocked | `main` | Command builder only; the Codex experiment (4-C) is on hold |
@@ -355,6 +375,7 @@ There are two tracks. Order follows the project documents, and no dates are comm
 
 **Orchestration track** ([PRD v0.3](docs/PRD.md))
 
+- **Graph G1: independent review** of the read-only orchestration graph, before later graph work builds on it.
 - **Phase 2: real Worker validation.** Real Worker runs happen only after experiment 4-A passes and each run gets its own approval. That covers the remaining Claude checks and Codex 4-C, followed by the feasibility gate. This phase also adds a state store, reconciliation, idempotency and sequential execution.
 - **Phase 3: PRD-driven MVP.** Requirement IDs and a task graph from a PRD, evidence per requirement, independent cross-review and final approval, all end to end.
 - **Phase 4: evaluation.** Real usage observation, routing comparison, and cost, success-rate and intervention metrics.
@@ -369,6 +390,7 @@ src/orca_orchestrator/
   console/      Textual console, pixel yard and office preview (optional `tui` extra)
   fixtures/     recorded and example Orca responses, demo plans and results
   verify.py, flow.py, review.py, handoff.py, preflight.py   CLI entry points
+  graph/        experimental read-only orchestration graph, orchestrator-graph@1 JSON
   topology/     experimental read-only workspace discovery, tracker, topology@1 JSON
   snapshot_document.py                                      snapshot@1 JSON
 tests/          unittest suite (fake Orca runner, temporary Git repositories)
@@ -387,6 +409,8 @@ Most project documents are in Korean.
 | [docs/PRD.md](docs/PRD.md) | Product requirements v0.3: target architecture (§02), feasibility gate (§07), roadmap (§08) |
 | [docs/orca_agent_orchestrator_PRD_v0.1.md](docs/orca_agent_orchestrator_PRD_v0.1.md) | Original PRD v0.1 |
 | [docs/snapshot-v1.md](docs/snapshot-v1.md) | `snapshot@1` JSON contract |
+| [docs/graph-foundation/g1-contract.md](docs/graph-foundation/g1-contract.md) | `orchestrator-graph@1` contract (experimental) |
+| [docs/graph-foundation/g1-implementation-report.md](docs/graph-foundation/g1-implementation-report.md) | Implementer record for G1 (not an independent verdict) |
 | [docs/ORCA_STUDIO_HANDOFF.md](docs/ORCA_STUDIO_HANDOFF.md) | Orca Studio Living Workspace plan and approval boundaries |
 | [design/orca-studio/art-direction/SPEC.md](design/orca-studio/art-direction/SPEC.md) | Phase 2 art direction specification |
 | [design/orca-studio/](design/orca-studio/) | Concept renders and studies; open `index.html` locally in a browser |
@@ -410,6 +434,7 @@ Phase 2.7 (experimental; review gate BLOCKED):
 - **Usage is unknown.** Quota and usage are not integrated and are always shown as unknown.
 - **Version coverage.** Responses are parsed against the Orca 1.4.264 CLI. Other versions are labeled unverified.
 - **Terminal UI.** The console's colors, half-block alignment and mouse input have not yet been confirmed by hand inside a real Orca tab. The UI text is Korean only.
+- **Orchestration graph limits.** Not independently reviewed. It was checked on synthetic inputs; real user plans, Windows paths and large plans have not been tested. It does not read its input files atomically.
 - **Read-only topology limits.** Real session ends, identity after restart or reconnect, detailed work state, event streams and the link between Workers and sessions were not confirmed against Orca. Those fields stay `unknown` or `not_implemented`. Known defects: long runs accumulate session and seat records without a limit, replaced conversations can leave duplicate desks, and some sessions are shown in the wrong state or room. See the [finding matrix](https://github.com/10-19-hh/orca-orchestrator/blob/ebbeb6edf78c96f9b797e0a6505705e9e0174788/docs/studio-r2/FINDING_MATRIX.md).
 - **Studio renderer.** The current previews are terminal renderers. There is no production art and no GUI application.
 
@@ -417,7 +442,7 @@ Phase 2.7 (experimental; review gate BLOCKED):
 
 There is no separate contributing guide yet.
 
-- **Large changes** (new features, architecture, data contracts such as `snapshot@1` or `topology@1`): open an issue to discuss the change before sending a pull request.
+- **Large changes** (new features, architecture, data contracts such as `snapshot@1`, `orchestrator-graph@1` or `topology@1`): open an issue to discuss the change before sending a pull request.
 - **Small changes** (bug fixes, documentation fixes and clarifications): pull requests are welcome directly.
 
 Keep the project's safety boundaries in place. That means no code path that dispatches Workers without the existing gate and approvals, no committed credentials, and no machine-specific paths in documents or fixtures.

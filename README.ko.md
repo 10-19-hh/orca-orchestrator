@@ -928,6 +928,23 @@ Worker 작업 전송에는 실제 실행 경로의 구독 인증, 구독 외 과
 
 [PRD v0.3](docs/PRD.md)에 현재 구현 경계와 인수 조건을 정리했습니다. `COORDINATOR` 연동을 제품 코드에서 개발하고 로컬 테스트로 검증합니다. 실제 Worker 실행 예시는 해당 경로를 검증하고 별도 승인을 받은 뒤 추가합니다.
 
+## Orchestration Graph (G1, 실험적)
+
+`python -m orca_orchestrator.graph`는 작업 계획과 저장된 결과에 대한 Core 판정을 `orchestrator-graph@1` 문서 하나로 보여 줍니다. `main`에 병합됐지만 **독립 검수 기록은 아직 없습니다**. 계약은 [g1-contract.md](docs/graph-foundation/g1-contract.md), 실행자 검증 기록은 [g1-implementation-report.md](docs/graph-foundation/g1-implementation-report.md)에 있습니다.
+
+```powershell
+python -m orca_orchestrator.graph --demo approved                  # 내장 합성 기록의 텍스트 요약
+python -m orca_orchestrator.graph --demo failed --task T-2         # T-2가 기다리는 작업
+python -m orca_orchestrator.graph --demo changed --json            # orchestrator-graph@1 JSON
+python -m orca_orchestrator.graph --tasks plan.json --results results.json --repo . --json
+```
+
+- 요구사항, 작업, 검증, 현재 증거, 승인 상태, 선언·변경 경로, 실행 기록과 작업 순서, 대기 이유, 변경의 영향 후보를 보여 줍니다.
+- 검증 실행, 승인 기록, Worker 실행, Orca 조회를 하지 않고 표준 출력에만 씁니다.
+- 작업과 에이전트 세션의 연결, 과거 증거 이력, 독립 리뷰 관계는 제공하지 않으며 추정하지 않습니다.
+- 파일 이름은 기본으로 숨깁니다. `--include-paths` 출력은 공유하기 전에 확인해 주세요.
+- 읽을 수 없는 계획은 종료 코드 2를 반환합니다. 합성 입력으로만 확인했으며 실제 사용자 계획, Windows 경로, 큰 계획은 확인하지 않았습니다.
+
 ## Orca Studio 디자인 검토
 
 [디자인 인덱스](design/orca-studio/index.html)를 브라우저에서 로컬 파일로 열면 Hero, A/B/C 콘셉트, 캐릭터·환경·상태 시안을 볼 수 있습니다. 시안은 Snapshot 픽스처를 사용하며 최종 승인된 아트나 실행 가능한 Studio 앱은 아직 없습니다. 현재 방향과 후속 단계의 승인 기준은 [Orca Studio 인계 문서](docs/ORCA_STUDIO_HANDOFF.md)에 있습니다.
@@ -981,7 +998,7 @@ Phase 2.7-R 변경과 실행자 검증 범위는 [재검수 기록](docs/ORCA_ST
 
 별도 기여 가이드는 아직 없습니다.
 
-- **큰 변경**(새 기능, 아키텍처, `snapshot@1`·`topology@1` 같은 데이터 계약): Pull Request 전에 Issue에서 먼저 논의해 주세요.
+- **큰 변경**(새 기능, 아키텍처, `snapshot@1`·`orchestrator-graph@1`·`topology@1` 같은 데이터 계약): Pull Request 전에 Issue에서 먼저 논의해 주세요.
 - **작은 변경**(버그 수정, 문서 수정·보완): Pull Request를 바로 보내도 됩니다.
 
 다음 안전 경계는 유지해야 합니다.
