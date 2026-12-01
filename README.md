@@ -78,13 +78,13 @@ Orca Orchestrator does not try to automate everything. It makes each step tracea
   Detail console, demo scene <code>--demo-results failed</code>: T-1 failed its <code>unit-tests</code> check, so T-2 waits and approval is blocked.
 </sub></p>
 
-### On the development branch
+### Workspace observability (Phase 2.7, experimental)
 
-The [`phase-2.7-living-workspace`](https://github.com/10-19-hh/orca-orchestrator/tree/phase-2.7-living-workspace) branch adds workspace observability. It is **not merged into `main`**, and its independent review gate is currently **BLOCKED** (see [Development status](#development-status)).
+Phase 2.7 is merged into `main`, but its independent review gate remains **BLOCKED**. The last [independent review](https://github.com/10-19-hh/orca-orchestrator/blob/ebbeb6edf78c96f9b797e0a6505705e9e0174788/docs/studio-r2/evidence/independent-review/REPORT_ORIGINAL.md) returned *REMEDIATION REQUIRED* for this code. Candidate fixes are on [`fix/studio-r2`](https://github.com/10-19-hh/orca-orchestrator/tree/fix/studio-r2); they are not merged and await independent re-review. Live acceptance has not been run (see [Development status](#development-status)).
 
 - **Workspace topology (`topology@1`).** Read-only discovery of the repositories, worktrees, tabs, terminal panes and agent sessions that Orca and Git report. It is exported as JSON with paths, terminal handles, titles and conversation text left out.
-- **Session identity and lifecycle tracking.** A tracker follows sessions across polls. A session that disappears is marked `missing` or `unknown` instead of being dropped, and is meant to count as ended only on explicit evidence. The independent review found cases where the current code breaks this rule, so this is still work in progress.
-- **Live / Recorded / Demo sources.** *Live* polls the running Orca read-only and is the only source that reflects real sessions. *Recorded* replays previously saved responses. *Demo* plays 18 synthetic scenes. Recorded and Demo output is never evidence of current live state.
+- **Session identity and lifecycle tracking.** A tracker follows sessions across polls. A session that disappears is marked `missing` or `unknown` instead of being dropped, and only the synthetic demo ever marks one as ended: Orca does not report session ends. The independent review found identity, retention and host-scope defects in this tracker, so do not rely on it yet.
+- **Live / Recorded / Demo sources.** *Live* polls the running Orca read-only and is the only source that reflects real sessions. *Recorded* replays previously saved responses. *Demo* plays 20 synthetic scenes. Recorded and Demo output is never evidence of current live state.
 - **Topology Preview.** An experimental office view with one room per worktree, and one desk and one mascot per observed session.
 
 ## Orca Studio
@@ -94,10 +94,10 @@ Orca Studio aims to be a pixel-art workspace that grows with your development en
 | Piece | Where | Status |
 | --- | --- | --- |
 | Pixel yard TUI with two fixed mascots | `main` | Preview |
-| Topology Preview: one room per worktree, a desk and mascot per session | development branch | Preview; review gate BLOCKED |
+| Topology Preview: one room per worktree, a desk and mascot per session | `main` | Preview; review gate BLOCKED |
 | Code-drawn concept renders, character and state studies | `main`, [`design/orca-studio/`](design/orca-studio/) | Exploratory, not final art |
-| Living Workspace layout studies and specifications | development branch | Awaiting review |
-| Master concept art: Concept C, Walnut Developer Studio | development branch | Candidates, none approved |
+| Living Workspace layout studies and specifications | `main` | Awaiting review |
+| Master concept art: Concept C, Walnut Developer Studio | `main` | Candidates, none approved |
 | Interactive GUI (React, TypeScript, PixiJS) | none yet | Planned |
 
 <p align="center">
@@ -105,7 +105,7 @@ Orca Studio aims to be a pixel-art workspace that grows with your development en
        alt="Pixel-art office with four desks. Two mascots sit working at their desks, one Codex mascot shows an attention mark, and one Claude mascot idles in the shared area. A side panel lists the room and its four sessions.">
 </p>
 <p align="center"><sub>
-  Topology Preview from the development branch (<code>3d59272</code>), synthetic DEMO scene <code>four-sessions</code>. These are not real sessions.<br>
+  Topology Preview, captured before the merge at commit <code>3d59272</code>, synthetic DEMO scene <code>four-sessions</code>. These are not real sessions.<br>
   Two sessions report work and sit at their desks, one waits for the user (<code>!</code>), and one is idle in the shared area. Its seat stays reserved.
 </sub></p>
 
@@ -114,13 +114,13 @@ Orca Studio aims to be a pixel-art workspace that grows with your development en
 | Development environment | Studio representation | Status |
 | --- | --- | --- |
 | Repository | Studio | Recorded in `topology@1`; no studio-level view yet |
-| Git worktree | Room | Development preview: one office per worktree, switched with `[` and `]` |
+| Git worktree | Room | Preview: one office per worktree, switched with `[` and `]` |
 | Orca tab | Area inside a room | Planned: tabs are recorded in `topology@1` but not drawn |
-| Observed agent session | Workstation (desk) and mascot | Development preview: a seat stays fixed for the session's lifetime |
-| Codex session | Codex mascot | Development preview |
-| Claude session | Claude mascot | Development preview |
-| Session with an unknown provider | Grey mascot | Development preview |
-| Plain terminal | Never a mascot | Development preview |
+| Observed agent session | Workstation (desk) and mascot | Preview: a seat stays fixed for the session's lifetime |
+| Codex session | Codex mascot | Preview |
+| Claude session | Claude mascot | Preview |
+| Session with an unknown provider | Grey mascot | Preview |
+| Plain terminal | Never a mascot | Preview |
 
 On `main`, the pixel yard always has exactly one Codex mascot and one Claude mascot. They reflect local task state, not live agent sessions.
 
@@ -132,13 +132,13 @@ On `main`, the pixel yard always has exactly one Codex mascot and one Claude mas
 - **Visualization is read-only.** The studio never types into terminals, starts or stops sessions, or dispatches work.
 
 > [!NOTE]
-> These are design rules. The independent review of the development branch found places where the current topology core does not yet follow them. Examples are treating a pseudo-terminal exit or a removed worktree as the end of a session. The fixes are tracked as Phase 2.7-R.
+> These are design rules. The independent review found places where the topology core on `main` does not yet follow them. Examples are a replaced conversation leaving extra desks behind, records growing without a limit, a session being placed in a local room without host evidence, and the meaning of `topology@1` changing under the same version. The [finding matrix](https://github.com/10-19-hh/orca-orchestrator/blob/ebbeb6edf78c96f9b797e0a6505705e9e0174788/docs/studio-r2/FINDING_MATRIX.md) on the fix branch tracks them as N01–N13.
 
 ### Art direction
 
 Phase 2 explored three code-drawn concepts (A, B and C) along with character, environment and state studies. They are kept as records in [`design/orca-studio/`](design/orca-studio/) and are **not final art**. An earlier commit message calls Concept A approved, but the later [Studio handoff](docs/ORCA_STUDIO_HANDOFF.md) supersedes that.
 
-The Living Workspace direction on the development branch is a cozy isometric developer office. **Concept C, Walnut Developer Studio**, is the working default for the master concept art: warm greige walls, dark walnut desks, an oak floor and a central desk cluster. The current candidates are AI-generated images kept on the development branch ([art-track notes](https://github.com/10-19-hh/orca-orchestrator/blob/phase-2.7-living-workspace/design/orca-studio/art-track/phase-2.8-a/README.md)). None is approved, and a revised C v3 is the next step. No production assets exist yet.
+The Living Workspace direction is a cozy isometric developer office. **Concept C, Walnut Developer Studio**, is the working default for the master concept art: warm greige walls, dark walnut desks, an oak floor and a central desk cluster. The current candidates are AI-generated images ([art-track notes](design/orca-studio/art-track/phase-2.8-a/README.md)). None is approved, and a revised C v3 is the next step. No production assets exist yet.
 
 ## Architecture
 
@@ -170,7 +170,7 @@ flowchart LR
 
 The dispatch gate is closed by default, and this build has no code path that sends `worker-start`.
 
-### Development branch additions
+### Workspace topology (`main`, experimental)
 
 ```mermaid
 flowchart LR
@@ -295,17 +295,16 @@ Run `python -m orca_orchestrator` in an Orca terminal tab. It runs only `status 
 
 The verified CLI version is Orca 1.4.264. The project notes also report an earlier read-only `--once` check in an Orca 1.4.268 terminal on macOS, which the screen labels as an unverified version. Live mode was not re-run for this README update. All screenshots in this README come from demo mode; no live-session screenshot is published.
 
-### Development branch preview
+### Topology and office preview
 
 ```bash
-git switch phase-2.7-living-workspace                         # not merged; review gate BLOCKED
-python -m orca_orchestrator.topology --list                   # 18 synthetic scenes
+python -m orca_orchestrator.topology --list                   # 20 synthetic scenes
 python -m orca_orchestrator.topology --demo three-worktrees --text
 python -m orca_orchestrator --topology-preview --demo         # interactive office preview; n = next step
 python -m orca_orchestrator --topology-preview --demo --once  # text summary of the 11-step demo timeline
 ```
 
-The branch also has live modes: `topology --live` and `--topology-preview` without `--demo`. Both poll Orca read-only. They were not run for this README update. The branch is changing quickly, so check its own documents for the current options.
+These are experimental; the review gate is BLOCKED. There are also live modes: `topology --live` and `--topology-preview` without `--demo`. Both poll Orca read-only. They were not run for this README update. Saving raw Orca responses is not supported.
 
 ### Running tests
 
@@ -317,7 +316,7 @@ The suite uses a fake Orca runner, bundled fixtures, local subprocesses and temp
 
 ## Development status
 
-Status as of 2026-11-29. *Implemented* means implemented on `main` and covered by local tests. It does not mean production-ready.
+Status as of 2026-12-01. *Implemented* means implemented on `main` and covered by local tests. It does not mean production-ready.
 
 | Area | Status | Branch | Notes |
 | --- | --- | --- | --- |
@@ -331,14 +330,14 @@ Status as of 2026-11-29. *Implemented* means implemented on `main` and covered b
 | Claude worker integration | Blocked | `main` | Command builder and lifecycle model are tested with fakes. One separately approved experiment run was PARTIAL. No send path exists. |
 | Codex worker integration | Blocked | `main` | Command builder only; the Codex experiment (4-C) is on hold |
 | Usage and quota tracking | Planned | none | Always shown as unknown |
-| Workspace topology (`topology@1`) | Experimental | development | Feasibility audit result: partially feasible |
-| Living Workspace preview | Preview | development | Synthetic demo and read-only live polling |
-| Session lifecycle reliability (Phase 2.7-R) | Blocked | development | Independent review gate BLOCKED. Fixes are in progress and a re-review is pending. |
+| Workspace topology (`topology@1`) | Experimental | `main` | Feasibility audit result: partially feasible |
+| Living Workspace preview | Preview | `main` | Synthetic demo and read-only live polling; live acceptance not run |
+| Session lifecycle reliability (Phase 2.7-R / R2) | Blocked | `main`; fixes on `fix/studio-r2` | Last independent review: REMEDIATION REQUIRED. Fixes are unmerged and await independent re-review. |
 | Production pixel-art assets | Planned | none | Concept candidates are not approved |
 | React/PixiJS GUI | Planned | none | No frontend code yet |
 | PRD-driven orchestration MVP | Planned | none | PRD parsing, cross-review and end-to-end execution |
 
-Passing tests on the development branch do not lift the BLOCKED gate. Only an independent re-review can.
+Neither the merge nor passing tests lift the BLOCKED gate. Only an independent re-review can.
 
 ## Roadmap
 
@@ -346,8 +345,8 @@ There are two tracks. Order follows the project documents, and no dates are comm
 
 **Studio track**
 
-1. **Phase 2.7-R: session identity and lifecycle reliability.** Fix the defects from the independent review: session-end detection, identity across hosts and partial poll failures, freshness, and the boundaries for raw recordings and the read-only allow-list.
-2. Independent re-review of the topology core.
+1. **Phase 2.7-R2: session identity and lifecycle reliability.** Fix the defects from the independent review (N01–N13): session identity, bounded records and seats, host scope, observation order and a separate contract version. Candidate fixes are on [`fix/studio-r2`](https://github.com/10-19-hh/orca-orchestrator/tree/fix/studio-r2).
+2. Independent re-review of those fixes, then merge into `main`.
 3. Live acceptance testing, with real sessions being added and changing state.
 4. **Phase 2.8-A: Walnut Developer Studio art direction.** Produce Concept C v3 and get it approved.
 5. Production asset pipeline: modular environment and furniture assets, Claude and Codex sprite sheets.
@@ -367,17 +366,16 @@ src/orca_orchestrator/
   tasks/        task contract, progress, verification, flow, review, handoff, file locks
   orca/         Orca CLI adapter, command runners, Worker command contract, dispatch gate
   tui/          plain read-only screen, demo replay, snapshot collection
-  console/      Textual console and pixel yard (optional `tui` extra)
+  console/      Textual console, pixel yard and office preview (optional `tui` extra)
   fixtures/     recorded and example Orca responses, demo plans and results
   verify.py, flow.py, review.py, handoff.py, preflight.py   CLI entry points
+  topology/     experimental read-only workspace discovery, tracker, topology@1 JSON
   snapshot_document.py                                      snapshot@1 JSON
 tests/          unittest suite (fake Orca runner, temporary Git repositories)
 examples/       review_project, used in the walkthrough above
-docs/           PRD, snapshot contract, Studio handoff, README images
-design/         Orca Studio art direction, concept renders, studies
+docs/           PRD, snapshot and topology contracts, Studio handoff, README images
+design/         Orca Studio art direction, concept renders, studies, Living Workspace material
 ```
-
-The development branch adds `src/orca_orchestrator/topology/`, the office preview in `console/`, and Living Workspace design material under `design/orca-studio/`.
 
 ## Documentation
 
@@ -393,14 +391,16 @@ Most project documents are in Korean.
 | [design/orca-studio/art-direction/SPEC.md](design/orca-studio/art-direction/SPEC.md) | Phase 2 art direction specification |
 | [design/orca-studio/](design/orca-studio/) | Concept renders and studies; open `index.html` locally in a browser |
 
-On the development branch only:
+Phase 2.7 (experimental; review gate BLOCKED):
 
 | Document | Contents |
 | --- | --- |
-| [workspace-topology-v1.md](https://github.com/10-19-hh/orca-orchestrator/blob/phase-2.7-living-workspace/docs/workspace-topology-v1.md) | `topology@1` contract |
-| [workspace-topology-audit.md](https://github.com/10-19-hh/orca-orchestrator/blob/phase-2.7-living-workspace/docs/workspace-topology-audit.md) | What was confirmed against a real Orca install |
-| [ambient-agent-behavior.md](https://github.com/10-19-hh/orca-orchestrator/blob/phase-2.7-living-workspace/docs/ambient-agent-behavior.md) | How observations become mascot behavior |
-| [Living Workspace design package](https://github.com/10-19-hh/orca-orchestrator/blob/phase-2.7-living-workspace/design/orca-studio/living-workspace/README.md) | Layout, character, behavior and asset specifications |
+| [docs/workspace-topology-v1.md](docs/workspace-topology-v1.md) | `topology@1` contract |
+| [docs/workspace-topology-audit.md](docs/workspace-topology-audit.md) | What was confirmed against a real Orca install |
+| [docs/ambient-agent-behavior.md](docs/ambient-agent-behavior.md) | How observations become mascot behavior |
+| [Living Workspace design package](design/orca-studio/living-workspace/README.md) | Layout, character, behavior and asset specifications |
+| [docs/ORCA_STUDIO_PHASE_2_7_R.md](docs/ORCA_STUDIO_PHASE_2_7_R.md) | Implementer record for Phase 2.7-R (not an independent verdict) |
+| [Independent review report](https://github.com/10-19-hh/orca-orchestrator/blob/ebbeb6edf78c96f9b797e0a6505705e9e0174788/docs/studio-r2/evidence/independent-review/REPORT_ORIGINAL.md) | Last review verdict; kept on the fix branch |
 
 ## Limitations
 
@@ -410,7 +410,7 @@ On the development branch only:
 - **Usage is unknown.** Quota and usage are not integrated and are always shown as unknown.
 - **Version coverage.** Responses are parsed against the Orca 1.4.264 CLI. Other versions are labeled unverified.
 - **Terminal UI.** The console's colors, half-block alignment and mouse input have not yet been confirmed by hand inside a real Orca tab. The UI text is Korean only.
-- **Read-only topology limits (development branch).** Real session ends, identity after restart or reconnect, detailed work state, event streams and the link between Workers and sessions were not confirmed against Orca. Those fields stay `unknown` or `not_implemented`. Known defects are listed under Phase 2.7-R.
+- **Read-only topology limits.** Real session ends, identity after restart or reconnect, detailed work state, event streams and the link between Workers and sessions were not confirmed against Orca. Those fields stay `unknown` or `not_implemented`. Known defects: long runs accumulate session and seat records without a limit, replaced conversations can leave duplicate desks, and some sessions are shown in the wrong state or room. See the [finding matrix](https://github.com/10-19-hh/orca-orchestrator/blob/ebbeb6edf78c96f9b797e0a6505705e9e0174788/docs/studio-r2/FINDING_MATRIX.md).
 - **Studio renderer.** The current previews are terminal renderers. There is no production art and no GUI application.
 
 ## Contributing
@@ -426,51 +426,6 @@ Keep the project's safety boundaries in place. That means no code path that disp
 
 Released under the [MIT License](LICENSE).
 
-오늘의 체크포인트와 다음 작업 순서는 [Phase 2.7 인계 §9](docs/ORCA_STUDIO_PHASE_2_7_HANDOFF.md#9-end-of-day-checkpoint-2026-11-29)에 있습니다. 독립 검수 Gate는 BLOCKED이며 Phase 2.7-R 복구가 남았습니다.
-
-Phase 2.7의 새 방향은 [Living Workspace 디자인 패키지](design/orca-studio/living-workspace/README.md)에 있습니다. Cozy Isometric Developer Office 아트 디렉션, 방 배치·확장 규칙, 캐릭터·행동·에셋 규격, 코드로 그린 레이아웃 시안을 담았습니다. 시안은 최종 아트가 아닙니다.
-
-### Workspace Topology (읽기 전용)
-
-`python -m orca_orchestrator.topology`는 Orca가 보고하는 저장소·Worktree·탭·패널·에이전트 세션을 `orca-orchestrator/topology@1` JSON으로 내보냅니다. Studio의 방·자리·펫이 이 데이터에서 생깁니다. 계약은 [workspace-topology-v1.md](docs/workspace-topology-v1.md), 실제 Orca `1.4.264`에서 확인한 범위는 [조사 보고](docs/workspace-topology-audit.md)에 있습니다.
-
-```powershell
-python -m orca_orchestrator.topology --list                      # 합성 DEMO 장면 18개
-python -m orca_orchestrator.topology --demo reconnect-unconfirmed --text
-python -m orca_orchestrator.topology --demo four-sessions --step 1 # topology@1 JSON
-python -m orca_orchestrator.topology --live --text                 # 실제 Orca를 한 번 읽기 전용 조회
-```
-
-- 조회 명령은 `status`, `repo list`, `worktree list`, `terminal list --include-visual-layouts`, `agent list`(모두 `--json`)와 `git worktree list --porcelain`뿐입니다. 터미널 입력, 세션·Worker 시작이나 종료, 설정 변경은 하지 않습니다.
-- 경로·터미널 핸들·제목·출력 미리보기·대화 내용은 문서에 넣지 않습니다.
-- 목록에서 빠지거나 연결이 끊긴 세션은 `missing`·`unknown`으로 남고 자리를 유지합니다. 종료(`ended`)는 명시적 근거가 있을 때만 판정합니다.
-- 상태 화면과 콘솔은 이 모듈을 쓰지 않으며 `snapshot@1`은 그대로입니다.
-
-### Topology Preview (픽셀 사무실 미리보기)
-
-Phase 2.7-R 변경과 검증 범위는 [재검수 기록](docs/ORCA_STUDIO_PHASE_2_7_R.md)에 있습니다. Live에서는 패널 종료나 조회 실패를 세션 종료로 처리하지 않으며, 원본 조회 응답 내보내기는 지원하지 않습니다.
-
-기존 픽셀 마당의 그림과 움직임을 그대로 써서, Orca가 보고하는 세션을 사무실로 보여 주는 별도 화면입니다. 기존 마당(`python -m orca_orchestrator`)은 바뀌지 않습니다.
-
-```powershell
-.\.venv\Scripts\python.exe -m orca_orchestrator --topology-preview                 # 실제 Orca, 5초마다 읽기 전용 조회
-.\.venv\Scripts\python.exe -m orca_orchestrator --topology-preview --interval 3    # 조회 간격 (최소 2초)
-.\.venv\Scripts\python.exe -m orca_orchestrator --topology-preview --demo          # 합성 진행 장면 11단계 (n: 다음 단계)
-.\.venv\Scripts\python.exe -m orca_orchestrator --topology-preview --demo --topology-scene eight-sessions
-.\.venv\Scripts\python.exe -m orca_orchestrator --topology-preview --demo --once   # 대화형 화면 없이 단계별 요약 출력
-```
-
-- 확인된 에이전트 세션마다 펫 하나와 책상 하나가 생깁니다. 같은 Provider의 세션도 각각 따로입니다. 자리는 처음 관측된 순서대로 정해지고, 세션이 끝나기 전에는 바뀌지 않습니다. 일반 터미널은 펫이 되지 않습니다.
-- `presentation.intent`에 따라 움직입니다.
-  - `work`: 자기 책상으로 가서 앉습니다. 모니터가 켜지고 일반 작업 자세만 씁니다.
-  - `attention`: 자기 책상에서 `!`를 띄웁니다.
-  - `ambient`: 공용 공간에서 쉬거나 산책합니다.
-  - `unobservable`: 그 자리에서 흐려지고 `?`를 띄웁니다.
-  - `exit`: 출입구로 나갑니다.
-  - Typing·Thinking·Building은 표현하지 않습니다.
-- 조회는 화면 밖 스레드에서 한 번에 하나만 돌고, 앞 조회가 끝나지 않았으면 그 회차를 건너뜁니다. 한 tracker가 조회 사이의 상태를 기억합니다. 조회에 실패하면 마지막 관측을 그대로 두고 실패를 표시합니다. 종료하면 진행 중인 조회 결과는 버립니다.
-- 키: `[` `]` 방(Worktree) 전환, ←→·클릭 펫 선택, `r` 지금 조회(DEMO에서는 `n` 다음 단계), `m` 움직임, `q` 종료
-
-## 라이선스
+## Disclaimer
 
 Orca Orchestrator is an independent project. It is not affiliated with, endorsed by or sponsored by the makers of Orca, Anthropic (Claude, Claude Code) or OpenAI (Codex). Those product names are used only to describe what this tool works with. The Claude and Codex mascots are small pixel drawings made for this project and are not official artwork.
