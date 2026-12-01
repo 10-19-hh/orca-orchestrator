@@ -27,6 +27,8 @@ from orca_orchestrator.tui.snapshot import collect_snapshot
 from test_console_app import AppTestCase, Notes, wait_until
 
 if textual is not None:
+    from textual.events import Resize
+    from textual.geometry import Size
     from textual.widgets import OptionList, Static
 
     from orca_orchestrator.console.app import (
@@ -236,6 +238,46 @@ class YardScreenTest(AppTestCase):
             await pilot.press("y")  # back to the yard from the console
             await pilot.pause()
             self.assertIsInstance(app.screen, YardScreen)
+
+    async def test_resize_places_bubble_in_the_forced_frame(self):
+        app, *_ = yard_app("worker")
+        async with app.run_test(size=(100, 30)) as pilot:
+            await ready(pilot, app)
+            yard = view(app)
+            yard.pause()
+            bubble = app.yard.query_one("#bubble", Bubble)
+            self.assertTrue(bubble.display)
+            old = yard.size
+            yard.actor.x = old.width - yard.actor.size[0]
+            yard.redraw()
+            # Deliver the screen repaint before the child's reflow, without a timer tick.
+            new = Size(76, old.height - 2)
+            app.yard.on_resize(Resize(Size(76, 24), Size(76, 24)))
+            with mock.patch.object(YardView, "size", new):
+                yard.on_resize(Resize(new, new))
+                right = bubble.styles.offset.x.value + bubble.box[0]
+                self.assertLessEqual(right, new.width)
+                self.assertEqual(bubble.styles.offset.x.value, yard.bubble_anchor(*bubble.box)[0])
+
+    async def test_render_uses_current_content_size_before_resize_delivery(self):
+        app, *_ = yard_app("worker")
+        async with app.run_test(size=(100, 30)) as pilot:
+            await ready(pilot, app)
+            yard = view(app)
+            yard.pause()
+            previous = yard.size
+            for width, height in ((125, 19), (76, 16), (110, 20), (110, 20), (100, 17)):
+                current = Size(width, height)
+                with self.subTest(size=current), mock.patch.object(YardView, "size", current):
+                    first = yard.render_line(0)
+                    self.assertEqual(first.cell_length, width)
+                    self.assertEqual(sum(segment.cell_length for segment in first), width)
+                    yard.on_resize(Resize(previous, previous))
+                    yard.redraw(force=True)
+                    self.assertEqual((yard.geom.width, yard.geom.height), (width, height))
+                    self.assertEqual(len(yard._strips), height)
+                    self.assertTrue(all(sum(s.cell_length for s in row) == width for row in yard._strips))
+                previous = current
 
     async def test_resize_keeps_targets_inside_and_clickable(self):
         app, *_ = yard_app("worker")
