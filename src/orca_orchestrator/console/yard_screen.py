@@ -475,10 +475,12 @@ class Bubble(Static):
     def __init__(self, id: str | None = None) -> None:
         super().__init__(id=id)
         self.request: Request | None = None
+        self.stage_width = 0  # the width the box was made for
         self.box = (0, 0)
 
     def show_request(self, request: Request | None, stage_width: int) -> None:
         self.request = request
+        self.stage_width = stage_width
         if request is None:
             self.display = False
             return
@@ -675,6 +677,10 @@ class YardScreen(Screen):
             return
         if not bubble.display:
             return
+        width = self.view.size.width
+        if width and bubble.stage_width != width:
+            # The screen may have painted it while the view still had its previous width.
+            bubble.show_request(bubble.request, width)
         w, h = bubble.box
         x, y = self.view.bubble_anchor(w, h)
         if (x, y) != tuple(bubble.styles.offset):
