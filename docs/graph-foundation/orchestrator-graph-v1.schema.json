@@ -1,0 +1,1240 @@
+{
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "orca-orchestrator/orchestrator-graph@1"
+    },
+    "provenance": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "enum": [
+            "recorded",
+            "demo"
+          ]
+        },
+        "source": {
+          "const": "core_task_board"
+        },
+        "scope_ref": {
+          "type": "string",
+          "pattern": "^scope:[0-9a-f]{32}$"
+        },
+        "synthetic": {
+          "type": "boolean"
+        },
+        "atomic": {
+          "const": false
+        }
+      },
+      "required": [
+        "mode",
+        "source",
+        "scope_ref",
+        "synthetic",
+        "atomic"
+      ],
+      "additionalProperties": false
+    },
+    "source_revisions": {
+      "type": "object",
+      "properties": {
+        "plan": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "changes": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "projection": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "plan",
+        "source",
+        "changes",
+        "projection"
+      ],
+      "additionalProperties": false
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "capabilities": {
+      "type": "object",
+      "properties": {
+        "task_dag": {
+          "enum": [
+            "available",
+            "unavailable"
+          ]
+        },
+        "source_applicability": {
+          "enum": [
+            "available",
+            "unknown"
+          ]
+        },
+        "change_comparison": {
+          "enum": [
+            "available",
+            "unknown"
+          ]
+        },
+        "user_approval": {
+          "enum": [
+            "available",
+            "unknown"
+          ]
+        },
+        "execution_history": {
+          "enum": [
+            "partial",
+            "unknown"
+          ]
+        },
+        "historical_evidence": {
+          "const": "not_implemented"
+        },
+        "execution_evidence_binding": {
+          "const": "not_implemented"
+        },
+        "independent_review": {
+          "const": "not_implemented"
+        },
+        "agent_task_binding": {
+          "const": "not_implemented"
+        },
+        "worktree_task_binding": {
+          "const": "not_implemented"
+        }
+      },
+      "required": [
+        "task_dag",
+        "source_applicability",
+        "change_comparison",
+        "user_approval",
+        "execution_history",
+        "historical_evidence",
+        "execution_evidence_binding",
+        "independent_review",
+        "agent_task_binding",
+        "worktree_task_binding"
+      ],
+      "additionalProperties": false
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/node"
+      },
+      "uniqueItems": true
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/edge"
+      },
+      "uniqueItems": true
+    },
+    "dag": {
+      "type": "object",
+      "properties": {
+        "topological_order": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/task_ref"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "topological_order"
+      ],
+      "additionalProperties": false
+    },
+    "impact": {
+      "type": "object",
+      "properties": {
+        "comparison": {
+          "type": "object",
+          "properties": {
+            "availability": {
+              "enum": [
+                "available",
+                "unknown"
+              ]
+            },
+            "base_sha": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "availability",
+            "base_sha"
+          ],
+          "additionalProperties": false
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/finding"
+          },
+          "uniqueItems": true
+        },
+        "recheck_tasks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/task_ref"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "comparison",
+        "findings",
+        "recheck_tasks"
+      ],
+      "additionalProperties": false
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[a-z][a-z_]*$"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "additionalProperties": false
+      },
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "schema",
+    "provenance",
+    "source_revisions",
+    "generated_at",
+    "capabilities",
+    "nodes",
+    "edges",
+    "dag",
+    "impact",
+    "diagnostics"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Read-only Orca Orchestrator Graph v1",
+  "$defs": {
+    "node_ref": {
+      "type": "string",
+      "pattern": "^[a-z][a-z_]*:[0-9a-f]{32}$"
+    },
+    "task_ref": {
+      "type": "string",
+      "pattern": "^task:[0-9a-f]{32}$"
+    },
+    "requirement": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "requirement"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^requirement:[0-9a-f]{32}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "basis": {
+          "const": "core_progress"
+        },
+        "requirement_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "coverage": {
+          "enum": [
+            "satisfied",
+            "unsatisfied"
+          ]
+        },
+        "open_tasks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/task_ref"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "label",
+        "basis",
+        "requirement_id",
+        "coverage",
+        "open_tasks"
+      ],
+      "additionalProperties": false
+    },
+    "task": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "task"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^task:[0-9a-f]{32}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "basis": {
+          "const": "core_progress"
+        },
+        "task_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "enum": [
+            "ready",
+            "verified",
+            "recheck",
+            "waiting",
+            "failed"
+          ]
+        },
+        "passed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "label",
+        "basis",
+        "task_id",
+        "state",
+        "passed",
+        "total"
+      ],
+      "additionalProperties": false
+    },
+    "verification": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "verification"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^verification:[0-9a-f]{32}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "basis": {
+          "const": "core_progress"
+        },
+        "check_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "enum": [
+            "passed",
+            "failed",
+            "stale",
+            "missing"
+          ]
+        },
+        "stale_reason": {
+          "enum": [
+            null,
+            "no_digest",
+            "changed",
+            "no_source",
+            "source_unknown",
+            "code_changed"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "label",
+        "basis",
+        "check_id",
+        "state",
+        "stale_reason"
+      ],
+      "additionalProperties": false
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "evidence"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^evidence:[0-9a-f]{32}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "basis": {
+          "const": "core_progress"
+        },
+        "identity": {
+          "const": "current_slot"
+        },
+        "outcome": {
+          "enum": [
+            "passed",
+            "failed"
+          ]
+        },
+        "applicability": {
+          "enum": [
+            "current",
+            "stale",
+            "unknown"
+          ]
+        },
+        "exit_code": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "check_digest": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source_digest": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "label",
+        "basis",
+        "identity",
+        "outcome",
+        "applicability",
+        "exit_code",
+        "check_digest",
+        "source_digest"
+      ],
+      "additionalProperties": false
+    },
+    "approval": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "approval"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^approval:[0-9a-f]{32}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "basis": {
+          "const": "core_review"
+        },
+        "scope": {
+          "const": "plan"
+        },
+        "state": {
+          "enum": [
+            "none",
+            "approved",
+            "held",
+            "reapprove"
+          ]
+        },
+        "decision": {
+          "enum": [
+            null,
+            "approved",
+            "held"
+          ]
+        },
+        "core_approvable": {
+          "type": "boolean"
+        },
+        "blocker_kinds": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "record",
+              "run",
+              "code",
+              "task",
+              "requirement",
+              "compare",
+              "protected"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "unlinked_count": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "label",
+        "basis",
+        "scope",
+        "state",
+        "decision",
+        "core_approvable",
+        "blocker_kinds",
+        "unlinked_count"
+      ],
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "file"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^file:[0-9a-f]{32}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "basis": {
+          "const": "core_review"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 240,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*(/[A-Za-z0-9][A-Za-z0-9_.-]*)*$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "enum": [
+            "added",
+            "modified",
+            "deleted"
+          ]
+        },
+        "unlinked": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "label",
+        "basis",
+        "path",
+        "status",
+        "unlinked"
+      ],
+      "additionalProperties": false
+    },
+    "declared_path": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "declared_path"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^declared_path:[0-9a-f]{32}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "basis": {
+          "const": "task_plan"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 240,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*(/[A-Za-z0-9][A-Za-z0-9_.-]*)*$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "label",
+        "basis",
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "execution"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^execution:[0-9a-f]{32}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "basis": {
+          "const": "handoff_record"
+        },
+        "executor_kind": {
+          "enum": [
+            "local_verification",
+            "recorded_worker",
+            "other"
+          ]
+        },
+        "state": {
+          "enum": [
+            "running",
+            "ended",
+            "unknown"
+          ]
+        },
+        "recovery_state": {
+          "enum": [
+            null,
+            "done",
+            "resumable",
+            "recheck",
+            "failed",
+            "waiting",
+            "blocked",
+            "running",
+            "finishing",
+            "check_run"
+          ]
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "enum": [
+                  null,
+                  "passed",
+                  "failed"
+                ]
+              },
+              "end": {
+                "enum": [
+                  null,
+                  "exited",
+                  "not_started",
+                  "unknown"
+                ]
+              },
+              "exit_code": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "outcome",
+              "end",
+              "exit_code"
+            ],
+            "additionalProperties": false
+          },
+          "uniqueItems": false
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "label",
+        "basis",
+        "executor_kind",
+        "state",
+        "recovery_state",
+        "runs"
+      ],
+      "additionalProperties": false
+    },
+    "node": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/requirement"
+        },
+        {
+          "$ref": "#/$defs/task"
+        },
+        {
+          "$ref": "#/$defs/verification"
+        },
+        {
+          "$ref": "#/$defs/evidence"
+        },
+        {
+          "$ref": "#/$defs/approval"
+        },
+        {
+          "$ref": "#/$defs/file"
+        },
+        {
+          "$ref": "#/$defs/declared_path"
+        },
+        {
+          "$ref": "#/$defs/execution"
+        }
+      ]
+    },
+    "edge": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "implements"
+            },
+            "from": {
+              "type": "string",
+              "pattern": "^task:[0-9a-f]{32}$"
+            },
+            "to": {
+              "type": "string",
+              "pattern": "^requirement:[0-9a-f]{32}$"
+            },
+            "basis": {
+              "const": "task_plan"
+            }
+          },
+          "required": [
+            "kind",
+            "from",
+            "to",
+            "basis"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "depends_on"
+            },
+            "from": {
+              "type": "string",
+              "pattern": "^task:[0-9a-f]{32}$"
+            },
+            "to": {
+              "type": "string",
+              "pattern": "^task:[0-9a-f]{32}$"
+            },
+            "basis": {
+              "const": "task_plan"
+            },
+            "satisfaction": {
+              "enum": [
+                "satisfied",
+                "unsatisfied"
+              ]
+            },
+            "waiting_reason": {
+              "enum": [
+                null,
+                "prerequisite_failed",
+                "prerequisite_recheck",
+                "prerequisite_unverified"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "from",
+            "to",
+            "basis",
+            "satisfaction",
+            "waiting_reason"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "verifies"
+            },
+            "from": {
+              "type": "string",
+              "pattern": "^verification:[0-9a-f]{32}$"
+            },
+            "to": {
+              "type": "string",
+              "pattern": "^task:[0-9a-f]{32}$"
+            },
+            "basis": {
+              "const": "task_plan"
+            }
+          },
+          "required": [
+            "kind",
+            "from",
+            "to",
+            "basis"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "records_result"
+            },
+            "from": {
+              "type": "string",
+              "pattern": "^verification:[0-9a-f]{32}$"
+            },
+            "to": {
+              "type": "string",
+              "pattern": "^evidence:[0-9a-f]{32}$"
+            },
+            "basis": {
+              "const": "core_progress"
+            }
+          },
+          "required": [
+            "kind",
+            "from",
+            "to",
+            "basis"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "requires_approval"
+            },
+            "from": {
+              "type": "string",
+              "pattern": "^task:[0-9a-f]{32}$"
+            },
+            "to": {
+              "type": "string",
+              "pattern": "^approval:[0-9a-f]{32}$"
+            },
+            "basis": {
+              "const": "core_review"
+            }
+          },
+          "required": [
+            "kind",
+            "from",
+            "to",
+            "basis"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "declares_path"
+            },
+            "from": {
+              "type": "string",
+              "pattern": "^task:[0-9a-f]{32}$"
+            },
+            "to": {
+              "type": "string",
+              "pattern": "^declared_path:[0-9a-f]{32}$"
+            },
+            "basis": {
+              "const": "task_plan"
+            }
+          },
+          "required": [
+            "kind",
+            "from",
+            "to",
+            "basis"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "declares_protected_path"
+            },
+            "from": {
+              "type": "string",
+              "pattern": "^task:[0-9a-f]{32}$"
+            },
+            "to": {
+              "type": "string",
+              "pattern": "^declared_path:[0-9a-f]{32}$"
+            },
+            "basis": {
+              "const": "task_plan"
+            }
+          },
+          "required": [
+            "kind",
+            "from",
+            "to",
+            "basis"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "touches_path"
+            },
+            "from": {
+              "type": "string",
+              "pattern": "^task:[0-9a-f]{32}$"
+            },
+            "to": {
+              "type": "string",
+              "pattern": "^file:[0-9a-f]{32}$"
+            },
+            "basis": {
+              "const": "core_review"
+            }
+          },
+          "required": [
+            "kind",
+            "from",
+            "to",
+            "basis"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "protected_path_changed"
+            },
+            "from": {
+              "type": "string",
+              "pattern": "^task:[0-9a-f]{32}$"
+            },
+            "to": {
+              "type": "string",
+              "pattern": "^file:[0-9a-f]{32}$"
+            },
+            "basis": {
+              "const": "core_review"
+            },
+            "core_blocker": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "from",
+            "to",
+            "basis",
+            "core_blocker"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "attempt_of"
+            },
+            "from": {
+              "type": "string",
+              "pattern": "^execution:[0-9a-f]{32}$"
+            },
+            "to": {
+              "type": "string",
+              "pattern": "^task:[0-9a-f]{32}$"
+            },
+            "basis": {
+              "const": "handoff_record"
+            }
+          },
+          "required": [
+            "kind",
+            "from",
+            "to",
+            "basis"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "finding": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "DIRECT_PATH_CHANGE"
+            },
+            "task": {
+              "$ref": "#/$defs/task_ref"
+            },
+            "basis": {
+              "const": "core_review"
+            },
+            "file": {
+              "type": "string",
+              "pattern": "^file:[0-9a-f]{32}$"
+            }
+          },
+          "required": [
+            "kind",
+            "task",
+            "basis",
+            "file"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "PROTECTED_PATH_CHANGE"
+            },
+            "task": {
+              "$ref": "#/$defs/task_ref"
+            },
+            "basis": {
+              "const": "core_review"
+            },
+            "file": {
+              "type": "string",
+              "pattern": "^file:[0-9a-f]{32}$"
+            }
+          },
+          "required": [
+            "kind",
+            "task",
+            "basis",
+            "file"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "GLOBAL_DIGEST_STALE"
+            },
+            "task": {
+              "$ref": "#/$defs/task_ref"
+            },
+            "basis": {
+              "const": "core_progress"
+            },
+            "evidence": {
+              "type": "string",
+              "pattern": "^evidence:[0-9a-f]{32}$"
+            }
+          },
+          "required": [
+            "kind",
+            "task",
+            "basis",
+            "evidence"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "CHECK_DIGEST_STALE"
+            },
+            "task": {
+              "$ref": "#/$defs/task_ref"
+            },
+            "basis": {
+              "const": "core_progress"
+            },
+            "evidence": {
+              "type": "string",
+              "pattern": "^evidence:[0-9a-f]{32}$"
+            }
+          },
+          "required": [
+            "kind",
+            "task",
+            "basis",
+            "evidence"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "DEPENDENCY_IMPACT"
+            },
+            "task": {
+              "$ref": "#/$defs/task_ref"
+            },
+            "basis": {
+              "const": "task_plan"
+            }
+          },
+          "required": [
+            "kind",
+            "task",
+            "basis"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,107 @@
+{
+  "schema": "orca-orchestrator/orchestrator-graph@1",
+  "provenance": {
+    "mode": "demo",
+    "source": "core_task_board",
+    "scope_ref": "scope:d20e1bc71d73761e5da7a21a94c7b4ed",
+    "synthetic": true,
+    "atomic": false
+  },
+  "source_revisions": {
+    "plan": "950dc4886601bf84",
+    "source": "5f0c1e2d3a4b6978",
+    "changes": "a4c2e9017b3d5f68",
+    "projection": "a7a1dd7b4d2379254d55debdc0b38d9034967e96c00d25d23b47e54d9d5f6254"
+  },
+  "capabilities": {
+    "task_dag": "available",
+    "source_applicability": "available",
+    "change_comparison": "available",
+    "user_approval": "available",
+    "execution_history": "partial",
+    "historical_evidence": "not_implemented",
+    "execution_evidence_binding": "not_implemented",
+    "independent_review": "not_implemented",
+    "agent_task_binding": "not_implemented",
+    "worktree_task_binding": "not_implemented"
+  },
+  "dag": {
+    "topological_order": [
+      "task:c5a9d9d19249390d08daf2126a33f14b",
+      "task:bb48ede7d244beca04fcf571a6c70694"
+    ]
+  },
+  "impact": {
+    "comparison": {
+      "availability": "available",
+      "base_sha": "8e0f2a4c6e8a0c2e4a6c8e0a2c4e6a8c0e2a4c6e"
+    },
+    "findings": [
+      {
+        "kind": "DIRECT_PATH_CHANGE",
+        "task": "task:c5a9d9d19249390d08daf2126a33f14b",
+        "basis": "core_review",
+        "file": "file:35563837c9266dbdf91511d2a425583d"
+      },
+      {
+        "kind": "DIRECT_PATH_CHANGE",
+        "task": "task:c5a9d9d19249390d08daf2126a33f14b",
+        "basis": "core_review",
+        "file": "file:725f614e0b6ae53be652c576aea158f6"
+      },
+      {
+        "kind": "DIRECT_PATH_CHANGE",
+        "task": "task:bb48ede7d244beca04fcf571a6c70694",
+        "basis": "core_review",
+        "file": "file:f07aabae32ddab80327460f4675f17bf"
+      },
+      {
+        "kind": "DEPENDENCY_IMPACT",
+        "task": "task:bb48ede7d244beca04fcf571a6c70694",
+        "basis": "task_plan"
+      }
+    ],
+    "recheck_tasks": []
+  },
+  "diagnostics": [],
+  "generated_at": "2026-11-29T00:00:00Z",
+  "nodes": [
+    {"id": "approval:0ae757c08715717642970827bc2d8092", "kind": "approval", "label": "Plan approval", "basis": "core_review", "state": "none", "scope": "plan", "core_approvable": false, "decision": null, "blocker_kinds": ["run", "task"], "unlinked_count": 1},
+    {"id": "declared_path:91502f4f211670a579c495ca41504c6e", "kind": "declared_path", "label": "docs/PRD.md", "basis": "task_plan", "path": "docs/PRD.md"},
+    {"id": "declared_path:b948e048c8c5ae54492ddabc73f14eff", "kind": "declared_path", "label": "src/orca_orchestrator/tasks", "basis": "task_plan", "path": "src/orca_orchestrator/tasks"},
+    {"id": "declared_path:cae6155d256f98203f405b14f1cbf3db", "kind": "declared_path", "label": "src/orca_orchestrator/orca/dispatch.py", "basis": "task_plan", "path": "src/orca_orchestrator/orca/dispatch.py"},
+    {"id": "declared_path:e8800ef455f78bdb52a6acc8c520df81", "kind": "declared_path", "label": "src/orca_orchestrator/tui", "basis": "task_plan", "path": "src/orca_orchestrator/tui"},
+    {"id": "evidence:8f70c4d0a36440f13612324a96cd4870", "kind": "evidence", "label": "evidence:8f70c4d0a36440f13612324a96cd4870", "basis": "core_progress", "identity": "current_slot", "outcome": "passed", "applicability": "current", "exit_code": 0, "check_digest": "529fcc1d224f6f21", "source_digest": "5f0c1e2d3a4b6978"},
+    {"id": "execution:b81e466db59e08754ba59e91f07094a1", "kind": "execution", "label": "recorded_worker", "basis": "handoff_record", "executor_kind": "recorded_worker", "state": "unknown", "recovery_state": "check_run", "runs": [{"outcome": null, "end": null, "exit_code": null}]},
+    {"id": "execution:e293e0bced42cff0b82c42f6a8d93a2b", "kind": "execution", "label": "local_verification", "basis": "handoff_record", "executor_kind": "local_verification", "state": "ended", "recovery_state": "done", "runs": [{"outcome": "passed", "end": "exited", "exit_code": 0}]},
+    {"id": "file:2c6835a1a7d703cb6ffae0458ca577dc", "kind": "file", "label": "README.md", "basis": "core_review", "path": "README.md", "status": "modified", "unlinked": true},
+    {"id": "file:35563837c9266dbdf91511d2a425583d", "kind": "file", "label": "src/orca_orchestrator/tasks/contract.py", "basis": "core_review", "path": "src/orca_orchestrator/tasks/contract.py", "status": "modified", "unlinked": false},
+    {"id": "file:725f614e0b6ae53be652c576aea158f6", "kind": "file", "label": "src/orca_orchestrator/tasks/progress.py", "basis": "core_review", "path": "src/orca_orchestrator/tasks/progress.py", "status": "modified", "unlinked": false},
+    {"id": "file:f07aabae32ddab80327460f4675f17bf", "kind": "file", "label": "src/orca_orchestrator/tui/render.py", "basis": "core_review", "path": "src/orca_orchestrator/tui/render.py", "status": "modified", "unlinked": false},
+    {"id": "requirement:5baaf38cf4ab8377ee6092618b313b2b", "kind": "requirement", "label": "FR-07", "basis": "core_progress", "requirement_id": "FR-07", "coverage": "unsatisfied", "open_tasks": ["task:bb48ede7d244beca04fcf571a6c70694"]},
+    {"id": "requirement:c70bbb2395ab6ba95546dd64a0fa4534", "kind": "requirement", "label": "FR-01", "basis": "core_progress", "requirement_id": "FR-01", "coverage": "satisfied", "open_tasks": []},
+    {"id": "task:bb48ede7d244beca04fcf571a6c70694", "kind": "task", "label": "T-2", "basis": "core_progress", "task_id": "T-2", "state": "ready", "passed": 0, "total": 1},
+    {"id": "task:c5a9d9d19249390d08daf2126a33f14b", "kind": "task", "label": "T-1", "basis": "core_progress", "task_id": "T-1", "state": "verified", "passed": 1, "total": 1},
+    {"id": "verification:4cbfb2587d5e408647d6bb2d936f5710", "kind": "verification", "label": "screen-tests", "basis": "core_progress", "check_id": "screen-tests", "state": "missing", "stale_reason": null},
+    {"id": "verification:657940275efbdadce55925e05b76371a", "kind": "verification", "label": "unit-tests", "basis": "core_progress", "check_id": "unit-tests", "state": "passed", "stale_reason": null}
+  ],
+  "edges": [
+    {"kind": "attempt_of", "from": "execution:b81e466db59e08754ba59e91f07094a1", "to": "task:bb48ede7d244beca04fcf571a6c70694", "basis": "handoff_record"},
+    {"kind": "attempt_of", "from": "execution:e293e0bced42cff0b82c42f6a8d93a2b", "to": "task:c5a9d9d19249390d08daf2126a33f14b", "basis": "handoff_record"},
+    {"kind": "declares_path", "from": "task:bb48ede7d244beca04fcf571a6c70694", "to": "declared_path:e8800ef455f78bdb52a6acc8c520df81", "basis": "task_plan"},
+    {"kind": "declares_path", "from": "task:c5a9d9d19249390d08daf2126a33f14b", "to": "declared_path:b948e048c8c5ae54492ddabc73f14eff", "basis": "task_plan"},
+    {"kind": "declares_protected_path", "from": "task:bb48ede7d244beca04fcf571a6c70694", "to": "declared_path:cae6155d256f98203f405b14f1cbf3db", "basis": "task_plan"},
+    {"kind": "declares_protected_path", "from": "task:c5a9d9d19249390d08daf2126a33f14b", "to": "declared_path:91502f4f211670a579c495ca41504c6e", "basis": "task_plan"},
+    {"kind": "depends_on", "from": "task:bb48ede7d244beca04fcf571a6c70694", "to": "task:c5a9d9d19249390d08daf2126a33f14b", "basis": "task_plan", "satisfaction": "satisfied", "waiting_reason": null},
+    {"kind": "implements", "from": "task:bb48ede7d244beca04fcf571a6c70694", "to": "requirement:5baaf38cf4ab8377ee6092618b313b2b", "basis": "task_plan"},
+    {"kind": "implements", "from": "task:c5a9d9d19249390d08daf2126a33f14b", "to": "requirement:c70bbb2395ab6ba95546dd64a0fa4534", "basis": "task_plan"},
+    {"kind": "records_result", "from": "verification:657940275efbdadce55925e05b76371a", "to": "evidence:8f70c4d0a36440f13612324a96cd4870", "basis": "core_progress"},
+    {"kind": "requires_approval", "from": "task:bb48ede7d244beca04fcf571a6c70694", "to": "approval:0ae757c08715717642970827bc2d8092", "basis": "core_review"},
+    {"kind": "requires_approval", "from": "task:c5a9d9d19249390d08daf2126a33f14b", "to": "approval:0ae757c08715717642970827bc2d8092", "basis": "core_review"},
+    {"kind": "touches_path", "from": "task:bb48ede7d244beca04fcf571a6c70694", "to": "file:f07aabae32ddab80327460f4675f17bf", "basis": "core_review"},
+    {"kind": "touches_path", "from": "task:c5a9d9d19249390d08daf2126a33f14b", "to": "file:35563837c9266dbdf91511d2a425583d", "basis": "core_review"},
+    {"kind": "touches_path", "from": "task:c5a9d9d19249390d08daf2126a33f14b", "to": "file:725f614e0b6ae53be652c576aea158f6", "basis": "core_review"},
+    {"kind": "verifies", "from": "verification:4cbfb2587d5e408647d6bb2d936f5710", "to": "task:bb48ede7d244beca04fcf571a6c70694", "basis": "task_plan"},
+    {"kind": "verifies", "from": "verification:657940275efbdadce55925e05b76371a", "to": "task:c5a9d9d19249390d08daf2126a33f14b", "basis": "task_plan"}
+  ]
+}
