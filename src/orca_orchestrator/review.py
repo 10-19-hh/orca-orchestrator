@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 from .tasks.codebase import scope_text
+from .tasks.checks import CheckConfigError, add_checks_argument, load_registry
 from .tasks.review import (
     ApprovalState,
     Decision,
@@ -52,6 +53,7 @@ def build_parser() -> argparse.ArgumentParser:
                           help="보류 사유가 없을 때만 최종 승인을 기록합니다.")
     decision.add_argument("--hold", metavar="REASON", help="사유와 함께 보류를 기록합니다.")
     parser.add_argument("--note", metavar="TEXT", help="승인 기록에 남길 메모 (--approve와 함께)")
+    add_checks_argument(parser)
     parser.add_argument("--confirm-unlinked", action="store_true",
                         help="연결된 작업이 없는 변경 파일을 확인했음을 기록합니다 (--approve와 함께).")
     return parser
@@ -91,14 +93,23 @@ def main(argv: list[str] | None = None) -> int:
 
     plan_name, results_name = Path(args.tasks).name, Path(args.results).name
     decision = Decision.APPROVED if args.approve else (Decision.HELD if args.hold is not None else None)
+    registry = None
+    if args.checks:
+        try:
+            registry = load_registry(args.checks)
+        except CheckConfigError as exc:
+            _say(f"검토하지 않음 · {exc.message}")
+            _say("파일을 바꾸지 않았습니다.")
+            return EXIT_REFUSED
+    extra = {"checks": registry} if registry is not None else {}
     try:
         if decision is None:
-            review = load_review(args.tasks, args.results, args.repo)
+            review = load_review(args.tasks, args.results, args.repo, **extra)
             print_review(review, plan_name, results_name)
             return EXIT_OK if review.approvable else EXIT_BLOCKED
         review, record = record_decision(args.tasks, args.results, decision, repo=args.repo,
                                          note=args.note if decision is Decision.APPROVED else args.hold,
-                                         confirm_unlinked=args.confirm_unlinked)
+                                         confirm_unlinked=args.confirm_unlinked, **extra)
     except VerificationSetupError as exc:
         _say(f"검토하지 않음 · {exc.message}")
         for issue in exc.issues[:5]:

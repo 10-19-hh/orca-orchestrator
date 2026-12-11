@@ -120,11 +120,13 @@ class InvalidPlanError(ValueError):
 
 
 def _check_progress(task: Task, check: Check, result: VerificationResult | None,
-                    source: SourceState | None) -> CheckProgress:
+                    source: SourceState | None, checks=None) -> CheckProgress:
     if result is None:
         return CheckProgress(check, CheckState.MISSING)
     if result.check_digest is None:
         return CheckProgress(check, CheckState.STALE, result, StaleReason.NO_DIGEST)
+    if checks is not None and checks.covers(check.check_id):
+        return _allowlisted_progress(task, check, result, checks)
     if result.check_digest != check_digest(task, check):
         return CheckProgress(check, CheckState.STALE, result, StaleReason.CHANGED)
     if source is not None:
@@ -138,18 +140,47 @@ def _check_progress(task: Task, check: Check, result: VerificationResult | None,
     return CheckProgress(check, state, result)
 
 
+def _allowlisted_progress(task: Task, check: Check, result: VerificationResult, context) -> CheckProgress:
+    """An allowlist check (tasks.checks): its own effective digest and its own input scope, always compared.
+
+    An environment that cannot be fingerprinted is reported as ``source_unknown``:
+    the existing reasons are kept, no new one is added to the public contracts.
+    """
+
+    expected = context.check_digest(task, check)
+    current = context.source(check.check_id)
+    if expected is None:
+        return CheckProgress(check, CheckState.STALE, result, StaleReason.SOURCE_UNKNOWN)
+    if result.check_digest != expected:
+        return CheckProgress(check, CheckState.STALE, result, StaleReason.CHANGED)
+    if result.source_digest is None:
+        return CheckProgress(check, CheckState.STALE, result, StaleReason.NO_SOURCE)
+    if current is None or current.digest is None:
+        return CheckProgress(check, CheckState.STALE, result, StaleReason.SOURCE_UNKNOWN)
+    if result.source_digest != current.digest:
+        return CheckProgress(check, CheckState.STALE, result, StaleReason.CODE_CHANGED)
+    state = CheckState.PASSED if result.outcome is Outcome.PASSED else CheckState.FAILED
+    return CheckProgress(check, state, result)
+
+
 def evaluate(plan: TaskPlan, results: tuple[VerificationResult, ...] = (),
-             source: SourceState | None = None) -> PlanProgress:
-    """``source`` is the current code; None judges results by check definition only."""
+             source: SourceState | None = None, checks=None) -> PlanProgress:
+    """``source`` is the current code; None judges results by check definition only.
+
+    ``checks`` (``tasks.checks.CheckContext``) judges the allowlist checks it
+    covers by their own digests; every other check is judged as before.
+    """
 
     if validate(plan, results):
         raise InvalidPlanError("plan has contract issues; call validate() first")
 
     by_key = {(r.task_id, r.check_id): r for r in results}
-    checks: dict[str, tuple[CheckProgress, ...]] = {
-        task.task_id: tuple(_check_progress(task, c, by_key.get((task.task_id, c.check_id)), source) for c in task.checks)
+    checks_by_task: dict[str, tuple[CheckProgress, ...]] = {
+        task.task_id: tuple(_check_progress(task, c, by_key.get((task.task_id, c.check_id)), source, checks)
+                            for c in task.checks)
         for task in plan.tasks
     }
+    checks = checks_by_task
 
     def count(task_id: str, state: CheckState) -> int:
         return sum(1 for c in checks[task_id] if c.state is state)

@@ -93,8 +93,9 @@ def build_board(plan_text: str, results_text: str | None, label: str, *,
         return TaskBoard(BoardState.INVALID, label, issues=issues)
     digest = plan_digest(plan_data)
     state = code(plan) if code is not None else None
-    progress = evaluate(plan, results, state.source if state else None)
-    view = select(plan, progress)
+    context = state.checks if state else None
+    progress = evaluate(plan, results, state.source if state else None, context)
+    view = select(plan, progress, context)
     attempts, handoff_error = parse_handoff_text(handoff_text, handoff_name)
     resume = reconcile(plan, progress, attempts, next_task=view.next.task_id if view.next else None, live=live,
                        digest=digest, source=state.source if state else None, error=handoff_error,
@@ -118,13 +119,18 @@ def _read_optional(path: Path) -> str | None:
 
 
 class FileTaskSource:
-    """Plan and results files; with ``repo``, also the code review of that repository."""
+    """Plan and results files; with ``repo``, also the code review of that repository.
+
+    ``checks_path`` (a ``check-allowlist@1`` file, needs ``repo``) is read on every
+    load; an unusable file makes the board unreadable rather than judging without it.
+    """
 
     def __init__(self, plan_path: str | Path, results_path: str | Path | None = None,
-                 repo: str | Path | None = None) -> None:
+                 repo: str | Path | None = None, checks_path: str | Path | None = None) -> None:
         self.plan_path = Path(plan_path)
         self.results_path = Path(results_path) if results_path is not None else None
         self.repo = Path(repo) if repo is not None else None
+        self.checks_path = Path(checks_path) if checks_path is not None else None
 
     @property
     def label(self) -> str:
@@ -162,10 +168,20 @@ class FileTaskSource:
             record = approval_path(self.results_path)
             approval_name = record.name
             approval_text = _read_optional(record)
+        registry = None
+        if self.checks_path is not None:
+            from .checks import CheckConfigError, load_registry
+
+            if self.repo is None:
+                return TaskBoard(BoardState.UNREADABLE, self.label, error="검증 명령 목록(--checks)은 저장소(--repo)가 있어야 판단함")
+            try:
+                registry = load_registry(self.checks_path)
+            except CheckConfigError as exc:
+                return TaskBoard(BoardState.UNREADABLE, self.label, error=exc.message)
         code = None
         if self.repo is not None:
             repo, own = self.repo, tool_files(self.plan_path, self.results_path)
-            code = lambda plan: read_code(repo, plan, own)  # noqa: E731
+            code = lambda plan: read_code(repo, plan, own, checks=registry)  # noqa: E731
         return build_board(
             plan_text,
             results_text,

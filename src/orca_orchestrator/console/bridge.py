@@ -90,6 +90,7 @@ class Target:
     demo_results: str | None = None
     timeout: float = DEFAULT_TIMEOUT_SECONDS
     args: tuple[str, ...] = ()  # --tasks/--results/--repo exactly as given, for command guidance
+    checks: Path | None = None  # --checks: user-approved allowlist (tasks.checks)
 
     @property
     def repo_name(self) -> str:
@@ -133,6 +134,7 @@ class VerifyPlan:
     results_name: str
     current: str  # the check's current result, as judged
     notes: tuple[str, ...]
+    detail: tuple[str, ...] = ()  # allowlist checks: exact argv, folder, role, kind, scope and inputs
 
 
 @dataclass(frozen=True)
@@ -316,8 +318,41 @@ class Console:
         return None
 
     @staticmethod
-    def supported_checks(tp: TaskProgress) -> tuple[str, ...]:
-        return tuple(cp.check.check_id for cp in tp.checks if cp.check.check_id in SUPPORTED_CHECKS)
+    def check_context(snap: Snapshot | None):
+        """Allowlist checks as the last refresh judged them (``--checks``), or None."""
+
+        review = snap.tasks.review if snap is not None and snap.tasks is not None else None
+        return review.code.checks if review is not None else None
+
+    @staticmethod
+    def supported_checks(tp: TaskProgress, context=None) -> tuple[str, ...]:
+        def ok(cid: str) -> bool:
+            if context is not None and context.covers(cid):
+                return context.approved(cid)
+            return cid in SUPPORTED_CHECKS
+        return tuple(cp.check.check_id for cp in tp.checks if ok(cp.check.check_id))
+
+    def registry(self):
+        """The allowlist file as it is now; raises VerificationSetupError when it cannot be used."""
+
+        if self.target.checks is None:
+            return None
+        from ..tasks.checks import CheckConfigError, load_registry
+
+        try:
+            return load_registry(self.target.checks)
+        except CheckConfigError as exc:
+            raise VerificationSetupError(exc.message) from None
+
+    def command_text(self, check_id: str) -> str:
+        if check_id in SUPPORTED_CHECKS:
+            return SUPPORTED_CHECKS[check_id].display
+        try:
+            registry = self.registry()
+        except VerificationSetupError:
+            return check_id
+        spec = registry.get(check_id) if registry is not None else None
+        return spec.display if spec is not None else check_id
 
     @staticmethod
     def _task(snap: Snapshot, task_id: str | None) -> TaskProgress | None:
@@ -334,8 +369,14 @@ class Console:
         tp = self._task(snap, task_id)
         if tp is None:
             return Availability(False, "작업 목록에서 작업을 선택하세요")
-        checks = self.supported_checks(tp)
+        context = self.check_context(snap)
+        checks = self.supported_checks(tp, context)
         if not checks:
+            unapproved = [cp.check.check_id for cp in tp.checks
+                          if context is not None and context.covers(cp.check.check_id)]
+            if unapproved:
+                return Availability(False, f"승인되지 않은 검증 명령 {', '.join(unapproved)} · "
+                                           "python -m orca_orchestrator.checks --approve로 사용자가 확인")
             return Availability(False, f"자동 실행을 지원하는 검증 조건이 없음 (지원: {', '.join(SUPPORTED_CHECKS)})")
         resume = snap.tasks.resume
         if resume is not None and resume.error:
@@ -346,19 +387,21 @@ class Console:
                 return Availability(False, f"이전 실행 종료 미확인 · {state.reason} · 복구 탭(3)에서 확인 방법 보기")
             if state.state in (ResumeState.RUNNING, ResumeState.FINISHING):
                 return Availability(False, f"{RESUME_TEXT[state.state]} · {state.reason}")
-        return Availability(True, f"{tp.task.task_id}/{self.chosen_check(tp)} 실행 가능")
+        return Availability(True, f"{tp.task.task_id}/{self.chosen_check(tp, context)} 실행 가능")
 
-    def chosen_check(self, tp: TaskProgress) -> str:
+    def chosen_check(self, tp: TaskProgress, context=None) -> str:
         """The supported check to run: the first without a current passed result, else the first."""
 
-        checks = self.supported_checks(tp)
+        checks = self.supported_checks(tp, context)
         by_id = {cp.check.check_id: cp for cp in tp.checks}
         return next((c for c in checks if by_id[c].state is not CheckState.PASSED), checks[0])
 
     def verify_plan(self, snap: Snapshot, task_id: str) -> VerifyPlan:
         tp = self._task(snap, task_id)
-        check_id = self.chosen_check(tp)
+        context = self.check_context(snap)
+        check_id = self.chosen_check(tp, context)
         cp = next(c for c in tp.checks if c.check.check_id == check_id)
+        spec = context.spec(check_id) if context is not None else None
         notes = []
         if tp.state is TaskState.WAITING:
             waits = " · ".join(wait_reason_text(w) for w in tp.waiting_on)
@@ -367,14 +410,36 @@ class Console:
             notes.append("현재 코드에 유효한 통과 결과가 있음 · 다시 실행하면 같은 항목의 결과를 교체")
         elif cp.state is CheckState.FAILED:
             notes.append("현재 실패 결과가 있음 · 원인을 고쳤을 때만 다시 실행 (자동 재실행 없음)")
+        if spec is None:
+            notes += [
+                "저장소 루트에서 셸 없이 한 번 실행 · 시간 초과·실행 실패·테스트 0개는 기록하지 않음",
+                "작업 정의의 command 문자열은 실행하지 않음",
+                "모델 인증 환경변수와 Orca 터미널 바인딩은 테스트 프로세스에 넘기지 않음",
+                f"결과는 {self.target.results_name}의 {task_id}/{check_id} 항목만 바꾸고 다른 결과는 보존",
+            ]
+            return VerifyPlan(task_id, tp.task.title, check_id, SUPPORTED_CHECKS[check_id].display,
+                              self.target.timeout, self.target.repo_name, self.target.results_name, check_text(cp),
+                              tuple(notes))
+        from ..tasks.checks import executable_path
+
+        scope = "global (Git이 보는 저장소 파일 전체)" if spec.scope == "global" else "scoped (선언한 입력만)"
+        detail = (
+            f"argv        {spec.argv_text(str(executable_path(spec)))}",
+            f"실행 폴더    {spec.cwd}",
+            f"역할·종류    {spec.role} · {spec.kind} · 판정 {spec.parser}",
+            f"입력 범위    {scope}",
+            *((f"입력        {', '.join(spec.declared_inputs)}",) if spec.scope == "scoped" else ()),
+        )
         notes += [
-            "저장소 루트에서 셸 없이 한 번 실행 · 시간 초과·실행 실패·테스트 0개는 기록하지 않음",
-            "작업 정의의 command 문자열은 실행하지 않음",
-            "모델 인증 환경변수와 Orca 터미널 바인딩은 테스트 프로세스에 넘기지 않음",
+            "사용자가 승인한 정의·실행 파일과 같을 때만 실행 · 실행 직전과 저장 직전에 다시 확인",
+            "셸 없이 프로세스 그룹으로 한 번 실행 · 시간 초과·중지 시 그룹 전체를 끝내고 '실행 상태 확인 필요'로 기록",
+            "샌드박스가 아님 · 승인한 명령은 저장소 코드를 실행함",
+            "인증 환경변수와 Orca 터미널 바인딩은 넘기지 않음 · 허용 목록의 환경변수만 전달",
+            "Local·Scoped 통과는 Global 검증이나 최종 승인을 대신하지 않음",
             f"결과는 {self.target.results_name}의 {task_id}/{check_id} 항목만 바꾸고 다른 결과는 보존",
         ]
-        return VerifyPlan(task_id, tp.task.title, check_id, SUPPORTED_CHECKS[check_id].display, self.target.timeout,
-                          self.target.repo_name, self.target.results_name, check_text(cp), tuple(notes))
+        return VerifyPlan(task_id, tp.task.title, check_id, spec.display, min(self.target.timeout, spec.timeout),
+                          self.target.repo_name, self.target.results_name, check_text(cp), tuple(notes), detail)
 
     def flow_availability(self, snap: Snapshot | None, busy: str | None = None, stale: bool = False) -> Availability:
         reason = self._common(snap, busy, stale)
@@ -441,13 +506,32 @@ class Console:
             return self._runner_factory(env, stop, self.handle, lambda pid: progress("pid", pid))
         return factory
 
+    def _check_runner(self, stop: threading.Event, progress: Progress):
+        """Allowlist checks run as a process tree; a stop request ends the whole tree (tasks.check_runner)."""
+
+        from ..tasks.check_runner import ProcessTreeRunner
+
+        def factory(env, max_bytes):
+            return ProcessTreeRunner(env, max_bytes=max_bytes, stop=stop, stop_error=StopRequested,
+                                     on_pid=lambda pid: progress("pid", pid))
+        return factory
+
     def run_verify(self, task_id: str, check_id: str, stop: threading.Event, progress: Progress) -> ActionOutcome:
         t = self.target
         repo = Path(t.repo or ".").resolve()
         target = f"{task_id}/{check_id}"
+        extra: dict[str, Any] = {}
         try:
-            plan, _, _ = prepare(t.plan, t.results, task_id, check_id, repo)  # refuses before anything is recorded
-            claim = claim_task(t.plan, t.results, plan, task_id, (check_id,), repo=repo)
+            registry = self.registry()
+            if registry is not None and registry.get(check_id) is not None:
+                from ..tasks.verification import prepare_allowlisted
+
+                plan = prepare_allowlisted(t.plan, t.results, task_id, check_id, repo, registry)[0]
+                claim = claim_task(t.plan, t.results, plan, task_id, (check_id,), repo=repo, registry=registry)
+                extra = {"checks": registry, "check_runner_factory": self._check_runner(stop, progress)}
+            else:
+                plan, _, _ = prepare(t.plan, t.results, task_id, check_id, repo)  # refuses before anything is recorded
+                claim = claim_task(t.plan, t.results, plan, task_id, (check_id,), repo=repo)
         except ClaimRefused as exc:
             status = "busy" if exc.kind == ClaimRefused.BUSY else "unresolved"
             return ActionOutcome("verify", status, f"검증하지 않음 · {exc.message}",
@@ -458,7 +542,7 @@ class Console:
             with claim:
                 progress("start", (task_id, check_id))
                 run = self._verify(t.plan, t.results, task_id, check_id, repo=repo, timeout=t.timeout,
-                                   runner_factory=self._runner(stop, progress), claim=claim)
+                                   runner_factory=self._runner(stop, progress), claim=claim, **extra)
         except StopRequested:
             out = _stopped("verify", target, self.confirm_stopped_command(task_id))
         except VerificationSetupError as exc:
@@ -484,6 +568,11 @@ class Console:
     def run_flow(self, stop: threading.Event, progress: Progress) -> ActionOutcome:
         t = self.target
         claims: list[Any] = []
+        try:
+            registry = self.registry()
+        except VerificationSetupError as exc:
+            return _refused("flow", f"흐름을 시작하지 않음 · {exc.message}")
+        extra = {"checks": registry} if registry is not None else {}
 
         def verify_fn(plan_path, results_path, task_id, check_id, **kw):
             if stop.is_set():  # between checks: nothing was started for this one
@@ -491,12 +580,14 @@ class Console:
             claim = kw.get("claim")
             if claim is not None and all(c is not claim for c in claims):
                 claims.append(claim)
+            if "checks" in kw:
+                kw["check_runner_factory"] = self._check_runner(stop, progress)
             return self._verify(plan_path, results_path, task_id, check_id,
                                 runner_factory=self._runner(stop, progress), **kw)
 
         try:
             report = self._flow(t.plan, t.results, repo=t.repo or ".", timeout=t.timeout, verify_fn=verify_fn,
-                                notify=progress)
+                                notify=progress, **extra)
         except StopRequested:
             out = _stopped("flow", "흐름", self.cli("handoff"))
             return _with_warnings(out, [w for c in claims for w in c.warnings])
@@ -506,9 +597,11 @@ class Console:
     def approve(self, basis: ReviewBasis, confirm_unlinked: bool, note: str | None) -> ActionOutcome:
         t = self.target
         try:
+            registry = self.registry()
+            extra = {"checks": registry} if registry is not None else {}
             review, record = self._decide(t.plan, t.results, Decision.APPROVED, repo=t.repo or ".",
                                           note=note.strip() if note and note.strip() else None,
-                                          confirm_unlinked=confirm_unlinked, expected=basis)
+                                          confirm_unlinked=confirm_unlinked, expected=basis, **extra)
         except DecisionRefused as exc:
             blockers = tuple(f"· {b.text}" for b in exc.review.blockers) if exc.review is not None else ()
             return ActionOutcome("approve", "refused", f"승인을 기록하지 않음 · {exc.message}",
@@ -521,7 +614,9 @@ class Console:
     def hold(self, note: str) -> ActionOutcome:
         t = self.target
         try:
-            review, record = self._decide(t.plan, t.results, Decision.HELD, repo=t.repo or ".", note=note)
+            registry = self.registry()
+            extra = {"checks": registry} if registry is not None else {}
+            review, record = self._decide(t.plan, t.results, Decision.HELD, repo=t.repo or ".", note=note, **extra)
         except DecisionRefused as exc:
             return ActionOutcome("hold", "refused", f"보류를 기록하지 않음 · {exc.message}", ("파일을 바꾸지 않았습니다.",))
         except VerificationSetupError as exc:
