@@ -730,6 +730,59 @@ class ProcessTreeTest(unittest.TestCase):
         self.assert_check_run(repo)
 
 
+@unittest.skipUnless(os.name == "nt", "Windows descendant tracking")
+class DescendantTrackingTest(unittest.TestCase):
+    """Counterexample from the real Core run: csrss.exe (started at boot, not openable) named as parent a
+    pid that one of the suite's 1425 short-lived processes later reused; tracking became "incomplete" and a
+    clean run was refused as leftover. Pass condition: an older process naming a member's id is ignored
+    without being opened; a newer one that cannot be held still makes tracking incomplete."""
+
+    def test_older_process_naming_a_member_id_is_not_a_child(self):
+        from orca_orchestrator.tasks.check_runner import _Descendants
+
+        member = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(10)"])
+        self.addCleanup(member.wait)
+        self.addCleanup(member.kill)
+        tracker = _Descendants(member.pid)
+        self.addCleanup(tracker.close)
+        created = tracker.members[member.pid][1]
+        csrss = next(pid for pid, _, _ in tracker.processes() if pid not in (0, 4) and pid != member.pid
+                     and subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FI", "IMAGENAME eq csrss.exe",
+                                         "/NH"], capture_output=True, text=True).stdout.count("csrss"))
+        with mock.patch.object(tracker, "processes", return_value=[(csrss, member.pid, created - 10_000_000)]):
+            tracker.scan()
+        self.assertTrue(tracker.complete)
+        self.assertNotIn(csrss, tracker.members)
+        with mock.patch.object(tracker, "processes", return_value=[(csrss, member.pid, created + 1)]):
+            tracker.scan()  # claims to be newer than the member: a real child it cannot hold
+        self.assertFalse(tracker.complete)
+
+    def test_exited_member_ids_are_released_at_once(self):
+        """Counterexample from the real Core run: test_console asserts os.kill(pid, 0) fails once a stopped
+        process is gone; a handle kept by the tracker kept the id alive inside the check. Pass condition:
+        right after a member is killed and reaped by its parent, its id no longer opens; a process created
+        later that names the reused id is not taken as a child."""
+
+        from orca_orchestrator.tasks.check_runner import _Descendants
+
+        member = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        tracker = _Descendants(member.pid)
+        self.addCleanup(tracker.close)
+        created = tracker.members[member.pid][1]
+        member.kill()
+        member.wait()
+        member._handle.Close()
+        deadline = time.monotonic() + 2
+        while member.pid in tracker.members and time.monotonic() < deadline:
+            time.sleep(0.001)
+        with self.assertRaises(OSError):
+            os.kill(member.pid, 0)
+        (start, end), = tracker.exited[member.pid]
+        self.assertEqual(start, created)
+        self.assertIsNone(tracker._is_child(end + 1, member.pid))  # a later owner's child
+        self.assertEqual(tracker._is_child(end - 1, member.pid), created)
+
+
 # --- AT-08 and C6 · output limit, zero tests, canary ------------------------------------------
 
 

@@ -182,12 +182,22 @@ class _WindowsJob:
 
 
 class _Descendants:
-    """Windows: the main process and every descendant seen by parent id, each held by an open handle."""
+    """Windows: the main process and every descendant seen by parent id, each held by an open handle.
 
-    _SNAPPROCESS = 0x2
+    A handle is held on every running member, so its id is not reused while it runs. When a member
+    exits, a reaper thread notes its exit time and closes the handle at once: holding it longer would
+    keep the exited id visible to the checked program (``os.kill(pid, 0)`` would still succeed). A
+    process that names a member's id as parent is its child only if it was created while that member
+    ran (between its creation and exit). Anything else (an older process such as one started at boot,
+    or a later owner of a reused id) is not. The process list comes from ``NtQuerySystemInformation``,
+    which gives every process's creation time without opening it.
+    """
+
     _ACCESS = 0x0001 | 0x00100000 | 0x1000  # terminate, synchronize, query limited information
     _WAIT_OBJECT_0 = 0
     _GONE = 87  # ERROR_INVALID_PARAMETER: no process with that id any more
+    _PROCESS_INFORMATION = 5
+    _LENGTH_MISMATCH = 0xC0000004
 
     def __init__(self, pid: int) -> None:
         import ctypes
@@ -196,18 +206,24 @@ class _Descendants:
         self._ctypes = ctypes
         k32 = ctypes.WinDLL("kernel32", use_last_error=True)
         self._k32 = k32
+        self._ntdll = ctypes.WinDLL("ntdll")
 
-        class Entry(ctypes.Structure):
-            _fields_ = [("dwSize", wt.DWORD), ("cntUsage", wt.DWORD), ("th32ProcessID", wt.DWORD),
-                        ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wt.DWORD),
-                        ("cntThreads", wt.DWORD), ("th32ParentProcessID", wt.DWORD),
-                        ("pcPriClassBase", ctypes.c_long), ("dwFlags", wt.DWORD), ("szExeFile", wt.WCHAR * 260)]
+        class UnicodeString(ctypes.Structure):
+            _fields_ = [("Length", ctypes.c_ushort), ("MaximumLength", ctypes.c_ushort), ("Buffer", ctypes.c_void_p)]
 
-        self._Entry = Entry
-        k32.CreateToolhelp32Snapshot.restype = wt.HANDLE
-        k32.CreateToolhelp32Snapshot.argtypes = [wt.DWORD, wt.DWORD]
-        k32.Process32FirstW.argtypes = [wt.HANDLE, ctypes.POINTER(Entry)]
-        k32.Process32NextW.argtypes = [wt.HANDLE, ctypes.POINTER(Entry)]
+        class ProcessInfo(ctypes.Structure):  # SYSTEM_PROCESS_INFORMATION, up to the parent id
+            _fields_ = [("NextEntryOffset", ctypes.c_ulong), ("NumberOfThreads", ctypes.c_ulong),
+                        ("WorkingSetPrivateSize", ctypes.c_longlong), ("HardFaultCount", ctypes.c_ulong),
+                        ("NumberOfThreadsHighWatermark", ctypes.c_ulong), ("CycleTime", ctypes.c_ulonglong),
+                        ("CreateTime", ctypes.c_longlong), ("UserTime", ctypes.c_longlong),
+                        ("KernelTime", ctypes.c_longlong), ("ImageName", UnicodeString),
+                        ("BasePriority", ctypes.c_long), ("UniqueProcessId", ctypes.c_void_p),
+                        ("InheritedFromUniqueProcessId", ctypes.c_void_p)]
+
+        self._ProcessInfo = ProcessInfo
+        self._ntdll.NtQuerySystemInformation.restype = ctypes.c_ulong
+        self._ntdll.NtQuerySystemInformation.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_ulong,
+                                                         ctypes.POINTER(ctypes.c_ulong)]
         k32.OpenProcess.restype = wt.HANDLE
         k32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
         k32.GetProcessTimes.argtypes = [wt.HANDLE] + [ctypes.POINTER(wt.FILETIME)] * 4
@@ -215,71 +231,162 @@ class _Descendants:
         k32.WaitForSingleObject.restype = wt.DWORD
         k32.TerminateProcess.argtypes = [wt.HANDLE, wt.UINT]
         k32.CloseHandle.argtypes = [wt.HANDLE]
-        self.members: dict[int, tuple[int, int]] = {}  # pid -> (handle, creation time)
-        self.complete = True  # False once a snapshot or a child could not be read
+        k32.CreateEventW.restype = wt.HANDLE
+        k32.CreateEventW.argtypes = [ctypes.c_void_p, wt.BOOL, wt.BOOL, wt.LPCWSTR]
+        k32.SetEvent.argtypes = [wt.HANDLE]
+        k32.ResetEvent.argtypes = [wt.HANDLE]
+        k32.WaitForMultipleObjects.argtypes = [wt.DWORD, ctypes.POINTER(wt.HANDLE), wt.BOOL, wt.DWORD]
+        k32.WaitForMultipleObjects.restype = wt.DWORD
+        self._size = 1 << 20
+        self._lock = threading.Lock()
+        self.members: dict[int, tuple[int, int]] = {}  # running: pid -> (handle, creation time)
+        self.exited: dict[int, list[tuple[int, int]]] = {}  # pid -> [(creation, exit)] of members that ended
+        self.complete = True  # False once the list or a child could not be read or held
+        self._wake = k32.CreateEventW(None, True, False, None)
+        if not self._wake:
+            raise OSError(ctypes.get_last_error(), "CreateEvent failed")
+        self._closing = False
         self._add(pid, None)
+        self._reaper = threading.Thread(target=self._reap, daemon=True)
+        self._reaper.start()
 
-    def _created(self, handle: int) -> int | None:
+    def _times(self, handle: int) -> tuple[int, int] | None:
         wt = self._ctypes.wintypes
         times = [wt.FILETIME() for _ in range(4)]
         if not self._k32.GetProcessTimes(handle, *(self._ctypes.byref(t) for t in times)):
             return None
-        return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+        return ((times[0].dwHighDateTime << 32) | times[0].dwLowDateTime,
+                (times[1].dwHighDateTime << 32) | times[1].dwLowDateTime)
+
+    def _created(self, handle: int) -> int | None:
+        times = self._times(handle)
+        return times[0] if times is not None else None
+
+    def _release(self, pid: int) -> None:
+        """Under the lock: the member ended; keep its lifetime, drop the handle."""
+
+        handle, created = self.members.pop(pid)
+        times = self._times(handle)
+        self.exited.setdefault(pid, []).append((created, times[1] if times is not None else 2 ** 63))
+        self._k32.CloseHandle(handle)
+
+    def _reap(self) -> None:
+        wt = self._ctypes.wintypes
+        while not self._closing:
+            with self._lock:
+                self._k32.ResetEvent(self._wake)
+                pids = list(self.members)[:63]
+                handles = [self._wake] + [self.members[p][0] for p in pids]
+            arr = (wt.HANDLE * len(handles))(*handles)
+            more = len(self.members) > 63
+            got = self._k32.WaitForMultipleObjects(len(handles), arr, False, 20 if more else 1000)
+            if self._closing:
+                return
+            with self._lock:
+                for p in pids:  # every member that ended, not only the one that woke the wait
+                    if p in self.members and not self._running(self.members[p][0]):
+                        self._release(p)
+            if got == 0xFFFFFFFF:  # WAIT_FAILED: fall back to a plain poll
+                time.sleep(0.01)
+
+    def _is_child(self, created: int, ppid: int) -> int | None:
+        """The parent's creation time if a process created at ``created`` naming ``ppid`` is a member's child."""
+
+        member = self.members.get(ppid)
+        if member is not None and created >= member[1]:
+            return member[1]
+        for start, end in self.exited.get(ppid, ()):
+            if start <= created <= end:
+                return start
+        return None
 
     def _add(self, pid: int, parent_created: int | None) -> None:
+        """Under the lock (or before the reaper starts)."""
+
         handle = self._k32.OpenProcess(self._ACCESS, False, pid)
         if not handle:
-            if self._ctypes.get_last_error() != self._GONE:  # e.g. access denied: it may still run
+            if self._ctypes.get_last_error() != self._GONE:  # a child it cannot hold or kill
                 self.complete = False
             return
         created = self._created(handle)
         if created is None or (parent_created is not None and created < parent_created):
-            self._k32.CloseHandle(handle)  # an older process that reuses a parent's id is not a child
+            self._k32.CloseHandle(handle)
             if created is None:
                 self.complete = False
             return
         self.members[pid] = (handle, created)
+        if hasattr(self, "_reaper"):
+            self._k32.SetEvent(self._wake)  # wait on the new member too
+
+    def processes(self) -> list[tuple[int, int, int]] | None:
+        """(pid, parent pid, creation time) of every process, or None if the list cannot be read."""
+
+        ctypes = self._ctypes
+        for _ in range(8):
+            buf = ctypes.create_string_buffer(self._size)
+            needed = ctypes.c_ulong(0)
+            status = self._ntdll.NtQuerySystemInformation(self._PROCESS_INFORMATION, buf, self._size,
+                                                         ctypes.byref(needed))
+            if status == self._LENGTH_MISMATCH:
+                self._size = max(self._size * 2, needed.value + (1 << 16))
+                continue
+            if status != 0:
+                return None
+            out, offset = [], 0
+            while True:
+                info = self._ProcessInfo.from_buffer(buf, offset)
+                out.append((info.UniqueProcessId or 0, info.InheritedFromUniqueProcessId or 0, info.CreateTime))
+                if not info.NextEntryOffset:
+                    return out
+                offset += info.NextEntryOffset
+        return None
 
     def scan(self) -> None:
-        k32 = self._k32
-        snap = k32.CreateToolhelp32Snapshot(self._SNAPPROCESS, 0)
-        if not snap or snap == self._ctypes.c_void_p(-1).value:
+        listed = self.processes()
+        if listed is None:
             self.complete = False
             return
-        pairs: list[tuple[int, int]] = []
-        try:
-            entry = self._Entry()
-            entry.dwSize = self._ctypes.sizeof(entry)
-            ok = k32.Process32FirstW(snap, self._ctypes.byref(entry))
-            while ok:
-                pairs.append((int(entry.th32ProcessID), int(entry.th32ParentProcessID)))
-                ok = k32.Process32NextW(snap, self._ctypes.byref(entry))
-        finally:
-            k32.CloseHandle(snap)
-        grew = True
-        while grew:  # a chain created between two polls is followed within one snapshot
-            grew = False
-            for pid, ppid in pairs:
-                if pid not in self.members and ppid in self.members:
+        with self._lock:
+            known = {(p, c) for p, (_, c) in self.members.items()}
+            known |= {(p, start) for p, spans in self.exited.items() for start, _ in spans}
+            grew = True
+            while grew:  # a chain created between two polls is followed within one list
+                grew = False
+                for pid, ppid, created in listed:
+                    if (pid, created) in known:
+                        continue
+                    parent_created = self._is_child(created, ppid)
+                    if parent_created is None:
+                        continue  # no tracked parent alive when it was created
+                    known.add((pid, created))
                     before = len(self.members)
-                    self._add(pid, self.members[ppid][1])
+                    self._add(pid, parent_created)
                     grew = grew or len(self.members) > before
 
     def _running(self, handle: int) -> bool:
         return self._k32.WaitForSingleObject(handle, 0) != self._WAIT_OBJECT_0
 
     def alive(self) -> bool:
-        return any(self._running(h) for h, _ in self.members.values())
+        with self._lock:
+            return any(self._running(h) for h, _ in self.members.values())
 
     def kill(self) -> None:
-        for handle, _ in self.members.values():
-            if self._running(handle):
-                self._k32.TerminateProcess(handle, 1)
+        with self._lock:
+            for handle, _ in self.members.values():
+                if self._running(handle):
+                    self._k32.TerminateProcess(handle, 1)
 
     def close(self) -> None:
-        for handle, _ in self.members.values():
-            self._k32.CloseHandle(handle)
-        self.members = {}
+        self._closing = True
+        self._k32.SetEvent(self._wake)
+        self._reaper.join(timeout=5)
+        with self._lock:
+            for handle, _ in self.members.values():
+                self._k32.CloseHandle(handle)
+            self.members = {}
+            if self._wake:
+                self._k32.CloseHandle(self._wake)
+                self._wake = None
 
 
 def _group_alive(pgid: int) -> bool | None:
