@@ -172,7 +172,7 @@ GUI 통합은 아래 4단계로 엄격히 분리하며 각 단계는 별도 승�
 | **ADR-001~006** | `design/cross-layer-adr` (`bd9244bb`) | 저장·트랜잭션(001), 상태 소유권·동시성(002), 실행 식별·fencing(003), 교차 평면 투영 일관성(004), GUI Read/Command Bridge 분리(005), 복구·내결함성(006) | `PROPOSED` (`ADR-005` Read Bridge는 `G3-R2b` 기준선) |
 | **E0 / E1** | `design/evidence-ledger` (`b3aa7d4c`) | Append-only Evidence Ledger 스키마 제안 (EX0/EX1 통합 대상) | `PROPOSED` |
 | **EX1-P0** | `design/ex1-integration-preparation` (`717306ea`) | JSON → SQLite 단일 writer 점진 전환 계획 (`T1`–`T9`) | `PROPOSED` (EX0 완료·승인 대기) |
-| **Preflight** | `design/product-integration-preflight` (`c128ca6d`) | 6개 후보 충돌 조사 및 `MERGE_ORDER.md` 통합 순서 | `DECIDED` (참조 기준; `YARD-01 R2` 및 최신 SHA 대조 필요) |
+| **Preflight** | `design/product-integration-preflight` (`c128ca6d`) | 6개 후보 충돌 조사 및 `MERGE_ORDER.md` 통합 순서 | `DECIDED` ([0A·0B 제한적 순서 변경](integration/preflight/MERGE_ORDER.md) 반영) |
 
 ---
 
@@ -182,3 +182,4 @@ GUI 통합은 아래 4단계로 엄격히 분리하며 각 단계는 별도 승�
 |---|---|---|
 | 2026-12-12 | D1~D8, 제품 비전(4대 논리적 그래프), D6 8대 제한사항, 10단계 표준 상태 및 선행 CR/ADR 인덱스를 단일 권위 문서로 정합화 | Decision Reconciliation, Final Amendment, D6 결정안, 최신 후보 자료 |
 | 2026-12-12 | D4 정제 대안 B 제품 정책 확정(`DECIDED`, 구현 완료와 구분), `X1-A` Windows 독립 재검수(`REMEDIATION REQUIRED`: `IND-01`/`02`/`04`/`05`), `YARD-01 R2`, `D6` 실측·미검증 범위 및 `G3-R2a Part 1` HANDOFF 경계 반영 | Documentation Reconciliation Finalization 지시, `5513d221`, `128a337f`, `6173b243`, `25ed2833` |
+| 2026-12-12 | X1-A 이전 0A 문서 정합화 → 0B YARD-01 R2 로컬 누적·조합 검증만 승인. Graph 실행 기록 결합과 D6 통합은 X1-A 안전성 인수 이후로 유지. Studio R4는 독립·플랫폼 인수 후 선행 여부 별도 결정 | 사용자 제한적 순서 변경 승인. main 병합·Push 미승인, Stage A 종료 조건과 Gate 유지 |

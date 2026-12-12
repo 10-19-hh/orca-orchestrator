@@ -13,11 +13,11 @@
 |---|---|---|---|
 | **Step 0** (`Exp 1, 2, 4-A/B/C`, Feasibility Gate) | 비과금 제어 확인, 구독 인증·과금 배제, 최소 Worker 실측 | **Stage C 선행 Gate** (상시 경계) | `BLOCKED` (`4-A CONDITIONAL`, `4-B PARTIAL`, `4-C 보류`, Gate `CLOSED`) |
 | **Phase 1 & Phase 1-Yard** | Orca 읽기 전용 어댑터, 작업 계약·로컬 검증·흐름·변경 검토·승인·인계, Textual TUI·픽셀 마당, `snapshot@1` | **Stage A 기반 (`main` `41a50d6b`)** | `INTEGRATED` (단, 실제 Orca 터미널 TUI 수동 조작은 `NOT RUN`) |
-| **YARD-01 R2 (`fix/yard-resize-r2`)** | Phase 1-Yard 말풍선 리사이즈 폭·위치 결함 수정 (`YARD-01`) | **Stage A 통합 후보** (Studio R4 미포함, Preflight 대조 후 순서 확정) | `INDEPENDENTLY ACCEPTED` (Windows headless 한정, `8489f75d` / 검수 `5513d221`, 실제 터미널·macOS/Linux `NOT RUN`) |
+| **YARD-01 R2 (`fix/yard-resize-r2`)** | Phase 1-Yard 말풍선 리사이즈 폭·위치 결함 수정 (`YARD-01`) | **Stage A 통합 후보** (Studio R4 미포함, 0B 로컬 누적) | `INDEPENDENTLY ACCEPTED` (Windows headless 한정, `8489f75d` / 검수 `5513d221`, 실제 터미널·macOS/Linux `NOT RUN`) |
 | **Phase 2.7 / Studio R2–R4** | `topology@1`/`@2` 읽기 전용 관측, Studio Preview | **Stage A 통합 후보** (`YARD-01 R2` 미포함) | `AUTHOR VERIFIED` (`de16fb0f`, 최종화 독립 인수·Mac 증거 `0e3a2f9e` 대조·Linux 대기) |
 | **Graph Foundation (G1 / G2-R1~R3)** | `orchestrator-graph@1` 읽기 전용 투영 및 의미·결합 검증기 | **Stage A 통합 후보** (`G1`은 `main` 통합) | `G1 INTEGRATED` / `G2-R3 AUTHOR VERIFIED` (`33f6e75a`, 독립 인수 `NOT RUN`) |
 | **X1-A (`R1`–`R4` / D4 표적 수정)** | JSON 기반 중복 실행 차단·rename/별칭·경로 경계 안전성 | **Stage A 통합 후보** | `BLOCKED` (`REMEDIATION REQUIRED` Windows 독립 재검수 `128a337f` — `IND-01`/`IND-04`/`IND-05`, Mac APFS `NOT RUN`, Train `HOLD`; 정제 대안 B 정책 `DECIDED`, 구현 미완료) |
-| **D6 Multi-Check & Plan Bootstrap** | 프로젝트 allowlist 기반 복수 검증·보수적 Scoped/Global Digest, 최소 계획 초안 생성 | **Stage A 필수 범위** | D6 `IMPLEMENTED` · Windows 일부 실측 확인 (`6173b243`, `REAPPROVE`·프로세스 귀속·GUI·POSIX·독립 검수 `NOT RUN`, 계약/Graph Blocker 유지) · Plan Bootstrap `PROPOSED` |
+| **D6 Multi-Check & Plan Bootstrap** | 프로젝트 allowlist 기반 복수 검증·보수적 Scoped/Global Digest, 최소 계획 초안 생성 | **Stage A 필수 범위** | D6 `IMPLEMENTED` · Windows 일부 실측 확인 (`6173b243`, `REAPPROVE`·프로세스 귀속·GUI·POSIX·독립 검수 `NOT RUN`, 계약/Graph Blocker 유지) · Plan Bootstrap `AUTHOR VERIFIED` (Windows, 독립 인수 대기) |
 | **GUI Foundation / G3-R1 / G3-R2a / G3-R2b** | Walnut Pixel Studio + Goal-Anchored Graph-First 3탭 GUI + 정식 Graph Adapter + `ADR-005` Local Read Bridge | **Stage A 필수 범위** | `G3-R2a Part 1 IMPLEMENTED` (`25ed2833`, 공식 HANDOFF 미확보 · 독립 인수 `NOT RUN`) · `Part 2`/`R2b` `BLOCKED` |
 | **Phase 2 (Core 저장소) / EX0 · EX1 · E1** | SQLite 권위 실행 저장소, 불변 Evidence Ledger, Artifact/Candidate identity, 멱등 command receipt | **Stage B 핵심 기반** | `EX0-R1 BLOCKED` (Gate H FAIL, `9b02eade`) · `EX1-P0`/`E0` `PROPOSED` |
 | **Phase 3 & Phase 4 / `X1-B` / Multi-Provider** | 실제 Worker Dispatch, Goal Decomposition, Context Routing, Verified Binding, 정밀 Change Impact, Early Cutoff, Replanning, 모델별 Routing 평가 | **Stage C 장기 목표** | `BLOCKED` / `DEFERRED` (`Worker Dispatch Gate CLOSED`) |
@@ -29,7 +29,7 @@
 ### Stage A — First Useful Product
 - **목표:** 실제 Orca 저장소에서 Orca를 이용한 **검증 · 관측 · 승인** 워크플로를 완주할 수 있는 가장 작은 실사용 제품.
 - **필수 범위:**
-  1. 승인된 기존 제품 후보(`X1-A`, `YARD-01 R2`, `Studio R4`, `Graph G2-R3`)의 누적 통합 (기존 Preflight `MERGE_ORDER.md` 순서 유지; `YARD-01 R2`의 정확한 위치는 Preflight 대조 후 결정)
+  1. 승인된 기존 제품 후보(`X1-A`, `YARD-01 R2`, `Studio R4`, `Graph G2-R3`)의 누적 통합 ([승인된 통합 순서](integration/preflight/MERGE_ORDER.md) 적용)
   2. `D6` Multi-Check 및 보수적 Scoped/Global Verification
   3. 최소 Plan Bootstrap (`task-plan@1` 호환 초안 생성, 장기 설계화 금지)
   4. `G3-R2a Part 1`: `Workflow` / `Studio` / `Review & Audit` 3탭 IA, Contextual Inspector, Blocker Queue, Provider Registry(`D8`)
@@ -73,11 +73,11 @@
 
 개별 후보의 기능 확장보다 **승인 가능한 기존 후보의 인수 및 제품 `main` 통합**을 최우선한다.
 
-- **Integration Train 운영:** 통합 담당이 기준선(`main`)과 후보 SHA를 고정 추적하고, 기존 `Integration Preflight`(`MERGE_ORDER.md`) 순서대로 누적 통합 후보를 관리한다. (`YARD-01 R2` 등 신규 확정 후보의 순서는 기존 Preflight와 대조 후 결정하며 임의 변경하지 않는다.)
+- **Integration Train 운영:** 통합 담당이 기준선(`main`)과 후보 SHA를 고정 추적하고, 기존 `Integration Preflight`(`MERGE_ORDER.md`) 순서대로 누적 통합 후보를 관리한다.
 - **검증 규율:** 작성자 검증과 독립 인수를 엄격히 구분하고, 플랫폼별 증거 적용 범위(Windows / macOS 비구분·구분 APFS / Linux)를 확인한다. 동일 코드·환경에서 이미 입증된 유효 증거(예: `YARD-01 R2` Windows headless 독립 PASS, `Studio R4` 유효 Mac 증거 대조분)는 재사용하여 불필요한 재감사·전체 회귀 반복을 피한다.
 - **누적 조합 및 승인:** 개별 후보 PASS로 누적 통합 PASS를 대체하지 않으며, 동일 누적 후보의 조합 회귀와 사용자 병합 승인을 거친다. 기존 Worktree를 재사용하고 불필요한 Worktree 증식을 억제한다.
 - **통합 흐름 목표:** 주 1회 이상 승인된 후보의 `main` 통합을 개발 흐름 목표로 삼는다. **이 목표는 안전성 Gate가 아니며**, 인수 실패·미승인 후보(`HOLD` 포함)를 목표 달성을 위해 병합하지 않는다. 승인 후보가 없으면 미통합 사유와 다음 해소 행동을 [Integration Board](INTEGRATION_BOARD.md)에 기록한다.
-- **분리 통합 검토 항목 (`PROPOSED`):** `X1-A`가 반복적으로 Stage A 통합을 지연시키는 문제와 관련하여, 읽기 전용 기능(`YARD-01 R2`, `Studio R4`, `Graph G2-R3`, `G3-R2a`) 및 로컬 검증(`D6`)을 `X1-A`와 분리하여 선행 통합할 수 있는지 검토할 수 있다. 단, 기존 `MERGE_ORDER.md` 순서나 Stage A 종료 조건을 변경하려면 **별도 사용자 승인**이 필요하다.
+- **제한적 선행 통합 (`DECIDED`):** 문서 정합화(0A)와 YARD-01 R2(0B)의 로컬 누적·검증만 승인됐다. main 병합은 별도 승인 대상이다. X1-A 안전성 인수 후 Graph 실행 기록 결합과 D6 통합을 진행한다. Studio R4 선행 여부는 독립·플랫폼 인수 후 별도 결정한다.
 
 ---
 
@@ -88,7 +88,7 @@ flowchart LR
     IT["0. Integration Train 고정 (main 41a50d6b · 후보 SHA · Blocker 추적)"]
 
     subgraph G1["1. 기존 후보 인수·종결 (병렬, 유효 증거 재사용)"]
-        Y1["1A. YARD-01 R2 (8489f75d) — Windows headless 독립 PASS (5513d221) · Preflight 순서 대조"]
+        Y1["0A 문서 → 0B YARD-01 R2 (Windows headless 독립 PASS) → 조합 검증·사용자 병합 결정"]
         G2["1B. Graph G2-R3 (33f6e75a) — 표적 독립 인수"]
         SR4["1C. Studio R4 Final (de16fb0f) — Mac 증거 대조 + 최종화 독립 인수"]
         X1A["1D. X1-A R4 D4 (128a337f, Train HOLD) — D4 대안 B 구현 + IND-01/04/05 수정 + APFS + 독립 재인수"]
@@ -98,7 +98,7 @@ flowchart LR
     M["2. Preflight 순서 누적 통합 (조합 회귀 + 사용자 병합 승인)"]
 
     subgraph SA["3. Stage A 나머지 구현 (각 별도 승인 후)"]
-        PB["3A. Plan Bootstrap 최소 구현"]
+        PB["3A. Plan Bootstrap 독립 인수"]
         R2A1["3B-1. G3-R2a Part 1 (25ed2833) — 공식 HANDOFF 확보 + 독립 인수"]
         R2A2["3B-2. G3-R2a Part 2 — 정식 Graph Adapter (G2-R3 PASS + 착수 승인 후)"]
     end
@@ -112,10 +112,10 @@ flowchart LR
         EX0 --> EX1
     end
 
-    IT --> Y1 & G2 & SR4 & X1A & D6R
+    IT --> Y1 & G2 & SR4 & X1A & D6R & PB & R2A1
     Y1 & G2 & SR4 & X1A --> M
     D6R --> M
-    M --> PB & R2B
+    M --> R2B
     G2 --> R2A2
     R2A1 --> R2A2 --> R2B
     PB & R2B --> FUP
