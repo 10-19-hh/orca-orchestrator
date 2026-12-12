@@ -178,10 +178,6 @@ class YardView(Widget, can_focus=True):
         self._sync_timer()
 
     def on_resize(self, event: events.Resize) -> None:
-        self.geom = Layout(event.size.width, event.size.height)
-        for actor in self.actors.values():
-            actor.set_layout(self.geom)
-        self._background = None
         self.redraw(force=True)
 
     @property
@@ -355,7 +351,12 @@ class YardView(Widget, can_focus=True):
         return self._poses
 
     def _rows(self) -> list[Strip]:
-        width, height = self.size.width, self.size.height
+        width, height = self.size
+        if (self.geom.width, self.geom.height) != (width, height):
+            self.geom = Layout(width, height)
+            for actor in self.actors.values():
+                actor.set_layout(self.geom)
+            self._background = None
         if width <= 0 or height <= 0:
             return []
         if self.color_mode == "text":
@@ -395,18 +396,19 @@ class YardView(Widget, can_focus=True):
         self._strips = after
         if force or len(before) != len(after):
             self.refresh()
-            return
-        width = self.size.width
-        for y, (old, new) in enumerate(zip(before, after)):
-            if old != new:
-                self.refresh(Region(0, y, width, 1))
+        else:
+            width = self.size.width
+            for y, (old, new) in enumerate(zip(before, after)):
+                if old != new:
+                    self.refresh(Region(0, y, width, 1))
         screen = self.screen
         if isinstance(screen, YardScreen):
             screen.place_bubble()
 
     def render_line(self, y: int) -> Strip:
-        if not self._strips and self.size.height:
-            self._strips = self._rows()
+        if (self.geom.width, self.geom.height) != self.size:
+            # The compositor may request a line before the Resize message is handled.
+            self.redraw(force=True)
         if 0 <= y < len(self._strips):
             return self._strips[y]
         return Strip.blank(self.size.width, PLAIN)
@@ -473,10 +475,12 @@ class Bubble(Static):
     def __init__(self, id: str | None = None) -> None:
         super().__init__(id=id)
         self.request: Request | None = None
+        self.stage_width = 0  # the width the box was made for
         self.box = (0, 0)
 
     def show_request(self, request: Request | None, stage_width: int) -> None:
         self.request = request
+        self.stage_width = stage_width
         if request is None:
             self.display = False
             return
@@ -673,6 +677,10 @@ class YardScreen(Screen):
             return
         if not bubble.display:
             return
+        width = self.view.size.width
+        if width and bubble.stage_width != width:
+            # The screen may have painted it while the view still had its previous width.
+            bubble.show_request(bubble.request, width)
         w, h = bubble.box
         x, y = self.view.bubble_anchor(w, h)
         if (x, y) != tuple(bubble.styles.offset):
