@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import io
 import json
 import os
@@ -180,15 +181,28 @@ class InitPlanTest(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertNotIn(str(self.root), err)
         self.assertEqual(self.files(), {})
-        for published in (True, False):
-            with patch.object(os, "unlink", side_effect=OSError("private-path")):
-                code, _, err = self.generate(MINIMAL, "plan.json")
-            self.assertEqual(code, 2)
-            self.assertIn("?? ??" if published else "?? ??", err)
-            self.assertIn("?? ??", err)
-            self.assertNotIn("private-path", err)
-            self.assertNotIn(str(self.root), err)
-            self.assertTrue(self.plan.exists())
+
+    def cleanup_error(self, expected):
+        with patch.object(os, "unlink", side_effect=OSError("private-path")):
+            code, out, err = self.generate(MINIMAL, "plan.json")
+        self.assertEqual((code, out), (2, ""))
+        self.assertTrue(err.rstrip().endswith(f"--output: {expected}. 임시 파일 정리에 실패했습니다."), err)
+        for forbidden in ("??", "\ufffd", "private-path", ".plan-", str(self.root)):
+            self.assertNotIn(forbidden, err)
+
+    def test_cleanup_after_publication(self):
+        self.cleanup_error("새 계획 파일을 게시했습니다. 다시 게시할 필요가 없습니다")
+        self.assertEqual(validate(parse_plan(json.loads(self.plan.read_bytes()))), ())
+
+    def test_cleanup_after_collision(self):
+        self.plan.write_bytes(b"existing")
+        self.cleanup_error("기존 파일을 보존하고 새 계획 게시를 거부했습니다")
+        self.assertEqual(self.plan.read_bytes(), b"existing")
+
+    def test_cleanup_after_unsupported_operation(self):
+        with patch.object(os, "link", side_effect=OSError(errno.ENOTSUP, "private-path")):
+            self.cleanup_error("지원되지 않는 파일 작업으로 새 계획 파일을 게시하지 못했습니다")
+        self.assertFalse(self.plan.exists())
 
     @unittest.skipUnless(os.name == "nt", "Windows directory sharing")
     def test_directory_handles_protect_root_and_parent(self):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import stat
@@ -94,7 +95,7 @@ def _open_root(repo: Path, stack: ExitStack) -> tuple[Path, int | None]:
     path = repo if repo.is_absolute() else Path.cwd() / repo
     if not path.is_absolute() or (os.name == "nt" and
             (len(path.drive) != 2 or (repo.anchor and not repo.is_absolute()))):
-        raise ValueError("--repo: ?? ???? ??? ?????.")
+        raise ValueError("--repo: 로컬 프로젝트 폴더를 지정하세요.")
     root = Path(path.anchor)
     fd = None
     if os.name == "nt":
@@ -111,7 +112,7 @@ def _open_root(repo: Path, stack: ExitStack) -> tuple[Path, int | None]:
             root /= component
         before = root.lstat()
         if not stat.S_ISDIR(before.st_mode) or getattr(before, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-            raise ValueError("--repo: ?? ?? ?? ???? ??? ?????.")
+            raise ValueError("--repo: 링크 대신 실제 프로젝트 폴더를 지정하세요.")
         if os.name == "nt":
             # FILE_LIST_DIRECTORY, share read/write but deny delete. Open the entry
             # itself and keep all ancestors pinned through cleanup.
@@ -119,15 +120,15 @@ def _open_root(repo: Path, stack: ExitStack) -> tuple[Path, int | None]:
             stack.callback(_winapi.CloseHandle, handle)
             after = root.lstat()
             if after.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-                raise ValueError("--repo: ??? ??? ? ????.")
+                raise ValueError("--repo: 링크를 사용할 수 없습니다.")
         else:
             fd = os.open(component, flags, dir_fd=fd)
             stack.callback(os.close, fd)
             after = os.fstat(fd)
         if not before.st_ino or not os.path.samestat(before, after):
-            raise ValueError("--repo: ???? ??? ???????.")
+            raise ValueError("--repo: 프로젝트 폴더가 변경되었습니다.")
     if root == Path(path.anchor):
-        raise ValueError("--repo: ????? ???? ??? ? ????.")
+        raise ValueError("--repo: 파일시스템 루트에는 저장할 수 없습니다.")
     return root, fd
 
 
@@ -138,7 +139,7 @@ def write_new(repo: Path, name: str, text: str) -> None:
             or any(not part or part.strip() != part for part in name.split("."))
             or Path(lower).suffix != ".json" or is_tool_file_name(lower)
             or lower == "results.json" or lower.endswith(".results.json")):
-        raise ValueError("--output: ?? ??? ???? ? .json ???? ?????.")
+        raise ValueError("--output: 실행 기록과 구분되는 새 .json 파일명을 지정하세요.")
     with ExitStack() as stack:
         root, directory = _open_root(repo, stack)
         base = root if directory is None else Path(".")
@@ -167,12 +168,14 @@ def write_new(repo: Path, name: str, text: str) -> None:
                 os.unlink(tmp, dir_fd=directory)
             except OSError:
                 if published:
-                    state = "?? ?? ??"
+                    state = "새 계획 파일을 게시했습니다. 다시 게시할 필요가 없습니다"
                 elif isinstance(failure, FileExistsError):
-                    state = "?? ??? ?? ?? ??"
+                    state = "기존 파일을 보존하고 새 계획 게시를 거부했습니다"
                 else:
-                    state = "?? ?? ??"
-                raise ValueError(f"--output: {state}. ?? ?? ?? ??.") from None
+                    state = "저장 오류로 새 계획 파일을 게시하지 못했습니다"
+                    if isinstance(failure, OSError) and failure.errno == errno.ENOTSUP:
+                        state = "지원되지 않는 파일 작업으로 새 계획 파일을 게시하지 못했습니다"
+                raise ValueError(f"--output: {state}. 임시 파일 정리에 실패했습니다.") from None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -191,7 +194,7 @@ def main(argv: list[str] | None = None) -> int:
     except FileExistsError:
         parser.error(f"--output: 이미 존재하는 파일입니다: {args.output}")
     except (OSError, UnicodeError):
-        parser.error("???? ?? ?? ?? ?? ?? ??. stdout ??? ??? ? ????.")
+        parser.error("프로젝트 접근 또는 계획 파일 저장에 실패했습니다. stdout 출력을 사용할 수 있습니다.")
     except ValueError as exc:
         parser.error(str(exc))
     return 0
