@@ -165,14 +165,59 @@ class InitPlanTest(unittest.TestCase):
     def test_racing_creator_wins(self):
         link = os.link
 
-        def race(src, dst):
-            self.assertEqual(validate(parse_plan(json.loads(Path(src).read_bytes()))), ())
+        def race(src, dst, **options):
+            self.assertEqual(validate(parse_plan(json.loads((self.root / src).read_bytes()))), ())
             self.plan.write_bytes(b"winner")
-            link(src, dst)
+            link(src, dst, **options)
 
         with patch.object(os, "link", side_effect=race):
             self.assertEqual(self.generate(MINIMAL, "plan.json")[:2], (2, ""))
         self.assertEqual(self.files(), {"plan.json": b"winner"})
+
+    def test_bad_names_and_cleanup_diagnostics(self):
+        for name in ("plan\n.json", "plan\t.json", " plan.json", "plan .json", "a..json"):
+            code, _, err = self.generate(MINIMAL, name)
+            self.assertEqual(code, 2)
+            self.assertNotIn(str(self.root), err)
+        self.assertEqual(self.files(), {})
+        for published in (True, False):
+            with patch.object(os, "unlink", side_effect=OSError("private-path")):
+                code, _, err = self.generate(MINIMAL, "plan.json")
+            self.assertEqual(code, 2)
+            self.assertIn("?? ??" if published else "?? ??", err)
+            self.assertIn("?? ??", err)
+            self.assertNotIn("private-path", err)
+            self.assertNotIn(str(self.root), err)
+            self.assertTrue(self.plan.exists())
+
+    @unittest.skipUnless(os.name == "nt", "Windows directory sharing")
+    def test_directory_handles_protect_root_and_parent(self):
+        parent = self.root / "parent"
+        root = parent / "child"
+        root.mkdir(parents=True)
+        with init_plan.ExitStack() as stack:
+            init_plan._open_root(root, stack)
+            for folder in (root, parent):
+                with self.assertRaises(PermissionError):
+                    folder.rename(folder.with_name("moved"))
+        root.rename(parent / "released")
+
+    @unittest.skipUnless(os.name == "nt", "Windows visible junction ancestry")
+    def test_relative_repository_checks_cwd_ancestors(self):
+        import _winapi
+        child = self.root / "real" / "child"
+        (child / "grand").mkdir(parents=True)
+        alias = self.root / "alias"
+        _winapi.CreateJunction(str(child.parent), str(alias))
+        old = Path.cwd()
+        try:
+            os.chdir(alias / "child")
+            for args in ([], ["--repo", "."], ["--repo", "grand"], ["--repo", ".."]):
+                code, out, _ = invoke(init_plan.main, [*args, *MINIMAL, "--output", "plan.json"])
+                self.assertEqual((code, out), (2, ""))
+            self.assertFalse(list((self.root / "real").rglob("*.json")))
+        finally:
+            os.chdir(old)
 
     def test_read_only_consumers(self):
         self.assertEqual(self.generate(CHAIN, "plan.json"), (0, "", ""))

@@ -7,7 +7,9 @@ import json
 import os
 import stat
 import sys
-import tempfile
+import secrets
+import unicodedata
+from contextlib import ExitStack
 from pathlib import Path
 
 from .tasks import PLAN_SCHEMA, parse_plan, validate
@@ -87,29 +89,90 @@ def draft(args: argparse.Namespace) -> dict:
     return data
 
 
+def _open_root(repo: Path, stack: ExitStack) -> tuple[Path, int | None]:
+    # Inspect the OS-visible cwd chain before interpreting any "..".
+    path = repo if repo.is_absolute() else Path.cwd() / repo
+    if not path.is_absolute() or (os.name == "nt" and
+            (len(path.drive) != 2 or (repo.anchor and not repo.is_absolute()))):
+        raise ValueError("--repo: ?? ???? ??? ?????.")
+    root = Path(path.anchor)
+    fd = None
+    if os.name == "nt":
+        import _winapi
+    else:
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        fd = os.open(root, flags)
+        stack.callback(os.close, fd)
+
+    for component in path.parts[1:]:
+        if component == "..":
+            root = root.parent
+        else:
+            root /= component
+        before = root.lstat()
+        if not stat.S_ISDIR(before.st_mode) or getattr(before, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError("--repo: ?? ?? ?? ???? ??? ?????.")
+        if os.name == "nt":
+            # FILE_LIST_DIRECTORY, share read/write but deny delete. Open the entry
+            # itself and keep all ancestors pinned through cleanup.
+            handle = _winapi.CreateFile(str(root), 1, 3, 0, _winapi.OPEN_EXISTING, 0x02200000, 0)
+            stack.callback(_winapi.CloseHandle, handle)
+            after = root.lstat()
+            if after.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                raise ValueError("--repo: ??? ??? ? ????.")
+        else:
+            fd = os.open(component, flags, dir_fd=fd)
+            stack.callback(os.close, fd)
+            after = os.fstat(fd)
+        if not before.st_ino or not os.path.samestat(before, after):
+            raise ValueError("--repo: ???? ??? ???????.")
+    if root == Path(path.anchor):
+        raise ValueError("--repo: ????? ???? ??? ? ????.")
+    return root, fd
+
+
 def write_new(repo: Path, name: str, text: str) -> None:
     lower = name.casefold()
-    if (Path(name).name != name or any(c in name for c in "/\\:") or Path(name).is_reserved()
+    if (Path(name).name != name or any(c in name for c in '/\\:<>"|?*') or Path(name).is_reserved()
+            or any(unicodedata.category(c).startswith("C") or (c.isspace() and c != " ") for c in name)
+            or any(not part or part.strip() != part for part in name.split("."))
             or Path(lower).suffix != ".json" or is_tool_file_name(lower)
             or lower == "results.json" or lower.endswith(".results.json")):
-        raise ValueError("--output: 실행 기록과 구분되는 새 .json 파일명만 지정하세요.")
-    for part in (repo, *repo.parents):
-        info = part.lstat()
-        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-            raise ValueError("--repo: 링크 대신 실제 프로젝트 폴더를 지정하세요.")
-    root = repo.resolve(strict=True)
-    destination = root / name
-    # Publish a closed, complete file in one no-clobber operation. Never open
-    # the destination for writing, even if a link appears during generation.
-    tmp = tempfile.NamedTemporaryFile(dir=root, mode="w", encoding="utf-8", suffix=".tmp", delete=False)
-    try:
-        with tmp:
-            tmp.write(text)
-            tmp.flush()
-            os.fsync(tmp.fileno())
-        os.link(tmp.name, destination)
-    finally:
-        Path(tmp.name).unlink()
+        raise ValueError("--output: ?? ??? ???? ? .json ???? ?????.")
+    with ExitStack() as stack:
+        root, directory = _open_root(repo, stack)
+        base = root if directory is None else Path(".")
+        tmp = base / (".plan-" + secrets.token_hex(16) + ".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0),
+                     0o600, dir_fd=directory)
+        published = False
+        failure = None
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
+                stream.write(text)
+                stream.flush()
+                os.fsync(stream.fileno())
+            if directory is None:
+                os.link(tmp, base / name)
+            else:
+                if not os.path.samestat(os.fstat(directory), root.lstat()):
+                    raise OSError("directory moved")
+                os.link(tmp, name, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
+            published = True
+        except (OSError, UnicodeError) as exc:
+            failure = exc
+            raise
+        finally:
+            try:
+                os.unlink(tmp, dir_fd=directory)
+            except OSError:
+                if published:
+                    state = "?? ?? ??"
+                elif isinstance(failure, FileExistsError):
+                    state = "?? ??? ?? ?? ??"
+                else:
+                    state = "?? ?? ??"
+                raise ValueError(f"--output: {state}. ?? ?? ?? ??.") from None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -127,7 +190,9 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("의존성 깊이가 검증기의 처리 한도를 넘었습니다.")
     except FileExistsError:
         parser.error(f"--output: 이미 존재하는 파일입니다: {args.output}")
-    except (ValueError, OSError) as exc:
+    except (OSError, UnicodeError):
+        parser.error("???? ?? ?? ?? ?? ?? ??. stdout ??? ??? ? ????.")
+    except ValueError as exc:
         parser.error(str(exc))
     return 0
 
