@@ -1,8 +1,10 @@
 # PRD-driven Agent Orchestrator
 
-Orca 기반 멀티 에이전트 자율 개발 시스템  |  제품 기획서 v0.3  |  2026.11.28
+Orca 기반 멀티 에이전트 자율 개발 시스템  |  제품 기획서 v0.3 (2026-12-12 정합화 보완)  |  원본 2026.11.28
 
-상태 · 제품 연동 개발 착수 · 실제 Worker 호출 승인 보류
+상태 · 제품 연동 개발 착수 · 실제 Worker 호출 승인 보류 (`Worker Dispatch Gate CLOSED`)
+
+> **권위 문서 정합화 (2026-12-12):** 본 PRD는 제품 목표·사용자 가치·기능/비기능 요구사항(`FR-01`–`FR-11`, `NFR-01`–`NFR-06`, `YARD-01`–`YARD-06`)과 기존 이력을 보존한다. D1~D8 공식 의사결정과 승인 상태는 [Decision Register](DECISION_REGISTER.md), 기존 Phase와 Stage A/B/C 매핑·종료 기준·Integration First 원칙은 [Roadmap](ROADMAP.md), 최신 후보 SHA·검증·Blocker 현황은 [Integration Board](INTEGRATION_BOARD.md)에서 관리한다.
 
 [PRD v0.1](orca_agent_orchestrator_PRD_v0.1.md)
 
@@ -14,15 +16,17 @@ Codex와 Claude Code를 교차 활용하는 개발에서는 사람이 기획서�
 
 ### 제품 비전
 
-사용자가 PRD와 대상 저장소를 지정하면, 독립적인 제어 프로그램이 요구사항을 검증 가능한 작업 그래프로 변환하고, 구독 자원과 실행 상태에 따라 Codex·Claude Code를 배정한다. Orca를 실행 인프라로 활용하며, 작업 결과와 테스트 증거를 누적해 요구사항 완료 여부를 판정하고 최종 변경은 사람의 승인을 받는다.
+사용자가 목표·PRD와 대상 저장소를 지정하면, 독립적인 제어 프로그램이 요구사항과 작업 그래프로 엔지니어링 작업을 구조화하고, 구독 안전 경계와 실행 상태에 따라 Claude Code·Codex 및 향후 Gemini 등 멀티 에이전트 작업을 관리한다. 장기 제품 방향은 단순한 Multi-Agent Terminal Manager나 Agent Harness를 넘어, **Goal/Requirement · Task/실행 의존성 · Agent/실행 상태 · Artifact/변경 영향 · Verification Evidence · Human Approval · 안전한 실행 제어 · Evidence 기반 Replanning**을 연결하는 **Goal-Anchored Graph Engineering Workspace**다.
+
+이 방향은 네 가지 논리적 그래프—① Goal/Requirement Graph, ② Task/Execution Graph, ③ Artifact/Lineage Graph, ④ Evidence/Approval Graph—로 책임을 구분하되, 별도의 독립 Graph DB 구축을 요구하지 않고 현재 로컬 JSON·공개 Projection(`snapshot@1`, `topology@1/@2`, `orchestrator-graph@1`) 및 향후 `EX1` 단일 SQLite 권위 저장소로 단계적으로 구현한다. 미구현 장기 기능은 현재 제품 기능으로 표기하지 않는다([Decision Register §2](DECISION_REGISTER.md#2-제품-비전-및-4대-논리적-그래프-모델-decided)).
 
 | 구분 | 정의 |
 | --- | --- |
 | 대상 사용자 | 복수 코딩 에이전트 구독을 사용하는 개인 개발자 및 소규모 팀 |
-| 핵심 가치 | 반복적인 수동 전달 감소, 구독 내 실행의 연속성, 요구사항-코드-테스트 추적 |
-| 제품 형태 | Orca 터미널 내부 CLI·Textual TUI. 기본 화면은 반블록 픽셀 마당과 클릭형 상세 화면(MVP 구현, 실제 Orca 터미널 확인 전)이며, 웹·별도 앱·다중 프로젝트는 제외 |
-| 차별점 | 모델 독립적 정책 집행 + PRD Traceability + Deterministic Verification |
-| 비목표 | Orca 대체, 쿼터 제한 우회, 무단 추가 과금, 무인 배포 또는 완전 무승인 개발 |
+| 핵심 가치 | 반복적인 수동 전달 감소, 구독 내 실행의 연속성, 요구사항-코드-테스트 추적, 변경 영향·증거 기반 판단 |
+| 제품 형태 | **현재 `main` (`41a50d6b`):** Orca 터미널 내부 CLI·Textual TUI(반블록 픽셀 마당 + 상세 콘솔, 실제 Orca 터미널 확인 전) 및 읽기 전용 공개 Projection. **확정 제품 UX 방향 (D1·D2·D3·D8, 단계적 통합):** `Workflow`(기본)·`Studio`(Walnut 픽셀 관측)·`Review & Audit` 3대 뷰 기반의 Goal-Anchored Graph-First GUI + 승인된 `ADR-005` Local Read Bridge(읽기 전용). 다중 프로젝트·무인 실행은 제외 |
+| 차별점 | 모델 독립적 정책 집행 + PRD Traceability + Deterministic Verification + Evidence-Bound Approval |
+| 비목표 | Orca 대체, 쿼터 제한 우회, 무단 추가 과금(`NFR-01`), 자동 API/Credit fallback, 무인 배포 또는 완전 무승인 개발 |
 
 ### 성공의 정의
 
@@ -182,6 +186,8 @@ Step 0의 실행 계약, 보고서, 기능별 판정과 원본 증거는 로컬 
 | NO-GO | 현재 구조로 필수 정책·과금·제어 요구사항을 만족할 수 없음. |
 
 ## 08  구현 로드맵 및 평가
+
+> **로드맵 정합화 안내 (2026-12-12):** 아래 Phase 1–4 표와 세부 명세는 기존 기준선 이력을 보존한다. 기존 Phase와 **Stage A(First Useful Product) / Stage B(Evidence & Execution Foundation) / Stage C(Safe Agent Orchestration)** 매핑, 종료 조건, Integration First 원칙 및 Critical Path는 권위 문서인 [Roadmap](ROADMAP.md)을 따른다. D6 Multi-Check(대안 B)·D1~D8 상세 결정은 [Decision Register](DECISION_REGISTER.md), 최신 후보 SHA와 검증 상태는 [Integration Board](INTEGRATION_BOARD.md)에서 확인한다.
 
 | 단계 | 범위 | 완료 기준 |
 | --- | --- | --- |
@@ -434,6 +440,8 @@ https://github.com/surlymochan/swrm
 ### 다음 의사결정
 
 제품 연동과 로컬 검증을 이어간다. 다음 실제 Worker 호출 직전에 4-A의 남은 근거(Claude 구독 인증과 과금 배제 포함)를 확보하고 사용자에게 해당 실행을 승인받는다. 실호출 검증 이후 Gate 결과로 Orca 채택과 후속 개발 범위를 확정한다.
+
+> **2026-12-12 정합화 보완:** D1~D8 공식 결정(D4 정제 대안 B 정책 확정 포함)·미해결 과제(`X1-A` `IND-01`/`IND-04`/`IND-05` 구현·재검수, `YARD-01 R2` Preflight 대조, `D6` 공개 계약·Graph 통합, `G2-R3` 독립 인수, `Studio R4` Mac 증거 대조, `EX0` Gate H 등) 및 Integration First 기준의 다음 승인 안건은 [Decision Register](DECISION_REGISTER.md)와 [Integration Board](INTEGRATION_BOARD.md)에서 추적한다. `Worker Dispatch Gate CLOSED`, `NFR-01` 구독 전용 기본, `EX0 Gate H` 무변경은 그대로 유지한다.
 
 ### Orca Studio 체크포인트 (2026-11-29)
 

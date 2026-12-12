@@ -1,0 +1,122 @@
+# Orca Orchestrator — Product Roadmap & Stage Mapping
+
+이 문서는 Orca Orchestrator의 단계별 목표, 기존 Phase/Milestone과 Stage A/B/C의 매핑, 선행 조건, 종료 기준 및 Integration First 운영 원칙을 정의하는 **권위 로드맵 문서**다.
+
+- **관계 문서:** 제품 목표·요구사항은 [PRD](PRD.md), 공식 의사결정·승인 상태는 [Decision Register](DECISION_REGISTER.md), 현재 후보 SHA·검증·Blocker 현황은 [Integration Board](INTEGRATION_BOARD.md)를 참조한다.
+- **보존 원칙:** 기존 [PRD §08](PRD.md#08--구현-로드맵-및-평가)의 Phase 1 / Phase 1-Yard / Phase 2 / Phase 3 / Phase 4 및 기존 Milestone을 삭제하지 않는다. 이 문서는 기존 Phase 위에 제품 가치 중심의 Stage A/B/C를 정합화한다.
+
+---
+
+## 1. 기존 Phase / Milestone ↔ Stage A/B/C 매핑
+
+| 기존 Phase / 트랙 | 기존 목표 요약 ([PRD §08](PRD.md#08--구현-로드맵-및-평가) 및 설계 트랙) | 매핑 Stage | 현재 기준 상태 |
+|---|---|---|---|
+| **Step 0** (`Exp 1, 2, 4-A/B/C`, Feasibility Gate) | 비과금 제어 확인, 구독 인증·과금 배제, 최소 Worker 실측 | **Stage C 선행 Gate** (상시 경계) | `BLOCKED` (`4-A CONDITIONAL`, `4-B PARTIAL`, `4-C 보류`, Gate `CLOSED`) |
+| **Phase 1 & Phase 1-Yard** | Orca 읽기 전용 어댑터, 작업 계약·로컬 검증·흐름·변경 검토·승인·인계, Textual TUI·픽셀 마당, `snapshot@1` | **Stage A 기반 (`main` `41a50d6b`)** | `INTEGRATED` (단, 실제 Orca 터미널 TUI 수동 조작은 `NOT RUN`) |
+| **YARD-01 R2 (`fix/yard-resize-r2`)** | Phase 1-Yard 말풍선 리사이즈 폭·위치 결함 수정 (`YARD-01`) | **Stage A 통합 후보** (Studio R4 미포함, Preflight 대조 후 순서 확정) | `INDEPENDENTLY ACCEPTED` (Windows headless 한정, `8489f75d` / 검수 `5513d221`, 실제 터미널·macOS/Linux `NOT RUN`) |
+| **Phase 2.7 / Studio R2–R4** | `topology@1`/`@2` 읽기 전용 관측, Studio Preview | **Stage A 통합 후보** (`YARD-01 R2` 미포함) | `AUTHOR VERIFIED` (`de16fb0f`, 최종화 독립 인수·Mac 증거 `0e3a2f9e` 대조·Linux 대기) |
+| **Graph Foundation (G1 / G2-R1~R3)** | `orchestrator-graph@1` 읽기 전용 투영 및 의미·결합 검증기 | **Stage A 통합 후보** (`G1`은 `main` 통합) | `G1 INTEGRATED` / `G2-R3 AUTHOR VERIFIED` (`33f6e75a`, 독립 인수 `NOT RUN`) |
+| **X1-A (`R1`–`R4` / D4 표적 수정)** | JSON 기반 중복 실행 차단·rename/별칭·경로 경계 안전성 | **Stage A 통합 후보** | `BLOCKED` (`REMEDIATION REQUIRED` Windows 독립 재검수 `128a337f` — `IND-01`/`IND-04`/`IND-05`, Mac APFS `NOT RUN`, Train `HOLD`; 정제 대안 B 정책 `DECIDED`, 구현 미완료) |
+| **D6 Multi-Check & Plan Bootstrap** | 프로젝트 allowlist 기반 복수 검증·보수적 Scoped/Global Digest, 최소 계획 초안 생성 | **Stage A 필수 범위** | D6 `IMPLEMENTED` · Windows 일부 실측 확인 (`6173b243`, `REAPPROVE`·프로세스 귀속·GUI·POSIX·독립 검수 `NOT RUN`, 계약/Graph Blocker 유지) · Plan Bootstrap `PROPOSED` |
+| **GUI Foundation / G3-R1 / G3-R2a / G3-R2b** | Walnut Pixel Studio + Goal-Anchored Graph-First 3탭 GUI + 정식 Graph Adapter + `ADR-005` Local Read Bridge | **Stage A 필수 범위** | `G3-R2a Part 1 IMPLEMENTED` (`25ed2833`, 공식 HANDOFF 미확보 · 독립 인수 `NOT RUN`) · `Part 2`/`R2b` `BLOCKED` |
+| **Phase 2 (Core 저장소) / EX0 · EX1 · E1** | SQLite 권위 실행 저장소, 불변 Evidence Ledger, Artifact/Candidate identity, 멱등 command receipt | **Stage B 핵심 기반** | `EX0-R1 BLOCKED` (Gate H FAIL, `9b02eade`) · `EX1-P0`/`E0` `PROPOSED` |
+| **Phase 3 & Phase 4 / `X1-B` / Multi-Provider** | 실제 Worker Dispatch, Goal Decomposition, Context Routing, Verified Binding, 정밀 Change Impact, Early Cutoff, Replanning, 모델별 Routing 평가 | **Stage C 장기 목표** | `BLOCKED` / `DEFERRED` (`Worker Dispatch Gate CLOSED`) |
+
+---
+
+## 2. Stage별 목표, 필수 범위 및 종료 조건
+
+### Stage A — First Useful Product
+- **목표:** 실제 Orca 저장소에서 Orca를 이용한 **검증 · 관측 · 승인** 워크플로를 완주할 수 있는 가장 작은 실사용 제품.
+- **필수 범위:**
+  1. 승인된 기존 제품 후보(`X1-A`, `YARD-01 R2`, `Studio R4`, `Graph G2-R3`)의 누적 통합 (기존 Preflight `MERGE_ORDER.md` 순서 유지; `YARD-01 R2`의 정확한 위치는 Preflight 대조 후 결정)
+  2. `D6` Multi-Check 및 보수적 Scoped/Global Verification
+  3. 최소 Plan Bootstrap (`task-plan@1` 호환 초안 생성, 장기 설계화 금지)
+  4. `G3-R2a Part 1`: `Workflow` / `Studio` / `Review & Audit` 3탭 IA, Contextual Inspector, Blocker Queue, Provider Registry(`D8`)
+  5. `G3-R2a Part 2`: 정식 `orchestrator-graph@1` Graph Adapter (`G2-R3` 독립 인수 PASS + 착수 승인 선행)
+  6. `G3-R2b`: `ADR-005` 안전한 Local Read Bridge (14개 보안 수용 기준, 별도 승인 선행)
+  7. 기존 CLI/TUI 승인(`ReviewBasis` CAS), 변경 후 `STALE` 및 `REAPPROVE`
+  8. 실제 저장소 Dogfooding 및 공개 계약 정합성
+- **최소 종료 조건 (동일 통합 SHA에서 전부 충족, Final Amendment 유지):**
+  1. **누적 통합 완료:** 승인된 기존 후보(`X1-A`, `YARD-01 R2`, `Studio R4`, `Graph G2-R3`)가 Preflight 순서(및 `YARD-01 R2` 대조 순서)로 통합되고 단일 체크아웃 조합 회귀 및 README 한·영 계약 정합성이 통과(사용자 병합 승인 완료).
+  2. **D6 안전 입증:** Allowlist Multi-Check 및 보수적 Scoped/Global digest가 동작하며, 미승인 명령 거부·정의/승인 무효화·실행 중 변경 거부·timeout 프로세스 종료·`unit-tests`/`ReviewBasis` 호환·입증 불가 시 보수적 무효화가 회귀로 입증. (D6 CLI/TUI 인수, 공개 계약 호환, Graph 통합 인수를 구분 확인.)
+  3. **Plan Bootstrap 최소 동작:** 수기 JSON 전체 작성 없이 `task-plan@1` 호환 계획 초안을 생성·검증.
+  4. **`G3-R2a` 인수:** 3탭 IA(D1·D3), Contextual Inspector, Blocker Queue, Graph/List 전환, 정식 `orchestrator-graph@1` Adapter(D2), Provider Registry 및 중립 픽셀 폴백(D8), Walnut 80개 PNG 해시 보존, 외부 네트워크 요청 0건·비활성 Studio 0프레임 통과.
+  5. **`G3-R2b` 14개 보안 수용 통과:** [Decision Register D2](DECISION_REGISTER.md#d2--gui-integration-sequence-decided-with-conditions)의 14개 Read Bridge 보안 테스트 전 항목 PASS.
+  6. **실제 저장소 Dogfooding 완주:** Orca 실제 저장소에서 `계획 초안 → Multi-Check 검증 → Read Bridge GUI 관측(Graph·Studio·Review & Audit) → CLI/TUI 승인 → 코드 수정 후 REAPPROVE` 1사이클 완주 및 증거 기록.
+  7. **안전 경계 불변:** `Worker Dispatch Gate CLOSED`, `NFR-01` 구독 전용 기본, `EX0 Gate H` 무변경, Read/Command Bridge 분리 유지.
+
+### Stage B — Evidence & Execution Foundation
+- **목표:** 임시 JSON 한계를 해소하고 불변 증거·실행 권위 저장소·정식 Local/Global 검증 계약을 확립한다.
+- **필수 범위:**
+  - `EX0` 검증 완료(Gate H 통과) 및 독립 인수
+  - `EX1` 단일 SQLite 권위 실행 저장소 (D5의 SQLite 제약 vs 단일 Command Service 책임 분리 평가 반영 여부는 별도 결정)
+  - `E1` 불변 Evidence Ledger, Artifact 및 Candidate identity
+  - Local Verification / Global Integration Verification의 정식 공개 계약 및 실제 검증·승인·실행 이력(실제 Activity Timeline의 선행 조건)
+  - 정밀한 변경 영향 및 적용성 판단
+  - GUI `Command Bridge`의 별도 승인된 설계 (Read Bridge와 분리)
+- **선행 조건:** `EX0` 독립 인수 PASS, `EX1` 착수·이관 승인, `E1` 소유권 확정, 공개 계약 개정 승인. (Stage A와 설계·`EX0` 검증은 병렬 가능하나 선행 조건 없는 구현 착수 금지.)
+
+### Stage C — Safe Agent Orchestration *(장기 목표)*
+- **목표:** 구독 안전 경계 안에서 여러 AI 코딩 에이전트의 실행·증거·영향·재계획을 안전하게 통합한다.
+- **필수 범위:**
+  - Step 0 (`4-A`/`4-B`/`4-C`) 통과 및 별도 사용자 실행 승인 후 안전한 Multi-Agent 실행(`X1-B`)
+  - 명시적 독립 실행 의도 등록 및 Multi-Provider Runtime 연동(Claude · Codex · Gemini+)
+  - Goal Decomposition, Context Routing, Verified `Task ↔ Session / Worktree` Binding
+  - Artifact 기반 변경 영향 분석, Evidence 기반 Invalidation, Early Cutoff, 선택적 Replanning
+  - 모델별 비용·성능·성공률 기반 Routing 평가 (`FR-11`, Phase 4)
+- **안전 경계:** `Worker Dispatch Gate`가 `CLOSED`인 상태에서는 실제 Worker 실행을 절대 허용하지 않는다.
+
+---
+
+## 3. Integration First 운영 원칙
+
+개별 후보의 기능 확장보다 **승인 가능한 기존 후보의 인수 및 제품 `main` 통합**을 최우선한다.
+
+- **Integration Train 운영:** 통합 담당이 기준선(`main`)과 후보 SHA를 고정 추적하고, 기존 `Integration Preflight`(`MERGE_ORDER.md`) 순서대로 누적 통합 후보를 관리한다. (`YARD-01 R2` 등 신규 확정 후보의 순서는 기존 Preflight와 대조 후 결정하며 임의 변경하지 않는다.)
+- **검증 규율:** 작성자 검증과 독립 인수를 엄격히 구분하고, 플랫폼별 증거 적용 범위(Windows / macOS 비구분·구분 APFS / Linux)를 확인한다. 동일 코드·환경에서 이미 입증된 유효 증거(예: `YARD-01 R2` Windows headless 독립 PASS, `Studio R4` 유효 Mac 증거 대조분)는 재사용하여 불필요한 재감사·전체 회귀 반복을 피한다.
+- **누적 조합 및 승인:** 개별 후보 PASS로 누적 통합 PASS를 대체하지 않으며, 동일 누적 후보의 조합 회귀와 사용자 병합 승인을 거친다. 기존 Worktree를 재사용하고 불필요한 Worktree 증식을 억제한다.
+- **통합 흐름 목표:** 주 1회 이상 승인된 후보의 `main` 통합을 개발 흐름 목표로 삼는다. **이 목표는 안전성 Gate가 아니며**, 인수 실패·미승인 후보(`HOLD` 포함)를 목표 달성을 위해 병합하지 않는다. 승인 후보가 없으면 미통합 사유와 다음 해소 행동을 [Integration Board](INTEGRATION_BOARD.md)에 기록한다.
+- **분리 통합 검토 항목 (`PROPOSED`):** `X1-A`가 반복적으로 Stage A 통합을 지연시키는 문제와 관련하여, 읽기 전용 기능(`YARD-01 R2`, `Studio R4`, `Graph G2-R3`, `G3-R2a`) 및 로컬 검증(`D6`)을 `X1-A`와 분리하여 선행 통합할 수 있는지 검토할 수 있다. 단, 기존 `MERGE_ORDER.md` 순서나 Stage A 종료 조건을 변경하려면 **별도 사용자 승인**이 필요하다.
+
+---
+
+## 4. 수정된 Critical Path
+
+```mermaid
+flowchart LR
+    IT["0. Integration Train 고정 (main 41a50d6b · 후보 SHA · Blocker 추적)"]
+
+    subgraph G1["1. 기존 후보 인수·종결 (병렬, 유효 증거 재사용)"]
+        Y1["1A. YARD-01 R2 (8489f75d) — Windows headless 독립 PASS (5513d221) · Preflight 순서 대조"]
+        G2["1B. Graph G2-R3 (33f6e75a) — 표적 독립 인수"]
+        SR4["1C. Studio R4 Final (de16fb0f) — Mac 증거 대조 + 최종화 독립 인수"]
+        X1A["1D. X1-A R4 D4 (128a337f, Train HOLD) — D4 대안 B 구현 + IND-01/04/05 수정 + APFS + 독립 재인수"]
+        D6R["1E. D6 Multi-Check (6173b243) — REAPPROVE·프로세스 귀속·POSIX·독립 검수 + 계약/Graph 정합"]
+    end
+
+    M["2. Preflight 순서 누적 통합 (조합 회귀 + 사용자 병합 승인)"]
+
+    subgraph SA["3. Stage A 나머지 구현 (각 별도 승인 후)"]
+        PB["3A. Plan Bootstrap 최소 구현"]
+        R2A1["3B-1. G3-R2a Part 1 (25ed2833) — 공식 HANDOFF 확보 + 독립 인수"]
+        R2A2["3B-2. G3-R2a Part 2 — 정식 Graph Adapter (G2-R3 PASS + 착수 승인 후)"]
+    end
+
+    R2B["4. G3-R2b Local Read Bridge (ADR-005 · 14개 보안 기준 · 별도 승인)"]
+    FUP["5. 실제 저장소 Dogfooding → Stage A (First Useful Product) 완료"]
+
+    subgraph SB["Stage B 병렬 트랙 (Stage A 비차단)"]
+        EX0["EX0-R1 (9b02eade): 기존 553행 대조 → 1,810 완료 + 독립 인수"]
+        EX1["EX1/E1: D5 책임 분리 평가 → 설계 확정 → 별도 구현 승인"]
+        EX0 --> EX1
+    end
+
+    IT --> Y1 & G2 & SR4 & X1A & D6R
+    Y1 & G2 & SR4 & X1A --> M
+    D6R --> M
+    M --> PB & R2B
+    G2 --> R2A2
+    R2A1 --> R2A2 --> R2B
+    PB & R2B --> FUP
+```
