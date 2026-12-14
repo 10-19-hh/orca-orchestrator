@@ -85,3 +85,16 @@ python -m orca_orchestrator.loop --home $h status
 ```
 
 `blocked`·`reconcile`이면 `loop-m1.md`의 표대로 처리한다. 승인 후 `main` 통합은 따로 한다(루프는 병합·push 안 함).
+
+## 2차: M2-2 · M2-3
+
+1차(M2-1-1, M2-C-1)는 2026-12-14 main `1951e39`에 통합됐다(Windows 656개 통과, Codex 첫 실사용 중계 0회).
+
+| Worker | worktree · 브랜치 | 계획 | 작업 |
+|---|---|---|---|
+| Claude | 루트 · `loop/m2-2` (main + `feature/d6-multi-check` `6173b24` 병합) | [`m2-2-claude-plan.json`](../examples/loop/m2-2-claude-plan.json) | M2-2-1 루프 세션에 D6 allowlist 검증 연결 (`loop start --checks`) |
+| Codex | `C:\Users\lee\orca-m2-codex` · `loop/m2-3` (main) | [`m2-3-codex-plan.json`](../examples/loop/m2-3-codex-plan.json) | M2-3-1 X1-A 시험을 M3-3 수용 시험 목록으로 문서화 |
+
+- D6 병합본(main `0492f3b` + `6173b24`)은 충돌 없이 합쳐지고 Linux에서 686개 통과(64 스킵)를 미리 확인했다.
+- 1차와 같은 상태 폴더를 다시 쓰되 계획·결과 파일은 새 이름으로 둔다(`m2-2-*`, `m2-3-*`).
+- 두 루프가 끝나기 전에는 main을 바꾸지 않는다. 계획의 `base`가 `main`이라 main이 먼저 바뀌면 보호 경로 검사가 달라진다.
