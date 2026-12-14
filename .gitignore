@@ -21,3 +21,6 @@ venv/
 *.approval.json
 *.handoff.json
 *.run-*.lock
+
+# Worker HANDOFF files left by the supervised loop (python -m orca_orchestrator.loop)
+.orca-loop/

@@ -5,6 +5,7 @@
 PRD의 요구사항을 검증 가능한 개발 작업으로 나누고, Orca를 통해 Claude Code와 Codex에 배정하기 위한 Python 프로젝트입니다. 작업 결과와 테스트를 요구사항에 연결하고, 최종 변경은 사용자가 승인하는 흐름을 목표로 합니다.
 
 > **현재 Worker 작업 전송은 보류 상태입니다.** 이 버전은 Orca 상태를 읽어 보여주고 Worker 명령을 보내기 직전까지만 점검하며, Worker를 시작하거나 모델에 작업을 보내지 않습니다.
+> 예외는 감독 모드 자동 루프(`python -m orca_orchestrator.loop`, [docs/loop-m1.md](docs/loop-m1.md))뿐입니다. 과금 확인 기록·허용 worktree·세션 승인이 모두 있을 때만 Claude Worker에 작업을 하나씩 보냅니다. 아직 실제 Orca에서 돌려 보지 않았습니다.
 
 ## 한눈에 보기
 

@@ -13,7 +13,7 @@ Orca Orchestrator is a local-first Python control plane for coding agents such a
 **Orca Studio** is the project's visual side: a pixel-art workspace for watching coding sessions across repositories, worktrees and agent terminals. It is at an early preview stage.
 
 > [!IMPORTANT]
-> **Early-stage development preview.** Worker dispatch is turned off in this build. Orca Orchestrator reads Orca's state and builds the exact Worker command, but never starts a Worker or sends work to a model. See [Limitations](#limitations).
+> **Early-stage development preview.** Worker dispatch is off everywhere except the supervised loop (`python -m orca_orchestrator.loop`, [docs/loop-m1.md](docs/loop-m1.md)), which sends one task at a time to a Claude Worker only after you record your subscription and billing checks, allow-list the worktree and approve the session. It has not yet been run against a real Orca. See [Limitations](#limitations).
 
 **English** · [한국어](README.ko.md)
 
@@ -408,6 +408,7 @@ Most project documents are in Korean.
 | [README.ko.md](README.ko.md) | Detailed manual: every command with sample output, decision rules, exit codes |
 | [docs/PRD.md](docs/PRD.md) | Product requirements v0.3: target architecture (§02), feasibility gate (§07), roadmap (§08) |
 | [docs/orca_agent_orchestrator_PRD_v0.1.md](docs/orca_agent_orchestrator_PRD_v0.1.md) | Original PRD v0.1 |
+| [docs/loop-m1.md](docs/loop-m1.md) | Supervised automatic loop (MVP M1): setup, human points, dispatch gate |
 | [docs/snapshot-v1.md](docs/snapshot-v1.md) | `snapshot@1` JSON contract |
 | [docs/graph-foundation/g1-contract.md](docs/graph-foundation/g1-contract.md) | `orchestrator-graph@1` contract (experimental) |
 | [docs/graph-foundation/g1-implementation-report.md](docs/graph-foundation/g1-implementation-report.md) | Implementer record for G1 (not an independent verdict) |
@@ -428,7 +429,7 @@ Phase 2.7 (experimental; review gate BLOCKED):
 
 ## Limitations
 
-- **No Worker dispatch.** The product build cannot start Workers or send work. One separately approved Claude experiment run confirmed Worker start, completion and exit. In that run, subscription authentication was **unverified** and billing was **inconclusive**. The Codex experiment has not been run.
+- **Worker dispatch only in the supervised loop.** Outside `python -m orca_orchestrator.loop` the build cannot start Workers or send work; the loop itself is tested only with a scripted Orca so far. One separately approved Claude experiment run confirmed Worker start, completion and exit. In that run, subscription authentication was **unverified** and billing was **inconclusive**. The Codex experiment has not been run.
 - **Subscription authentication and billing are not guaranteed.** Real dispatch is meant to use only usage included in your subscription, after you sign in to the official CLI and turn off extra usage and auto-recharge. The tool never switches to API keys or buys credits. Whether automated task delivery through Orca complies with each plan's terms has not been confirmed from public sources.
 - **Narrow verification.** Only the `unit-tests` check runs automatically. Plans are written by hand. There is no PRD parsing, no cross-model review and no merge integration yet.
 - **Usage is unknown.** Quota and usage are not integrated and are always shown as unknown.
