@@ -16,6 +16,7 @@ Exit codes: 0 stopped at approval or all done, 1 stopped for the person
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -26,7 +27,7 @@ from ..orca.errors import OrcaAdapterError
 from ..orca.runner import SubprocessRunner
 from . import gate
 from .engine import Loop, LoopRefused, iso
-from .state import Phase, Session, StateError, default_home, read_state
+from .state import Phase, Session, StateError, default_home, read_state, state_document
 
 EXIT_OK, EXIT_HUMAN, EXIT_REFUSED = 0, 1, 2
 WORKER_START_TIMEOUT_SECONDS = 120.0
@@ -61,7 +62,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--yes", action="store_true", help="확인 질문 없이 승인 (직접 실행할 때만)")
 
     sub.add_parser("run", help="중단된 루프를 이어서 실행")
-    sub.add_parser("status", help="현재 단계와 최근 기록")
+    sts = sub.add_parser("status", help="현재 단계와 최근 기록")
+    sts.add_argument("--json", action="store_true",
+                     help="loop-state.json 내용(orca-orchestrator/loop-state@1)을 JSON 하나로 출력")
     ap = sub.add_parser("approve", help="승인 대기 작업을 승인하고 다음 작업으로")
     ap.add_argument("--note", default="")
     ap.add_argument("--no-run", action="store_true", help="승인만 기록하고 루프는 이어서 돌리지 않음")
@@ -93,6 +96,13 @@ def finish(st) -> int:
     elif st.phase in (Phase.BLOCKED, Phase.RECONCILE):
         print("다음: 원인을 확인한 뒤 python -m orca_orchestrator.loop reset --note \"...\" 후 run")
     return EXIT_OK if st.phase in (Phase.APPROVAL_PENDING, Phase.DONE) else EXIT_HUMAN
+
+
+def print_status_json(home: Path) -> int:
+    """Prints the loop state as one loop-state@1 JSON document; the default state when no file exists yet."""
+
+    print(json.dumps(state_document(read_state(home)), indent=2))
+    return EXIT_OK
 
 
 def print_status(home: Path) -> int:
@@ -137,7 +147,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{args.provider}: 구독 로그인·추가 사용량 꺼짐·자동 충전 꺼짐 확인 기록 ({at})")
             return EXIT_OK
         if args.command == "status":
-            return print_status(home)
+            return print_status_json(home) if args.json else print_status(home)
         loop = make_loop(home, getattr(args, "poll", 15.0))
         if args.command == "start":
             if args.max_tasks < 1 or args.max_minutes < 1:
