@@ -65,6 +65,7 @@ class Session:
     max_minutes: int
     ended_at: str | None = None
     end_reason: str | None = None
+    checks: str | None = None  # absolute path of the check-allowlist@1 file (loop start --checks); None: built-in only
 
 
 @dataclass
@@ -108,6 +109,8 @@ def default_home(environ: dict[str, str] | None = None) -> Path:
 def state_document(st: LoopState) -> dict[str, Any]:
     doc = asdict(st)
     doc["phase"] = st.phase.value
+    if doc["session"] is not None and doc["session"].get("checks") is None:
+        del doc["session"]["checks"]  # a session without --checks is stored exactly as before
     return {"schema": STATE_SCHEMA, **doc}
 
 

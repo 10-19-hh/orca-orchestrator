@@ -21,14 +21,18 @@ def _bullets(items, empty: str = "- (없음)") -> list[str]:
 
 
 def build_instruction(plan: TaskPlan, task: Task, *, round_no: int, round_id: str, handoff_file: str,
-                      base_sha: str, failure: str | None = None) -> str:
-    """The ``--spec`` text for one worker-start. ``handoff_file`` is repository-relative."""
+                      base_sha: str, failure: str | None = None, registry=None) -> str:
+    """The ``--spec`` text for one worker-start. ``handoff_file`` is repository-relative.
+
+    ``registry`` (the session's ``tasks.checks.CheckRegistry``) names how an allowlist check runs.
+    """
 
     requirements = {r.requirement_id: r for r in plan.requirements}
     checks = []
     for c in task.checks:
+        listed = registry.get(c.check_id) if registry is not None else None
         command = SUPPORTED_CHECKS.get(c.check_id)
-        run = command.display if command else (c.command or "명령 없음")
+        run = listed.display if listed else command.display if command else (c.command or "명령 없음")
         checks.append(f"{c.check_id}: {c.description} (오케스트레이터가 실행: {run})")
     lines = [
         f"# 작업 {task.task_id}: {task.title}" + (" (보완 지시)" if round_no > 1 else ""),

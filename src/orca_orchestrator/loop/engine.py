@@ -20,6 +20,13 @@ Rules kept from the plan (MVP_PLAN §2, M1):
 * A timeout, a Worker that ends without a HANDOFF or a HANDOFF that cannot be
   read is not completion: ``reconcile`` or ``blocked`` for the person.
 * The person approves each task (``loop approve``). Nothing is merged or pushed.
+* With ``loop start --checks`` the session's allowlist (check-allowlist@1) is
+  read again by every step that judges or runs checks (pick, verify, recheck,
+  approve), and the same registry goes to inspect, the claim and verify. A task
+  with a check that is neither built in nor listed, or with a listed check
+  whose person approval (check-approval@1) is missing or no longer matches the
+  definition or executable, stops in ``blocked`` before anything is sent. The
+  loop only reads the approval record.
 """
 
 from __future__ import annotations
@@ -34,9 +41,10 @@ from typing import Callable, Mapping
 from ..orca.adapter import OrcaCliAdapter
 from ..orca.errors import OrcaAdapterError
 from ..orca.workers import StartDisposition, WorkerPhase, WorkerStartRequest
+from ..tasks.checks import APPROVAL_TEXT, CheckConfigError, CheckRegistry, load_registry
 from ..tasks.codebase import code_basis
-from ..tasks.contract import Outcome
-from ..tasks.flow import inspect
+from ..tasks.contract import Outcome, Task
+from ..tasks.flow import check_context, inspect
 from ..tasks.handoff import ClaimRefused, claim_task, confirm_stopped, read_attempts, last_attempts, _unresolved
 from ..tasks.paths import tool_files
 from ..tasks.progress import CheckState, TaskState
@@ -112,7 +120,44 @@ class Loop:
     def _exclude(self, st: LoopState) -> tuple[Path, ...]:
         plan, results, repo = self._paths(st)
         handoffs = tuple((repo / HANDOFF_DIR).glob("*.json")) if (repo / HANDOFF_DIR).is_dir() else ()
-        return (*tool_files(plan, results), *handoffs)
+        allowlist = CheckRegistry(Path(st.session.checks), {}).own_files() if st.session.checks else ()
+        return (*tool_files(plan, results), *handoffs, *allowlist)
+
+    def _registry(self, st: LoopState) -> CheckRegistry | None:
+        """The session's allowlist read now (raises CheckConfigError); None for a session without --checks."""
+
+        return load_registry(st.session.checks) if st.session and st.session.checks else None
+
+    @staticmethod
+    def _check_problems(task: Task, registry: CheckRegistry | None, context) -> list[str]:
+        """Why the task's checks cannot all run automatically; empty when every one can."""
+
+        listed = (lambda cid: registry is not None and registry.get(cid) is not None)  # noqa: E731
+        problems = []
+        unsupported = [c.check_id for c in task.checks if not listed(c.check_id) and c.check_id not in SUPPORTED_CHECKS]
+        if unsupported:
+            problems.append(f"자동 실행할 수 없는 검증 조건 {', '.join(unsupported)}")
+        for c in task.checks:
+            if not listed(c.check_id):
+                continue
+            current = context.current.get(c.check_id) if context is not None else None
+            if current is None or not current.approved:
+                why = APPROVAL_TEXT[current.approval] if current is not None else "승인 상태를 확인할 수 없음"
+                problems.append(f"검증 명령 {c.check_id}: {why}")
+        return problems
+
+    def _blocked_by_checks(self, st: LoopState, task: Task, registry: CheckRegistry | None, context) -> bool:
+        problems = self._check_problems(task, registry, context)
+        if not problems:
+            return False
+        if registry is None:  # the message a session without --checks always gave
+            self._human(st, Phase.BLOCKED, f"{task.task_id}: {problems[0]}")
+            return True
+        self._human(st, Phase.BLOCKED,
+                    f"{task.task_id}: Worker에 보내기 전에 멈춤 · " + "; ".join(problems) +
+                    f" · 사람이 python -m orca_orchestrator.checks --checks {registry.path} --approve ID로 "
+                    "확인·승인한 뒤 loop reset --note")
+        return True
 
     def _probe(self) -> WorkerProbe:
         return WorkerProbe(self.adapter.worker_show)
@@ -179,7 +224,12 @@ class Loop:
     def _pick(self, st: LoopState) -> None:
         plan_path, results_path, repo = self._paths(st)
         try:
-            view = inspect(plan_path, results_path, repo)
+            registry = self._registry(st)
+        except CheckConfigError as exc:
+            self._human(st, Phase.BLOCKED, f"검증 명령 목록을 쓸 수 없음 · {exc.message}")
+            return
+        try:
+            view = inspect(plan_path, results_path, repo, registry)
         except VerificationSetupError as exc:
             self._human(st, Phase.BLOCKED, f"작업 정의·결과 파일을 쓸 수 없음 · {exc.message}")
             return
@@ -192,20 +242,18 @@ class Loop:
             waiting = "; ".join(f"{b.task_id}: {b.reason}" for b in view.blockers) or "선택할 작업 없음"
             self._human(st, Phase.BLOCKED, f"보낼 수 있는 작업이 없음 · {waiting}")
             return
-        unsupported = [c.check_id for c in chosen.task.checks if c.check_id not in SUPPORTED_CHECKS]
-        if unsupported:
-            self._human(st, Phase.BLOCKED, f"{chosen.task.task_id}: 자동 실행할 수 없는 검증 조건 {', '.join(unsupported)}")
+        if self._blocked_by_checks(st, chosen.task, registry, view.checks):
             return
         if chosen.state is TaskState.RECHECK and all(
                 cp.result is not None and cp.result.outcome is Outcome.PASSED
                 for cp in chosen.checks if cp.state is not CheckState.PASSED):
-            self._recheck(st, chosen.task.task_id)  # passed before, code changed since: no Worker needed
+            self._recheck(st, chosen.task.task_id, registry)  # passed before, code changed since: no Worker needed
             return
         st.clear_task()
         st.task = chosen.task.task_id
-        self._dispatch(st, 1)
+        self._dispatch(st, 1, registry=registry, context=view.checks)
 
-    def _recheck(self, st: LoopState, task_id: str) -> None:
+    def _recheck(self, st: LoopState, task_id: str, registry: CheckRegistry | None = None) -> None:
         """Re-runs the checks of a task that passed before later commits changed the code."""
 
         plan_path, results_path, repo = self._paths(st)
@@ -213,11 +261,14 @@ class Loop:
         task = next(t for t in plan.tasks if t.task_id == task_id)
         st.clear_task()
         st.task = task_id
+        extra = {"checks": registry} if registry is not None else {}  # without --checks every call is as before
         try:
             with claim_task(plan_path, results_path, plan, task_id, tuple(c.check_id for c in task.checks),
-                            repo=repo, probe=self._probe()) as claim:
+                            repo=repo, probe=self._probe(),
+                            **({"registry": registry} if registry is not None else {})) as claim:
                 for check in task.checks:
-                    run = self.verify_fn(plan_path, results_path, task_id, check.check_id, repo=repo, claim=claim)
+                    run = self.verify_fn(plan_path, results_path, task_id, check.check_id, repo=repo, claim=claim,
+                                         **extra)
                     if run.result.outcome is not Outcome.PASSED:
                         self._human(st, Phase.BLOCKED, f"이전에 통과한 {task_id}이(가) 지금 코드에서 실패 "
                                     f"({check.check_id}: {run.summary}) · 이후 커밋을 확인")
@@ -237,7 +288,10 @@ class Loop:
 
     # --- dispatching ----------------------------------------------------------------------------
 
-    def _dispatch(self, st: LoopState, round_no: int, failure: str | None = None) -> None:
+    def _dispatch(self, st: LoopState, round_no: int, failure: str | None = None,
+                  registry: CheckRegistry | None = None, context=None) -> None:
+        """``registry`` and ``context`` come from the pick (round 1); a remediation reads the allowlist again."""
+
         plan_path, results_path, repo = self._paths(st)
         task_id = st.task
         now = self.now()
@@ -262,10 +316,21 @@ class Loop:
             return
         plan = load_plan(plan_path)
         task = next(t for t in plan.tasks if t.task_id == task_id)
+        if registry is None and st.session.checks:
+            try:
+                registry = self._registry(st)
+            except CheckConfigError as exc:
+                self._human(st, Phase.BLOCKED, f"검증 명령 목록을 쓸 수 없어 보내지 않음 · {exc.message}")
+                return
+        if registry is not None:
+            if context is None:
+                context = check_context(registry, plan, plan_path, results_path, repo)
+            if self._blocked_by_checks(st, task, registry, context):
+                return
         round_id = f"r-{uuid.uuid4().hex[:8]}"
         handoff_file = handoff_relpath(task_id, round_id)
         spec = build_instruction(plan, task, round_no=round_no, round_id=round_id, handoff_file=handoff_file,
-                                 base_sha=basis.head, failure=failure)
+                                 base_sha=basis.head, failure=failure, registry=registry)
         try:
             claim = claim_task(plan_path, results_path, plan, task_id, (WORKER_CHECK,), repo=repo,
                                executor=worker_executor(st.session.provider), probe=self._probe())
@@ -379,12 +444,19 @@ class Loop:
         if problems:
             self._failed(st, "HANDOFF와 저장소 상태가 맞지 않음: " + "; ".join(problems))
             return
+        try:
+            registry = self._registry(st)
+        except CheckConfigError as exc:
+            self._human(st, Phase.BLOCKED, f"검증 명령 목록을 쓸 수 없음 · {exc.message}")
+            return
+        extra = {"checks": registry} if registry is not None else {}  # without --checks every call is as before
         plan = load_plan(plan_path)
         task = next(t for t in plan.tasks if t.task_id == st.task)
         failures: list[str] = []
         try:
             claim = claim_task(plan_path, results_path, plan, st.task, tuple(c.check_id for c in task.checks),
-                               repo=repo, probe=self._probe())
+                               repo=repo, probe=self._probe(),
+                               **({"registry": registry} if registry is not None else {}))
         except ClaimRefused as exc:
             phase = Phase.RECONCILE if exc.kind == ClaimRefused.UNRESOLVED else Phase.BLOCKED
             self._human(st, phase, exc.message)
@@ -395,7 +467,8 @@ class Loop:
         with claim:
             for check in task.checks:
                 try:
-                    run = self.verify_fn(plan_path, results_path, st.task, check.check_id, repo=repo, claim=claim)
+                    run = self.verify_fn(plan_path, results_path, st.task, check.check_id, repo=repo, claim=claim,
+                                         **extra)
                 except VerificationTimedOut as exc:
                     self._human(st, Phase.RECONCILE, f"{check.check_id} 시간 초과 · {exc.message}")
                     return
@@ -411,7 +484,7 @@ class Loop:
                     tail = "\n".join((run.output.stderr or run.output.stdout).splitlines()[-OUTPUT_TAIL_LINES:])
                     failures.append(f"{check.check_id} 실패 ({run.summary})\n{tail}")
         try:
-            review = load_review(plan_path, results_path, repo)
+            review = load_review(plan_path, results_path, repo, **extra)
             protected = review.task(st.task).protected
             if protected:
                 failures.append("보호 경로 변경: " + ", ".join(c.text() for c in protected))
@@ -450,7 +523,7 @@ class Loop:
                                   "loop status로 확인하고 loop approve 또는 loop reset으로 정리")
             st = LoopState(session=session, phase=Phase.IDLE, events=st.events)
             st.event(session.approved_at, "session", f"세션 승인 · 작업 {session.max_tasks}개 · {session.max_minutes}분 · "
-                     f"{session.note}")
+                     f"{session.note}" + (f" · 검증 명령 목록 {session.checks}" if session.checks else ""))
             self._save(st)
             return st
 
@@ -461,7 +534,11 @@ class Loop:
                 raise LoopRefused(f"승인 대기 중인 작업이 없음 (현재 {st.phase.value})")
             plan_path, results_path, repo = self._paths(st)
             try:
-                view = inspect(plan_path, results_path, repo)
+                registry = self._registry(st)
+            except CheckConfigError as exc:
+                raise LoopRefused(f"검증 명령 목록을 읽을 수 없어 승인하지 않음 · {exc.message}") from None
+            try:
+                view = inspect(plan_path, results_path, repo, registry)
                 state = next(tp.state for tp in view.progress.tasks if tp.task.task_id == st.task)
             except (VerificationSetupError, StopIteration):
                 raise LoopRefused("작업 정의·결과를 다시 확인할 수 없어 승인하지 않음") from None

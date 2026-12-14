@@ -84,7 +84,7 @@ copy examples\loop\m1-9-plan.json C:\Users\lee\orca-loop\plan.json
 ```
 
 직접 쓸 때 형식: `requirements`(id·title·acceptance), `tasks`(id·title·requirements·depends_on·paths·
-protected_paths·checks). 검증 조건은 지금 `unit-tests`만 자동 실행된다. `base`는 변경·보호 경로를 비교할 기준
+protected_paths·checks). 검증 조건은 내장 `unit-tests`와, `start --checks`로 넘긴 목록에서 사람이 승인한 검증만 자동 실행된다. `base`는 변경·보호 경로를 비교할 기준
 (보통 `main`)이다.
 
 ## 실행
@@ -108,6 +108,52 @@ python -m orca_orchestrator.loop start --tasks C:\Users\lee\orca-loop\plan.json 
    검증 조건(`unit-tests`)을 실행하고 보호 경로 변경을 확인한다. HANDOFF의 자기 보고는 근거로 쓰지 않는다.
 5. 통과하면 `approval_pending`에서 멈추고 알린다. 실패하거나 Worker가 `blocked`로 멈추면 실패 요약을 붙여
    **보완 지시를 한 번** 보낸다. 두 번째 실패는 `blocked`로 멈춘다.
+
+## 추가 검증 명령 쓰기 (`start --checks`, M2-2)
+
+내장 `unit-tests` 말고 저장소의 다른 검증(다른 테스트 묶음, 빌드, lint)을 루프가 돌리게 하려면 D6 검증 명령 목록
+(`orca-orchestrator/check-allowlist@1`)을 만들고, **사람이 직접 승인한 뒤** 세션에 넘긴다. 명령은 계획 파일에 넣을 수 없고
+목록에만 둔다. 목록과 승인 기록도 worktree 밖에 두기를 권한다.
+
+1. 목록 작성: 예를 들어 `C:\Users\lee\orca-loop\checks.json`
+
+   ```json
+   {
+     "schema": "orca-orchestrator/check-allowlist@1",
+     "checks": [
+       {"id": "compile", "label": "src 컴파일", "role": "local", "kind": "build", "parser": "exit_code",
+        "argv": ["{python}", "-m", "compileall", "-q", "src"]}
+     ]
+   }
+   ```
+
+   계획의 작업 `checks`에는 `{"id": "compile", "description": "src 컴파일 통과"}`처럼 같은 ID를 넣는다(내장 `unit-tests`와 섞어 써도 된다).
+2. 승인: 대화형 터미널에서 사람이 각 항목의 명령·폴더·범위를 보고 확인 코드를 직접 입력한다.
+
+   ```powershell
+   python -m orca_orchestrator.checks --checks C:\Users\lee\orca-loop\checks.json --repo .            # 보기만
+   python -m orca_orchestrator.checks --checks C:\Users\lee\orca-loop\checks.json --repo . --approve compile
+   ```
+
+   승인 기록은 목록 옆 `checks.check-approval.json`(`check-approval@1`)에 남는다. 목록의 정의나 실행 파일이 바뀌면
+   다시 승인해야 한다.
+3. 세션 시작:
+
+   ```powershell
+   python -m orca_orchestrator.loop start --tasks C:\Users\lee\orca-loop\plan.json `
+       --results C:\Users\lee\orca-loop\results.json --checks C:\Users\lee\orca-loop\checks.json --max-tasks 1
+   ```
+
+   - `--checks` 경로는 절대 경로로 세션(`loop-state.json`의 `session.checks`)에 기록되고 `loop status`에 보인다.
+     목록 파일을 읽을 수 없거나 형식이 틀리면 `start`는 아무것도 바꾸지 않고 종료 코드 2로 끝난다.
+   - 작업 선택, 검증, 재확인, `loop approve`는 매번 이 목록을 다시 읽고 같은 registry로 판단·실행한다.
+   - 작업의 검증 조건 중 내장도 목록도 아닌 것이 있거나, 목록의 검증에 승인 기록이 없거나 정의·실행 파일이 승인 때와
+     다르면 **Worker에 보내기 전에** `blocked`로 멈추고 이유를 남긴다(전송 0건, 보완 지시 전에도 같은 확인).
+     사람이 `checks --approve`로 승인한 뒤 `loop reset --note "..."` → `loop run`.
+   - 루프는 승인 기록을 만들거나 바꾸지 않는다. 전송 조건(아래 게이트)도 그대로다.
+   - `--checks` 없이 시작한 세션은 이전과 같다(상태 파일에 `checks` 필드도 생기지 않음). 목록에만 있는 검증을 쓰는
+     작업은 "자동 실행할 수 없는 검증 조건"으로 멈춘다.
+   - `tests/test_loop_checks.py`가 이 동작을 고정한다.
 
 ## 사람이 개입하는 지점
 
@@ -138,7 +184,7 @@ python -m orca_orchestrator.loop start --tasks C:\Users\lee\orca-loop\plan.json 
 
 | 파일 | 위치 | 내용 |
 |---|---|---|
-| `loop-state.json` (`loop-state@1`) | 상태 폴더 | 세션, 단계, 작업, 시도 차수, round_id, Dispatch, 실패 요약, 최근 이벤트 200개 |
+| `loop-state.json` (`loop-state@1`) | 상태 폴더 | 세션(`--checks`를 썼으면 목록의 절대 경로 포함), 단계, 작업, 시도 차수, round_id, Dispatch, 실패 요약, 최근 이벤트 200개 |
 | `loop.lock` | 상태 폴더 | 단일 writer 잠금 (프로세스가 끝나면 OS가 해제) |
 | `config.json`, `confirmations.json` | 상태 폴더 | 허용 worktree·Orca 버전, 과금 확인 기록 |
 | `<results>.handoff.json` (`handoff@1`) | 결과 파일 옆 | 기존 실행 기록. Worker 전송은 `dispatch:<id>`로, 검증은 `pid:<n>`으로 남는다 |
