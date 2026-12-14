@@ -1,0 +1,36 @@
+{
+  "schema": "orca-orchestrator/task-plan@1",
+  "base": "main",
+  "requirements": [
+    {
+      "id": "M2-C",
+      "title": "루프 시작 전에 계획 파일을 읽기 전용으로 점검",
+      "acceptance": "python -m orca_orchestrator.loop check-plan --tasks PLAN --results RESULTS [--repo DIR]를 추가한다(--repo 기본 현재 폴더). 세션을 만들지 않고 계획과 결과를 읽어, 루프가 다음에 고를 작업의 ID와 제목을 출력하고 종료 0. 모든 작업이 검증됐으면 그렇게 출력하고 종료 0. 고를 작업이 없으면 막힌 이유(작업별)를 출력하고 종료 1. 다음 작업의 검증 조건 중 자동 실행할 수 없는 것이 있으면 그 ID를 출력하고 종료 1. 계획 파일이 없거나 형식이 틀리면 원인 한 줄을 stderr에 쓰고 종료 2. 계획·결과·상태 파일(--home 포함)을 만들거나 바꾸지 않고, Orca·Worker·검증 명령을 실행하지 않으며 전송 조건(gate)도 평가하지 않는다. 기존 명령의 동작은 바뀌지 않는다. 시험은 새 파일 tests/test_loop_check_plan.py에 둔다(ready 작업, 선행 대기, 모두 검증됨, 파일 없음, 형식 오류, 파일 미생성 확인)."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "M2-C-1",
+      "title": "loop check-plan 추가",
+      "requirements": ["M2-C"],
+      "paths": [
+        "src/orca_orchestrator/loop/__main__.py",
+        "tests/test_loop_check_plan.py"
+      ],
+      "protected_paths": [
+        "src/orca_orchestrator/loop/gate.py",
+        "src/orca_orchestrator/loop/engine.py",
+        "src/orca_orchestrator/loop/state.py",
+        "src/orca_orchestrator/loop/instructions.py",
+        "src/orca_orchestrator/loop/worker_handoff.py",
+        "src/orca_orchestrator/orca/",
+        "src/orca_orchestrator/tasks/",
+        "tests/test_loop.py",
+        "docs/"
+      ],
+      "checks": [
+        {"id": "unit-tests", "description": "저장소 단위 테스트 전체 통과", "command": "python -m unittest discover -s tests"}
+      ]
+    }
+  ]
+}
