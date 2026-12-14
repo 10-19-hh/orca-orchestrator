@@ -136,9 +136,20 @@ def _open_root(repo: Path, stack: ExitStack) -> tuple[Path, int | None]:
     return root, fd
 
 
+def _is_reserved(name: str) -> bool:
+    """Windows reserved file name check without PurePath.is_reserved (deprecated in 3.13)."""
+
+    isreserved = getattr(os.path, "isreserved", None)  # Windows, Python 3.13+
+    if isreserved is not None:
+        return isreserved(name)
+    if sys.version_info >= (3, 13):
+        return False  # not Windows: PurePosixPath.is_reserved() was always False
+    return Path(name).is_reserved()
+
+
 def write_new(repo: Path, name: str, text: str) -> None:
     lower = name.casefold()
-    if (Path(name).name != name or any(c in name for c in '/\\:<>"|?*') or Path(name).is_reserved()
+    if (Path(name).name != name or any(c in name for c in '/\\:<>"|?*') or _is_reserved(name)
             or any(unicodedata.category(c).startswith("C") or (c.isspace() and c != " ") for c in name)
             or any(not part or part.strip() != part for part in name.split("."))
             or Path(lower).suffix != ".json" or is_tool_file_name(lower)
