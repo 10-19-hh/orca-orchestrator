@@ -20,4 +20,68 @@
 3. Codex worktree의 Orca 터미널: Codex 루프 시작
 4. 각 루프가 `approval_pending`에서 멈추면 변경을 보고 `approve`
 
-명령은 이 문서를 연결한 PR 설명에 있다.
+### 1. 공통 준비 (루트 터미널, 한 번)
+
+```powershell
+cd C:\Users\lee\orca-orchestrator
+git switch main
+git pull
+git status --short          # 비어 있어야 함
+git worktree list           # 루트 포함 3개 이하인지 확인 (새로 하나 추가됨)
+mkdir C:\Users\lee\orca-loop\m2 -Force
+copy examples\loop\m2-claude-plan.json C:\Users\lee\orca-loop\m2\claude-plan.json
+copy examples\loop\m2-codex-plan.json  C:\Users\lee\orca-loop\m2\codex-plan.json
+git worktree add C:\Users\lee\orca-m2-codex -b loop/m2-codex main
+```
+
+그다음 Orca에서 `C:\Users\lee\orca-m2-codex`를 worktree로 열어 둔다(3단계에서 그 터미널을 쓴다).
+
+### 2. Claude 루프 (루트 worktree의 Orca 터미널)
+
+```powershell
+cd C:\Users\lee\orca-orchestrator
+git switch -c loop/m2-1 main
+git merge --no-ff d46479a7 -m "Merge feature/plan-bootstrap (d46479a) for M2-1"
+# "not something we can merge"가 나오면 아래 두 줄로 대신한다
+# git fetch https://github.com/10-19-hh/orca-orchestrator-dev.git feature/plan-bootstrap
+# git merge --no-ff FETCH_HEAD -m "Merge feature/plan-bootstrap (d46479a) for M2-1"
+git status --short          # 비어 있어야 함
+
+$h = "C:\Users\lee\orca-loop\m2\claude-home"
+python -m orca_orchestrator.loop --home $h allow . --orca-version 1.4.283
+python -m orca_orchestrator.loop --home $h confirm-billing --provider claude `
+    --subscription-login --extra-usage-off --auto-recharge-off --note "claude.ai 설정에서 확인"
+python -m orca_orchestrator.loop --home $h start --tasks C:\Users\lee\orca-loop\m2\claude-plan.json `
+    --results C:\Users\lee\orca-loop\m2\claude-results.json --max-tasks 1 --max-minutes 120
+```
+
+### 3. Codex 루프 (`orca-m2-codex` worktree의 Orca 터미널)
+
+`confirm-billing`은 직접 확인한 뒤에만 실행한다: Codex CLI가 ChatGPT 구독 계정으로 로그인돼 있고
+(`codex login status`), 추가 크레딧 사용·자동 충전이 꺼져 있을 것.
+
+```powershell
+cd C:\Users\lee\orca-m2-codex
+$env:PYTHONPATH = "$PWD\src"      # 루트에 설치된 코드 대신 이 worktree 코드를 쓴다
+Remove-Item Env:OPENAI_API_KEY, Env:CODEX_API_KEY -ErrorAction SilentlyContinue
+git status --short                # 비어 있어야 함
+
+$h = "C:\Users\lee\orca-loop\m2\codex-home"
+python -m orca_orchestrator.loop --home $h allow . --orca-version 1.4.283
+python -m orca_orchestrator.loop --home $h confirm-billing --provider codex `
+    --subscription-login --extra-usage-off --auto-recharge-off --note "ChatGPT 설정에서 확인"
+python -m orca_orchestrator.loop --home $h start --provider codex --tasks C:\Users\lee\orca-loop\m2\codex-plan.json `
+    --results C:\Users\lee\orca-loop\m2\codex-results.json --max-tasks 1 --max-minutes 120
+```
+
+### 4. 승인
+
+각 터미널에서 `approval_pending`이 나오면 `git log -1 --stat`으로 변경을 보고 승인한다
+(`$h`는 그 터미널에서 정한 값).
+
+```powershell
+python -m orca_orchestrator.loop --home $h approve --note "확인함"
+python -m orca_orchestrator.loop --home $h status
+```
+
+`blocked`·`reconcile`이면 `loop-m1.md`의 표대로 처리한다. 승인 후 `main` 통합은 따로 한다(루프는 병합·push 안 함).
