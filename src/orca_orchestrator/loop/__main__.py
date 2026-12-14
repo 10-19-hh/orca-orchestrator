@@ -25,6 +25,9 @@ from pathlib import Path
 from ..orca.adapter import OrcaCliAdapter, resolve_cli
 from ..orca.errors import OrcaAdapterError
 from ..orca.runner import SubprocessRunner
+from ..tasks.flow import inspect
+from ..tasks.progress import TaskState
+from ..tasks.verification import SUPPORTED_CHECKS, VerificationSetupError
 from . import gate
 from .engine import Loop, LoopRefused, iso
 from .state import Phase, Session, StateError, default_home, read_state, state_document
@@ -49,6 +52,11 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--extra-usage-off", action="store_true", help="추가 사용량(크레딧 사용)이 꺼져 있음")
     c.add_argument("--auto-recharge-off", action="store_true", help="자동 충전이 꺼져 있음")
     c.add_argument("--note", default="", help="어디서 확인했는지")
+
+    check = sub.add_parser("check-plan", help="세션 없이 다음 작업과 검증 조건 확인")
+    check.add_argument("--tasks", required=True, metavar="PLAN_JSON")
+    check.add_argument("--results", required=True, metavar="RESULTS_JSON")
+    check.add_argument("--repo", default=".", metavar="DIR")
 
     s = sub.add_parser("start", help="세션을 승인하고 루프 시작")
     s.add_argument("--tasks", required=True, metavar="PLAN_JSON")
@@ -126,8 +134,42 @@ def print_status(home: Path) -> int:
     return EXIT_OK
 
 
+def check_plan(plan: Path, results: Path, repo: Path) -> int:
+    try:
+        view = inspect(plan.resolve(), results.resolve(), repo.resolve())
+    except VerificationSetupError as exc:
+        message = exc.message
+        if exc.issues:
+            issue = exc.issues[0]
+            message += f" ({issue.code.value}: {', '.join(issue.subject)})"
+        print(" ".join(message.splitlines()), file=sys.stderr)
+        return EXIT_REFUSED
+
+    if view.all_verified:
+        print("계획의 모든 작업이 검증됨")
+        return EXIT_OK
+
+    # Match Loop._pick, including failed tasks that flow.next skips.
+    chosen = next((tp.task for tp in view.progress.tasks
+                   if tp.state in (TaskState.READY, TaskState.RECHECK, TaskState.FAILED)), None)
+    if chosen is None:
+        print("보낼 수 있는 작업이 없음")
+        for blocker in view.blockers:
+            print(f"{blocker.task_id}: {blocker.reason}")
+        return EXIT_HUMAN
+
+    print(f"다음 작업: {chosen.task_id} · {chosen.title}")
+    unsupported = [c.check_id for c in chosen.checks if c.check_id not in SUPPORTED_CHECKS]
+    if unsupported:
+        print(f"자동 실행할 수 없는 검증 조건: {', '.join(unsupported)}")
+        return EXIT_HUMAN
+    return EXIT_OK
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "check-plan":
+        return check_plan(Path(args.tasks), Path(args.results), Path(args.repo))
     home = Path(args.home) if args.home else default_home()
     try:
         if args.command == "allow":
