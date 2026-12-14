@@ -53,6 +53,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--tasks", required=True, metavar="PLAN_JSON")
     s.add_argument("--results", required=True, metavar="RESULTS_JSON")
     s.add_argument("--repo", default=".", metavar="DIR", help="대상 worktree 루트 (기본: 현재 폴더)")
+    s.add_argument("--provider", default="claude", choices=gate.PROVIDERS,
+                   help="작업을 받을 Worker (기본 claude). 병렬로 돌릴 때는 worktree마다 --home을 따로 둔다")
     s.add_argument("--max-tasks", type=int, default=1, help="이 세션에서 보낼 작업 수 상한 (기본 1)")
     s.add_argument("--max-minutes", type=int, default=120, help="이 세션의 시간 상한 (기본 120분)")
     s.add_argument("--note", default="", help="승인 메모")
@@ -143,7 +145,7 @@ def main(argv: list[str] | None = None) -> int:
                 return EXIT_REFUSED
             repo = Path(args.repo).resolve()
             now = datetime.now(timezone.utc)
-            session = Session(f"ls-{uuid.uuid4().hex[:8]}", iso(now), args.note, "claude",
+            session = Session(f"ls-{uuid.uuid4().hex[:8]}", iso(now), args.note, args.provider,
                               str(Path(args.tasks).resolve()), str(Path(args.results).resolve()), str(repo),
                               args.max_tasks, args.max_minutes)
             preview = gate.evaluate(home, session, repo=repo, cwd=Path.cwd(), adapter=loop.adapter, tasks_started=0,
@@ -154,7 +156,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  - {problem}", file=sys.stderr)
                 return EXIT_REFUSED
             print(f"감독 모드 세션: {repo}")
-            print(f"  Provider claude · 작업 최대 {args.max_tasks}개 · 최대 {args.max_minutes}분")
+            print(f"  Provider {args.provider} · 작업 최대 {args.max_tasks}개 · 최대 {args.max_minutes}분")
             print("  금지: API 키 전환, 추가 크레딧, 병합·push·배포 (루프는 승인 지점에서 멈춤)")
             if not args.yes:
                 answer = input("이 세션으로 실제 Worker에 작업을 보냅니다. 승인하려면 yes 입력: ")

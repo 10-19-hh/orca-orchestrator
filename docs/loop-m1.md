@@ -3,7 +3,7 @@
 `python -m orca_orchestrator.loop`은 사람이 "끝났어"를 전달하지 않아도 작업 하나가
 **지시 → 구현 → HANDOFF → 검증 → 승인 대기 또는 보완 1회**를 돌게 한다.
 범위와 순서는 `docs/MVP_PLAN.md` M1(개정 2)을 따른다. 상태는 JSON 파일이며 SQLite는 쓰지 않는다(M3).
-Provider는 Claude Code 하나다.
+Provider는 Claude Code(기본)와 Codex(`start --provider codex`)다.
 
 ## 한 번만 하는 준비
 
@@ -125,8 +125,31 @@ python -m orca_orchestrator.loop start --tasks C:\Users\lee\orca-loop\plan.json 
 | `<results>.handoff.json` (`handoff@1`) | 결과 파일 옆 | 기존 실행 기록. Worker 전송은 `dispatch:<id>`로, 검증은 `pid:<n>`으로 남는다 |
 | `.orca-loop/handoff/*.json` (`worker-handoff@1`) | worktree | Worker가 남기는 보고. 커밋하지 않으며 `.gitignore`에 있다 |
 
-## 아직 확인하지 않은 것 (M1-9 첫 실사용에서 확인)
+## 두 번째 Worker (Codex)와 병렬 실행
 
-- 실제 Orca에서 Claude Worker가 지시문을 받고 HANDOFF 파일을 쓰는지, 작업 후 프로세스가 종료·터미널이 반환되는지
-  (4-B에서는 종료·반환을 관측했다). 종료가 15분 안에 확인되지 않으면 `reconcile`로 멈춘다.
-- 여러 줄 `--spec` 인자가 Windows의 Orca CLI에서 그대로 전달되는지.
+```powershell
+python -m orca_orchestrator.loop confirm-billing --provider codex --subscription-login --extra-usage-off --auto-recharge-off
+python -m orca_orchestrator.loop start --provider codex --tasks ... --results ...
+```
+
+- Codex도 Claude와 같은 게이트를 지난다. 과금 확인은 Provider마다 따로 기록하고, 이 프로세스에 `OPENAI_API_KEY`·
+  `CODEX_API_KEY`가 있으면 보내지 않는다.
+- 루프는 자기가 실행되는 worktree(`--worktree current`)에만 보낸다. 병렬로 돌리려면 **worktree마다 루프를 하나씩**,
+  각자 다른 상태 폴더(`--home`)와 다른 계획·결과 파일로 띄운다. 예: 루트에서 Claude, 두 번째 worktree에서 Codex.
+  상태 폴더가 다르면 `allow`·`confirm-billing`도 그 폴더에 각각 기록한다.
+- 같은 계획·결과 파일을 두 루프가 함께 쓰는 것은 아직 지원하지 않는다(다른 루프가 보낸 작업을 만나면 `reconcile`로 멈춘다).
+  작업 배분은 M4 스케줄러에서 다룬다.
+- 활성 worktree는 루트 포함 3개 이하로 유지한다 (MVP_PLAN 운영 규칙 5).
+
+## 첫 실사용 기록 (M1-9)
+
+- 2026-12-14, Windows, Orca 1.4.283, Claude Worker, `examples/loop/m1-9-plan.json` (작업 M1-9-1 `loop status --json`).
+- 결과: `worker-start` ready(terminal) → HANDOFF done → Worker 종료 확인 → `unit-tests` 625개 통과 → `approval_pending`
+  (HEAD `b218a1a`). **사람의 프롬프트 중계 0회.** 사람 개입은 세션 승인(`yes`)과 최종 승인뿐.
+- 첫 시도는 계획 파일 경로 오류로 `blocked`(전송 0건), `reset` 후 재시작.
+- 여러 줄 `--spec`은 Windows에서 그대로 전달됐다. Codex Worker는 아직 실제로 돌려 보지 않았다.
+
+## 아직 확인하지 않은 것
+
+- Codex Worker가 지시문대로 HANDOFF 파일을 쓰고 종료·터미널 반환까지 보고되는지 (Step 0 4-C 미실행).
+- 보완 지시(2차)와 `reconcile` 경로의 실제 동작.

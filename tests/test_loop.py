@@ -465,6 +465,40 @@ class GateTest(unittest.TestCase):
         self.assert_nothing_sent(env, "커밋하지 않은 변경")
 
 
+class CodexProviderTest(unittest.TestCase):
+    def test_codex_session_sends_to_codex(self):
+        env = Env(self, behaviours=[{}])
+        gate.record_confirmation(env.home, gate.BillingConfirmation("codex", True, True, True, iso(T0), "test"))
+        sent = []
+        orig = env.worker.send
+
+        def send(args):
+            sent.append(args[args.index("--agent") + 1])
+            return orig(args)
+
+        env.worker.send = send
+        st = env.start(provider="codex")
+        self.assertEqual(st.phase, Phase.APPROVAL_PENDING)
+        self.assertEqual(sent, ["codex"])
+        attempts, _ = read_attempts(env.results)
+        self.assertEqual(attempts[0].executor, "orca-worker:codex")
+
+    def test_codex_needs_its_own_billing_confirmation(self):
+        env = Env(self, behaviours=[{}])  # only claude is confirmed
+        st = env.start(provider="codex")
+        self.assertEqual(st.phase, Phase.BLOCKED)
+        self.assertIn("codex: 구독 로그인", st.message)
+        self.assertEqual(env.worker.specs, [])
+
+    def test_openai_key_blocks_codex(self):
+        env = Env(self, behaviours=[{}], environ={**BOUND_ENV, "OPENAI_API_KEY": "x"})
+        gate.record_confirmation(env.home, gate.BillingConfirmation("codex", True, True, True, iso(T0), "test"))
+        st = env.start(provider="codex")
+        self.assertEqual(st.phase, Phase.BLOCKED)
+        self.assertIn("OPENAI_API_KEY", st.message)
+        self.assertEqual(env.worker.specs, [])
+
+
 class StateTest(unittest.TestCase):
     def test_single_writer(self):
         with tempfile.TemporaryDirectory() as tmp:
