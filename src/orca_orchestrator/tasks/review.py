@@ -71,13 +71,25 @@ class CodeState:
     source: SourceState
     basis: CodeBasis
     changes: ChangeSet
+    checks: Any = None  # tasks.checks.CheckContext: allowlist checks judged now (--checks only)
 
 
 def read_code(repo: str | Path, plan: TaskPlan, exclude: tuple[Path, ...] = (),
-              git: GitReader | None = None) -> CodeState:
+              git: GitReader | None = None, checks=None) -> CodeState:
+    """``checks`` (``tasks.checks.CheckRegistry``) also judges the allowlist checks the plan uses.
+
+    The allowlist and its approval record are left out of the source digests
+    (each entry is in its check's digest) but stay in the change set.
+    """
+
     git = git or GitReader(repo)
+    context = None
+    if checks is not None:
+        from .checks import plan_check_ids, read_context
+
+        context = read_context(checks, repo, exclude, git, only=plan_check_ids(plan))
     return CodeState(source_state(repo, exclude), code_basis(repo, exclude, git),
-                     compare_changes(repo, plan.base, exclude, git))
+                     compare_changes(repo, plan.base, exclude, git), context)
 
 
 class Decision(str, Enum):
@@ -252,7 +264,7 @@ def build_review(plan: TaskPlan, digest: str, results: tuple[VerificationResult,
                  extra_blockers: tuple[Blocker, ...] = ()) -> Review:
     """Pure judgment from already-read inputs. ``plan`` and ``results`` must be valid."""
 
-    progress = evaluate(plan, results, code.source)
+    progress = evaluate(plan, results, code.source, code.checks)
     changes = code.changes
     found = changes.changes if changes.ok else ()
     tasks = tuple(
@@ -274,6 +286,11 @@ def build_review(plan: TaskPlan, digest: str, results: tuple[VerificationResult,
     for tp in progress.tasks:
         if tp.state is not TaskState.VERIFIED:
             blockers.append(Blocker(BlockKind.TASK, tp.task.task_id, f"{tp.task.task_id}: {_check_needs(tp)}"))
+    if code.checks is not None:  # a Local or Scoped pass is not a Global pass (tasks.checks.global_gate)
+        from .checks import global_gate
+
+        for subject, text in global_gate(plan, progress, code.checks):
+            blockers.append(Blocker(BlockKind.TASK, subject, text))
     for rp in progress.requirements:
         if not rp.task_ids:
             rid = rp.requirement.requirement_id
@@ -308,10 +325,11 @@ def build_review(plan: TaskPlan, digest: str, results: tuple[VerificationResult,
 
 
 def load_review(plan_path: str | Path, results_path: str | Path, repo: str | Path = ".",
-                git: GitReader | None = None) -> Review:
+                git: GitReader | None = None, checks=None) -> Review:
     """Reads the plan, results and decision files and the repository; writes nothing.
 
     Raises VerificationSetupError when the plan or results cannot be used.
+    ``checks`` (``tasks.checks.CheckRegistry``) adds the allowlist checks and the Global gate.
     """
 
     plan_path, results_path = Path(plan_path), Path(results_path)
@@ -332,14 +350,14 @@ def load_review(plan_path: str | Path, results_path: str | Path, repo: str | Pat
         except (OSError, UnicodeDecodeError):
             text = "\0"
     record, error = parse_approval_text(text, record_file.name)
-    code = read_code(repo, plan, tool_files(plan_path, results_path), git)
+    code = read_code(repo, plan, tool_files(plan_path, results_path), git, checks)
     from .flow import select
     from .handoff import read_resume
 
-    progress = evaluate(plan, results, code.source)
+    progress = evaluate(plan, results, code.source, code.checks)
     from .handoff import blocked_map
 
-    view = select(plan, progress)
+    view = select(plan, progress, code.checks)
     resume = read_resume(results_path, plan, progress, view.next.task_id if view.next else None,
                          digest=plan_digest(data), source=code.source, blocked=blocked_map(view.blockers))
     return build_review(plan, plan_digest(data), results, code, record, error, run_blockers(resume))
@@ -452,6 +470,7 @@ def record_decision(
     lock_timeout: float = DEFAULT_LOCK_TIMEOUT_SECONDS,
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     expected: ReviewBasis | None = None,
+    checks=None,
 ) -> tuple[Review, Path]:
     """Re-reads everything under the results lock, checks, and writes the decision file.
 
@@ -471,7 +490,7 @@ def record_decision(
     target = approval_path(results_path)
     try:
         with results_lock(results_path, lock_timeout):
-            review = load_review(plan_path, results_path, repo, git)
+            review = load_review(plan_path, results_path, repo, git, checks)
             if any(b.kind is BlockKind.RECORD for b in review.blockers):
                 raise DecisionRefused(f"기존 승인 기록을 읽을 수 없어 덮어쓰지 않음 ({target.name})", review)
             if decision is Decision.APPROVED:
@@ -492,10 +511,19 @@ def record_decision(
                 raise DecisionRefused(f"승인 기록을 저장하지 못함 ({target.name}: {type(exc).__name__})", review) from None
     except LockTimeout:
         raise DecisionRefused(f"다른 저장이 {lock_timeout:g}초 안에 끝나지 않아 기록하지 않음") from None
-    return load_review(plan_path, results_path, repo, git), target
+    return load_review(plan_path, results_path, repo, git, checks), target
 
 
 # --- text ----------------------------------------------------------------------
+
+
+def current_source_digest(code: CodeState, check_id: str) -> str | None:
+    """What a result's source digest is compared with: the check's own inputs for an allowlist check."""
+
+    if code.checks is not None and code.checks.covers(check_id):
+        state = code.checks.source(check_id)
+        return state.digest if state is not None else None
+    return code.source.digest
 
 
 def basis_text(code: CodeState) -> str:
@@ -567,7 +595,6 @@ def review_trace_lines(review: Review) -> list[str]:
     """Requirement → task → check → result, with the code each result verified and the task's changes."""
 
     by_id = {tp.task.task_id: tp for tp in review.progress.tasks}
-    current = review.code.source.digest
     lines = []
     for rp in review.progress.requirements:
         req = rp.requirement
@@ -581,6 +608,7 @@ def review_trace_lines(review: Review) -> list[str]:
                 code = ""
                 if cp.result is not None:
                     sd = cp.result.source_digest
+                    current = current_source_digest(review.code, cp.check.check_id)
                     if sd is None:
                         code = " · 검증한 코드 기록 없음"
                     else:

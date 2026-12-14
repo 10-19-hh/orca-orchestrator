@@ -1010,7 +1010,8 @@ class ConsoleApp(App[int]):
             self.local_run = (task, check)  # the yard's only source for "a local run started"
             if a is not None:
                 a.task, a.check, a.pid = task, check, None
-            command = SUPPORTED_CHECKS[check].display if check in SUPPORTED_CHECKS else check
+            command = self.ops.command_text(check) if hasattr(self.ops, "command_text") else (
+                SUPPORTED_CHECKS[check].display if check in SUPPORTED_CHECKS else check)
             self._log("", f"실행 {task}/{check} → {command} (한 번, 제한 {self.ops.target.timeout:g}초)")
             self.request_refresh()
         elif kind == "pid":
@@ -1059,6 +1060,7 @@ class ConsoleApp(App[int]):
             ("", f"대상 저장소  {plan.repo_name} (--repo)"),
             ("", f"작업        {plan.task_id} · {plan.title}"),
             ("", f"검증 조건    {plan.check_id} → {plan.command}"),
+            *(("", line) for line in plan.detail),
             ("", f"범위        이 작업의 이 검증 조건 하나 · 한 번 · 제한 {plan.timeout:g}초"),
             ("", f"기록        {plan.results_name}"),
             ("muted", f"현재 결과    {plan.current}"),

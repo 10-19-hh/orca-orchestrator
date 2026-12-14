@@ -44,6 +44,7 @@ from ..tasks.review import (
     review_trace_lines,
 )
 from ..tasks.verification import SUPPORTED_CHECKS
+from ..tasks.review import current_source_digest
 from ..tui import render as r
 from ..tui import snapshot as s
 from .bridge import WORKER_NOTE, Availability
@@ -388,11 +389,17 @@ def _check_lines(board: TaskBoard, cp, label: str) -> list[Line]:
         if sd is None:
             out.append(more("muted", "검증한 코드 기록 없음"))
         else:
-            current = board.review.code.source.digest if board.review is not None else None
+            current = current_source_digest(board.review.code, cp.check.check_id) if board.review is not None else None
             same = "" if current is None else (" (현재와 같음)" if sd == current else " (현재와 다름)")
             head = (f"HEAD {result.git_head[:7]}{' + 커밋 전 변경' if result.git_dirty else ''} · "
                     if result.git_head else "")
             out.append(more("muted", f"검증한 코드 {head}지문 {sd[:8]}{same}"))
+    context = board.review.code.checks if board.review is not None else None
+    if context is not None and context.covers(cp.check.check_id):
+        spec = context.spec(cp.check.check_id)
+        approval = "승인됨" if context.approved(cp.check.check_id) else "미승인 · 실행 안 함"
+        out.append(more("muted", f"추가 검증 {spec.display} · {spec.role}/{spec.scope} · {approval}"))
+        return out
     command = SUPPORTED_CHECKS.get(cp.check.check_id)
     if command is None:
         out.append(more("muted", "자동 실행 미지원 · 결과 파일에 기록된 결과만 사용"))

@@ -71,6 +71,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="검증 대상 코드와 변경을 확인할 저장소 루트입니다 (기본: 현재 폴더). --tasks와 함께 씁니다. "
         "읽기 전용 git 명령만 실행합니다.",
     )
+    parser.add_argument("--checks", metavar="ALLOWLIST_JSON",
+                        help="사용자가 승인한 추가 검증 명령 목록(check-allowlist@1). --tasks와 함께 씁니다. "
+                        "지정하지 않으면 내장 unit-tests만 쓰며 이전과 같습니다.")
     parser.add_argument("--once", action="store_true", help="화면을 한 번 출력하고 종료합니다.")
     parser.add_argument("--json", action="store_true",
                         help="--once와 함께: 같은 읽기 전용 조회 결과를 snapshot@1 JSON 문서 하나로 출력합니다 "
@@ -169,7 +172,8 @@ def _missing_tui(exc: ImportError) -> bool:
 
 def _launch_args(args) -> tuple[str, ...]:
     out: list[str] = []
-    for flag, value in (("--tasks", args.tasks), ("--results", args.results), ("--repo", args.repo)):
+    for flag, value in (("--tasks", args.tasks), ("--results", args.results), ("--repo", args.repo),
+                        ("--checks", getattr(args, "checks", None))):
         if value:
             out += [flag, value]
     return tuple(out)
@@ -198,6 +202,7 @@ def open_console(args, collect) -> int:
         demo_results=args.demo_results,
         timeout=args.timeout,
         args=_launch_args(args),
+        checks=Path(args.checks) if args.checks else None,
     )
     return run_console(Console(target, collect), yard=not args.console, motion=Motion(args.motion))
 
@@ -217,6 +222,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--results는 --tasks와 함께 써야 합니다.")
     if args.repo and not args.tasks:
         parser.error("--repo는 --tasks와 함께 써야 합니다.")
+    if args.checks and not args.tasks:
+        parser.error("--checks는 --tasks와 함께 써야 합니다.")
     if args.timeout <= 0:
         parser.error("--timeout은 0보다 커야 합니다.")
     if args.json and not args.once:
@@ -229,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
         tasks = DemoTaskSource(args.demo_results or "passed")
     else:
         adapter = OrcaCliAdapter(ReadOnlyRunner(SubprocessRunner()), timeout=SCREEN_TIMEOUT_SECONDS)
-        tasks = FileTaskSource(args.tasks, args.results, args.repo or ".") if args.tasks else None
+        tasks = FileTaskSource(args.tasks, args.results, args.repo or ".", args.checks) if args.tasks else None
     guard = DispatchGuard()  # default policy: real dispatch blocked
 
     def collect():

@@ -85,10 +85,18 @@ def wait_reason_text(reason: WaitReason) -> str:
     return f"선행 작업 {reason.task_id} 검증 미완료 ({reason.passed}/{reason.total} 통과)"
 
 
-def runnable(cp: CheckProgress) -> bool:
+def _supported(check_id: str, checks=None) -> bool:
+    """Built in, or an allowlist check (``--checks``) a person approved for its current definition."""
+
+    if checks is not None and checks.covers(check_id):
+        return checks.approved(check_id)
+    return check_id in SUPPORTED_CHECKS
+
+
+def runnable(cp: CheckProgress, checks=None) -> bool:
     """The flow may run this check: supported, and missing or a stale *passed* result."""
 
-    if cp.check.check_id not in SUPPORTED_CHECKS:
+    if not _supported(cp.check.check_id, checks):
         return False
     if cp.state is CheckState.MISSING:
         return True
@@ -125,6 +133,7 @@ class FlowView:
     next: Selection | None
     blockers: tuple[Blocker, ...]  # unfinished tasks that cannot be selected now, plan order
     source: SourceState | None = None  # the code the results were judged against, when known
+    checks: Any = None  # tasks.checks.CheckContext when --checks was given
 
     @property
     def all_verified(self) -> bool:
@@ -133,9 +142,10 @@ class FlowView:
 
 VERIFY_HINT = "원인을 고친 뒤 verify로 직접 다시 실행 (흐름은 자동 재실행하지 않음)"
 UNSUPPORTED_HINT = "흐름이 자동 실행하는 검증 조건은 " + ", ".join(SUPPORTED_CHECKS) + "뿐임"
+UNAPPROVED_HINT = "사용자가 python -m orca_orchestrator.checks --approve로 검증 명령을 확인·승인해야 실행함"
 
 
-def _blocker(tp: TaskProgress) -> Blocker | None:
+def _blocker(tp: TaskProgress, checks=None) -> Blocker | None:
     tid = tp.task.task_id
     if tp.state is TaskState.VERIFIED:
         return None
@@ -143,22 +153,29 @@ def _blocker(tp: TaskProgress) -> Blocker | None:
         return Blocker(tid, f"{', '.join(tp.failed_checks)} 검증 실패", VERIFY_HINT)
     if tp.state is TaskState.WAITING:
         return Blocker(tid, " · ".join(wait_reason_text(w) for w in tp.waiting_on))
+    listed = (lambda cid: checks is not None and checks.covers(cid))  # noqa: E731
+    unapproved = [cp.check.check_id for cp in tp.checks
+                  if cp.state is not CheckState.PASSED and listed(cp.check.check_id)
+                  and not checks.approved(cp.check.check_id)]
     unsupported = [cp.check.check_id for cp in tp.checks
-                   if cp.state is not CheckState.PASSED and cp.check.check_id not in SUPPORTED_CHECKS]
+                   if cp.state is not CheckState.PASSED and cp.check.check_id not in SUPPORTED_CHECKS
+                   and not listed(cp.check.check_id)]
     stale_failed = [cp.check.check_id for cp in tp.checks
-                    if cp.state is CheckState.STALE and not runnable(cp) and cp.check.check_id in SUPPORTED_CHECKS]
+                    if cp.state is CheckState.STALE and not runnable(cp, checks) and _supported(cp.check.check_id, checks)]
     if stale_failed:
         return Blocker(tid, f"{', '.join(stale_failed)} 이전 실패 결과 재확인 필요", VERIFY_HINT)
+    if unapproved:
+        return Blocker(tid, f"승인되지 않은 검증 명령 {', '.join(unapproved)}", UNAPPROVED_HINT)
     if unsupported:
         return Blocker(tid, f"자동 실행할 수 없는 검증 조건 {', '.join(unsupported)}", UNSUPPORTED_HINT)
     return None
 
 
-def select(plan: TaskPlan, progress: PlanProgress) -> FlowView:
+def select(plan: TaskPlan, progress: PlanProgress, checks=None) -> FlowView:
     selection = None
     blockers = []
     for tp in progress.tasks:
-        candidates = tuple(cp for cp in tp.checks if runnable(cp))
+        candidates = tuple(cp for cp in tp.checks if runnable(cp, checks))
         if selection is None and tp.state in (TaskState.READY, TaskState.RECHECK) and candidates:
             deps = ", ".join(tp.task.dependencies)
             parts = [f"선행 {deps} 완료" if deps else "선행 작업 없음"]
@@ -167,16 +184,25 @@ def select(plan: TaskPlan, progress: PlanProgress) -> FlowView:
             continue
         if tp.state in (TaskState.READY, TaskState.RECHECK) and candidates:
             continue  # selectable later, not blocked
-        blocker = _blocker(tp)
+        blocker = _blocker(tp, checks)
         if blocker:
             blockers.append(blocker)
-    return FlowView(plan, progress, selection, tuple(blockers))
+    return FlowView(plan, progress, selection, tuple(blockers), checks=checks)
 
 
-def inspect(plan_path: Path, results_path: Path, repo: Path | None = None) -> FlowView:
+def check_context(registry, plan: TaskPlan, plan_path: Path, results_path: Path, repo: Path):
+    """The allowlist checks the plan uses, judged against the repository now (tasks.checks)."""
+
+    from .checks import plan_check_ids, read_context
+
+    return read_context(registry, repo, tool_files(plan_path, results_path), only=plan_check_ids(plan))
+
+
+def inspect(plan_path: Path, results_path: Path, repo: Path | None = None, checks=None) -> FlowView:
     """Reads both files and judges; raises VerificationSetupError when they cannot be used.
 
-    With ``repo``, results are also judged against the code on disk now.
+    With ``repo``, results are also judged against the code on disk now. ``checks``
+    (a ``tasks.checks.CheckRegistry``, needs ``repo``) adds the approved allowlist checks.
     """
 
     plan = load_plan(plan_path)
@@ -185,7 +211,8 @@ def inspect(plan_path: Path, results_path: Path, repo: Path | None = None) -> Fl
     if issues:
         raise VerificationSetupError("작업 정의 또는 검증 결과에 오류가 있어 판단하지 않음", issues)
     source = source_state(repo, tool_files(plan_path, results_path)) if repo is not None else None
-    return replace(select(plan, evaluate(plan, results, source)), source=source)
+    context = check_context(checks, plan, plan_path, results_path, repo) if checks is not None and repo else None
+    return replace(select(plan, evaluate(plan, results, source, context), context), source=source)
 
 
 def plan_fingerprint(plan_path: Path) -> str | None:
@@ -395,6 +422,7 @@ def run_flow(
     notify: Notify = lambda kind, payload: None,
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     probe=None,
+    checks=None,
 ) -> FlowReport:
     """Verify ready tasks one check at a time until done, blocked or stopped.
 
@@ -402,6 +430,7 @@ def run_flow(
     ``"start"`` ((task, check)), ``"result"`` (VerificationRun), ``"warning"`` (str).
     ``probe`` asks an executor whether an unconfirmed run still runs (default: the last
     observation stored in the record; local test processes are never assumed to have ended).
+    ``checks`` (``tasks.checks.CheckRegistry``) adds the approved allowlist checks.
     """
 
     from .handoff import ClaimRefused, ResumeState, claim_task
@@ -412,6 +441,7 @@ def run_flow(
     runs: list[VerificationRun] = []
     attempted: set[tuple[str, str]] = set()
     selected_tasks = 0
+    extra = {"checks": checks} if checks is not None else {}  # without --checks every call is as before
 
     def save_status(state: str, current=None, last=None) -> None:
         try:
@@ -427,7 +457,7 @@ def run_flow(
 
     while True:
         try:
-            view = inspect(plan_path, results_path, Path(repo))
+            view = inspect(plan_path, results_path, Path(repo), checks)
         except VerificationSetupError as exc:
             return stop(StopKind.REFUSED, exc.message, None)
         resume = resume_view(plan_path, results_path, view, probe)
@@ -451,7 +481,8 @@ def run_flow(
         notify("select", selection)
         try:
             claim = claim_task(plan_path, results_path, view.plan, selection.task_id, selection.check_ids,
-                               repo=Path(repo), source=view.source, probe=probe, now=now)
+                               repo=Path(repo), source=view.source, probe=probe, now=now,
+                               **({"registry": checks} if checks is not None else {}))
         except ClaimRefused as exc:
             kind = StopKind.BUSY if exc.kind == ClaimRefused.BUSY else StopKind.UNRESOLVED
             return stop(kind, exc.message, view, selection.task_id)
@@ -467,7 +498,7 @@ def run_flow(
                 save_status("running", current=(selection.task_id, check_id, _iso(now())))
                 try:
                     run = verify_fn(plan_path, results_path, selection.task_id, check_id, repo=repo, timeout=timeout,
-                                    claim=claim)
+                                    claim=claim, **extra)
                 except VerificationSetupError as exc:
                     return stop(StopKind.REFUSED, exc.message, view, *key)
                 except VerificationNotRecorded as exc:
@@ -483,7 +514,7 @@ def run_flow(
                     return stop(StopKind.FAILED, f"검증 실패 (종료 코드 {run.result.exit_code}) · {run.summary}",
                                 view, *key)
         try:
-            after = inspect(plan_path, results_path, Path(repo))
+            after = inspect(plan_path, results_path, Path(repo), checks)
         except VerificationSetupError as exc:
             return stop(StopKind.REFUSED, exc.message, None)
         done = next((t for t in after.progress.tasks if t.task.task_id == selection.task_id), None)

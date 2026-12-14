@@ -26,6 +26,7 @@ from .tasks.flow import (
     run_flow,
     trace_lines,
 )
+from .tasks.checks import CheckConfigError, add_checks_argument, describe, load_registry
 from .tasks.handoff import RESUME_TEXT, ResumeState, attempt_line, progress_line, run_line
 from .tasks.verification import (
     DEFAULT_TIMEOUT_SECONDS,
@@ -75,6 +76,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help=f"검증 하나의 제한 시간 (기본 {DEFAULT_TIMEOUT_SECONDS:g}초)")
     parser.add_argument("--max-tasks", type=int, metavar="N", help="이번 실행에서 검증할 작업 수 상한")
     parser.add_argument("--dry-run", action="store_true", help="다음 작업과 대기 이유만 보여 주고 아무것도 실행하지 않습니다.")
+    add_checks_argument(parser)
     return parser
 
 
@@ -132,10 +134,18 @@ def main(argv: list[str] | None = None) -> int:
     plan_name, results_name = Path(args.tasks).name, Path(args.results).name
     _say(f"작업 정의 {plan_name} · 검증 결과 {results_name}")
     _say(f"선택 규칙: {SELECTION_RULE}")
+    registry = None
+    if args.checks:
+        try:
+            registry = load_registry(args.checks)
+        except CheckConfigError as exc:
+            _say(f"흐름 중단 · {exc.message}")
+            return EXIT_CODES[StopKind.REFUSED]
+        _say(f"추가 검증 명령: {Path(args.checks).name} · {', '.join(registry.checks)} (승인된 항목만 실행)")
 
     if args.dry_run:
         try:
-            view = inspect(Path(args.tasks), Path(args.results), Path(args.repo))
+            view = inspect(Path(args.tasks), Path(args.results), Path(args.repo), registry)
         except VerificationSetupError as exc:
             _say(f"판단하지 않음 · {exc.message}")
             for issue in exc.issues[:5]:
@@ -155,7 +165,11 @@ def main(argv: list[str] | None = None) -> int:
             _say(f"[{step['n']}] 선택 {sel.task_id} · {sel.reason}")
         elif kind == "start":
             task, check = payload
-            _say(f"    실행 {task}/{check} → {SUPPORTED_CHECKS[check].display} (한 번, 제한 {args.timeout:g}초)")
+            spec = registry.get(check) if registry is not None else None
+            if spec is not None:
+                _say(f"    실행 {task}/{check} → {describe(spec)} (한 번, 제한 {min(args.timeout, spec.timeout):g}초)")
+            else:
+                _say(f"    실행 {task}/{check} → {SUPPORTED_CHECKS[check].display} (한 번, 제한 {args.timeout:g}초)")
         elif kind == "result":
             run: VerificationRun = payload
             verdict = "통과" if run.result.exit_code == 0 else "실패"
@@ -164,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
             _say(f"    경고 · {payload}")
 
     report = run_flow(args.tasks, args.results, repo=args.repo, timeout=args.timeout,
-                      max_tasks=args.max_tasks, notify=notify)
+                      max_tasks=args.max_tasks, notify=notify, **({"checks": registry} if registry else {}))
     stop = report.stop
     target = f" · {stop.task_id}/{stop.check_id}" if stop.task_id and stop.check_id else (
         f" · {stop.task_id}" if stop.task_id else "")
@@ -178,7 +192,7 @@ def main(argv: list[str] | None = None) -> int:
     elif stop.kind in (StopKind.BUSY, StopKind.UNRESOLVED):
         _say("아무것도 실행하지 않았습니다. python -m orca_orchestrator.handoff로 실행 기록을 확인할 수 있습니다.")
     try:
-        view = inspect(Path(args.tasks), Path(args.results), Path(args.repo))
+        view = inspect(Path(args.tasks), Path(args.results), Path(args.repo), registry)
     except VerificationSetupError as exc:
         view = None
         for issue in exc.issues[:5]:
