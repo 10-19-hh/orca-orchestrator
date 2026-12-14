@@ -551,6 +551,32 @@ class CliTest(unittest.TestCase):
             code, out, _ = self.run_cli("--home", tmp, "status")
             self.assertIn("세션 없음", out)
 
+    def test_status_json_without_state_prints_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out, err = self.run_cli("--home", tmp, "status", "--json")
+            self.assertEqual(code, 0, err)
+            doc = json.loads(out)
+            self.assertEqual(doc["schema"], "orca-orchestrator/loop-state@1")
+            self.assertEqual(doc["phase"], "idle")
+            self.assertIsNone(doc["session"])
+            self.assertFalse((Path(tmp) / "loop-state.json").exists())
+
+    def test_status_json_matches_state_file(self):
+        env = Env(self, behaviours=[{}])
+        env.start()
+        code, out, err = self.run_cli("--home", str(env.home), "status", "--json")
+        self.assertEqual(code, 0, err)
+        raw = json.loads((env.home / "loop-state.json").read_text(encoding="utf-8"))
+        self.assertEqual(json.loads(out), raw)
+        self.assertEqual(raw["phase"], "approval_pending")
+        self.assertEqual(raw["session"]["session_id"], "ls-test")
+
+    def test_status_without_json_is_unchanged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out, _ = self.run_cli("--home", tmp, "status")
+            self.assertEqual(code, 0)
+            self.assertEqual(out, f"상태 폴더: {tmp}\n세션 없음\n단계: idle\n")
+
     def test_approve_without_pending_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             code, _, err = self.run_cli("--home", tmp, "approve", "--no-run")
