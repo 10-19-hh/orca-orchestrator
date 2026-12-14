@@ -1,0 +1,511 @@
+"""The loop's step machine (M1-3, M1-5 … M1-8).
+
+::
+
+    idle ──pick task──▶ dispatching ──worker-start ready──▶ waiting_handoff
+      ▲                    │ refused: blocked · unknown: reconcile   │ HANDOFF valid + Worker exited
+      │                                                              ▼
+    approve ◀── approval_pending ◀──checks pass── verifying ──fail──▶ one remediation (round 2)
+                                                                     └─ second failure: blocked
+
+Rules kept from the plan (MVP_PLAN §2, M1):
+
+* The intent to send is stored before ``worker-start`` runs. A process that
+  restarts in ``dispatching`` cannot know whether Orca got the start, so it
+  goes to ``reconcile`` and never sends again by itself.
+* A HANDOFF file is a report, not evidence. The task counts as passed only when
+  the local checks pass on the commit the HANDOFF names, that commit is the
+  current HEAD, the tree has no uncommitted changes and no protected path
+  changed.
+* A timeout, a Worker that ends without a HANDOFF or a HANDOFF that cannot be
+  read is not completion: ``reconcile`` or ``blocked`` for the person.
+* The person approves each task (``loop approve``). Nothing is merged or pushed.
+"""
+
+from __future__ import annotations
+
+import time
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Callable, Mapping
+
+from ..orca.adapter import OrcaCliAdapter
+from ..orca.errors import OrcaAdapterError
+from ..orca.workers import StartDisposition, WorkerPhase, WorkerStartRequest
+from ..tasks.codebase import code_basis
+from ..tasks.contract import Outcome
+from ..tasks.flow import inspect
+from ..tasks.handoff import ClaimRefused, claim_task, confirm_stopped, read_attempts, last_attempts, _unresolved
+from ..tasks.paths import tool_files
+from ..tasks.progress import CheckState, TaskState
+from ..tasks.review import load_review
+from ..tasks.verification import (
+    SUPPORTED_CHECKS,
+    VerificationNotCompleted,
+    VerificationSetupError,
+    VerificationTimedOut,
+    load_plan,
+    verify,
+)
+from ..tasks.worker_runs import WORKER_CHECK, Send, WorkerProbe, record_worker_start, worker_executor
+from . import gate
+from .instructions import build_instruction
+from .state import (
+    HUMAN_PHASES,
+    NOTIFICATIONS_FILE,
+    LoopState,
+    Phase,
+    Session,
+    StateError,
+    read_state,
+    save_state,
+    single_writer,
+)
+from .worker_handoff import HANDOFF_DIR, HandoffInvalid, HandoffStatus, handoff_relpath, read_worker_handoff
+
+DEFAULT_POLL_SECONDS = 15.0
+DEFAULT_WORKER_TIMEOUT_MINUTES = 90
+DEFAULT_EXIT_GRACE_MINUTES = 15
+OUTPUT_TAIL_LINES = 30
+
+
+def iso(moment: datetime) -> str:
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_iso(text: str) -> datetime:
+    return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
+class LoopRefused(Exception):
+    """A loop command was refused before it changed anything."""
+
+
+def print_notify(kind: str, text: str) -> None:
+    print(f"\a[{kind}] {text}", flush=True)
+
+
+@dataclass
+class Loop:
+    home: Path
+    adapter: OrcaCliAdapter
+    send: Send  # worker-start argv tail -> CommandResult
+    cwd: Path = field(default_factory=Path.cwd)
+    environ: Mapping[str, str] | None = None
+    now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
+    sleep: Callable[[float], None] = time.sleep
+    notify: Callable[[str, str], None] = print_notify
+    verify_fn: Callable = verify
+    poll_seconds: float = DEFAULT_POLL_SECONDS
+    worker_timeout: timedelta = timedelta(minutes=DEFAULT_WORKER_TIMEOUT_MINUTES)
+    exit_grace: timedelta = timedelta(minutes=DEFAULT_EXIT_GRACE_MINUTES)
+    log: Callable[[str], None] = lambda line: print(line, flush=True)
+
+    # --- paths from the session ---------------------------------------------------------
+
+    def _paths(self, st: LoopState) -> tuple[Path, Path, Path]:
+        s = st.session
+        return Path(s.plan), Path(s.results), Path(s.repo)
+
+    def _exclude(self, st: LoopState) -> tuple[Path, ...]:
+        plan, results, repo = self._paths(st)
+        handoffs = tuple((repo / HANDOFF_DIR).glob("*.json")) if (repo / HANDOFF_DIR).is_dir() else ()
+        return (*tool_files(plan, results), *handoffs)
+
+    def _probe(self) -> WorkerProbe:
+        return WorkerProbe(self.adapter.worker_show)
+
+    # --- recording ------------------------------------------------------------------------
+
+    def _save(self, st: LoopState) -> None:
+        save_state(self.home, st, iso(self.now()))
+
+    def _human(self, st: LoopState, phase: Phase, text: str) -> None:
+        st.phase, st.message = phase, text
+        st.event(iso(self.now()), phase.value, text)
+        self._save(st)
+        label = f"{phase.value} · {st.task}" if st.task else phase.value
+        self.notify(label, text)
+        try:
+            with (self.home / NOTIFICATIONS_FILE).open("a", encoding="utf-8") as f:
+                f.write(f"{iso(self.now())}\t{label}\t{text}\n")
+        except OSError:
+            pass
+
+    def _note(self, st: LoopState, kind: str, text: str) -> None:
+        st.event(iso(self.now()), kind, text)
+        self.log(f"[{kind}] {st.task or '-'} r{st.round}: {text}")
+
+    # --- running -------------------------------------------------------------------------
+
+    def run(self, max_steps: int | None = None) -> LoopState:
+        """Advance until a human point (or ``max_steps`` steps, for tests). Holds the writer lock."""
+
+        with single_writer(self.home):
+            st = read_state(self.home)
+            if st.phase is Phase.DISPATCHING:
+                self._human(st, Phase.RECONCILE,
+                            "worker-start를 보내는 중에 이전 프로세스가 끝나 전송 여부를 알 수 없음 · 다시 보내지 않음. "
+                            "Orca에서 Worker를 확인한 뒤 loop reset --note로 기록")
+            steps = 0
+            while st.phase not in HUMAN_PHASES:
+                if max_steps is not None and steps >= max_steps:
+                    break
+                steps += 1
+                if not self.step(st):
+                    self.sleep(self.poll_seconds)
+            return st
+
+    def step(self, st: LoopState) -> bool:
+        """One transition. Returns False when it is waiting (the caller sleeps before the next step)."""
+
+        if st.session is None:
+            self._human(st, Phase.STOPPED, "승인된 loop 세션이 없음 · loop start로 시작")
+            return True
+        if st.phase is Phase.IDLE:
+            self._pick(st)
+            return True
+        if st.phase is Phase.WAITING:
+            return self._wait(st)
+        if st.phase is Phase.VERIFYING:
+            self._verify(st)
+            return True
+        raise StateError(f"step에서 처리하지 않는 단계: {st.phase.value}")
+
+    # --- idle: pick the next task ---------------------------------------------------------------
+
+    def _pick(self, st: LoopState) -> None:
+        plan_path, results_path, repo = self._paths(st)
+        try:
+            view = inspect(plan_path, results_path, repo)
+        except VerificationSetupError as exc:
+            self._human(st, Phase.BLOCKED, f"작업 정의·결과 파일을 쓸 수 없음 · {exc.message}")
+            return
+        if view.all_verified:
+            self._human(st, Phase.DONE, "계획의 모든 작업이 검증됨 · review로 최종 확인 후 승인")
+            return
+        chosen = next((tp for tp in view.progress.tasks
+                       if tp.state in (TaskState.READY, TaskState.RECHECK, TaskState.FAILED)), None)
+        if chosen is None:
+            waiting = "; ".join(f"{b.task_id}: {b.reason}" for b in view.blockers) or "선택할 작업 없음"
+            self._human(st, Phase.BLOCKED, f"보낼 수 있는 작업이 없음 · {waiting}")
+            return
+        unsupported = [c.check_id for c in chosen.task.checks if c.check_id not in SUPPORTED_CHECKS]
+        if unsupported:
+            self._human(st, Phase.BLOCKED, f"{chosen.task.task_id}: 자동 실행할 수 없는 검증 조건 {', '.join(unsupported)}")
+            return
+        if chosen.state is TaskState.RECHECK and all(
+                cp.result is not None and cp.result.outcome is Outcome.PASSED
+                for cp in chosen.checks if cp.state is not CheckState.PASSED):
+            self._recheck(st, chosen.task.task_id)  # passed before, code changed since: no Worker needed
+            return
+        st.clear_task()
+        st.task = chosen.task.task_id
+        self._dispatch(st, 1)
+
+    def _recheck(self, st: LoopState, task_id: str) -> None:
+        """Re-runs the checks of a task that passed before later commits changed the code."""
+
+        plan_path, results_path, repo = self._paths(st)
+        plan = load_plan(plan_path)
+        task = next(t for t in plan.tasks if t.task_id == task_id)
+        st.clear_task()
+        st.task = task_id
+        try:
+            with claim_task(plan_path, results_path, plan, task_id, tuple(c.check_id for c in task.checks),
+                            repo=repo, probe=self._probe()) as claim:
+                for check in task.checks:
+                    run = self.verify_fn(plan_path, results_path, task_id, check.check_id, repo=repo, claim=claim)
+                    if run.result.outcome is not Outcome.PASSED:
+                        self._human(st, Phase.BLOCKED, f"이전에 통과한 {task_id}이(가) 지금 코드에서 실패 "
+                                    f"({check.check_id}: {run.summary}) · 이후 커밋을 확인")
+                        return
+        except ClaimRefused as exc:
+            self._human(st, Phase.RECONCILE if exc.kind == ClaimRefused.UNRESOLVED else Phase.BLOCKED, exc.message)
+            return
+        except VerificationTimedOut as exc:
+            self._human(st, Phase.RECONCILE, f"{task_id} 재확인 시간 초과 · {exc.message}")
+            return
+        except (VerificationNotCompleted, VerificationSetupError) as exc:
+            self._human(st, Phase.BLOCKED, f"{task_id} 재확인을 끝내지 못함 · {exc.message}")
+            return
+        self._note(st, "recheck", "코드가 바뀐 뒤 다시 확인해 통과")
+        st.clear_task()
+        self._save(st)
+
+    # --- dispatching ----------------------------------------------------------------------------
+
+    def _dispatch(self, st: LoopState, round_no: int, failure: str | None = None) -> None:
+        plan_path, results_path, repo = self._paths(st)
+        task_id = st.task
+        now = self.now()
+        result = gate.evaluate(self.home, st.session, repo=repo, cwd=self.cwd, adapter=self.adapter,
+                               tasks_started=len(st.tasks_started),
+                               starting_new_task=task_id not in st.tasks_started, now=now,
+                               environ=self.environ, task_id=task_id)
+        if not result.open:
+            caps = [p for p in result.problems if "상한" in p]
+            if caps and len(caps) == len(result.problems):
+                self._end_session(st, "; ".join(caps))
+                return
+            self._human(st, Phase.BLOCKED, "전송 조건 미충족 · " + "; ".join(result.problems))
+            return
+        basis = code_basis(repo, self._exclude(st))
+        if basis.head is None:
+            self._human(st, Phase.BLOCKED, "git HEAD를 확인할 수 없어 보내지 않음")
+            return
+        # a remediation may start from the Worker's own uncommitted leftovers; a new task may not
+        if basis.dirty is None or (basis.dirty and round_no == 1):
+            self._human(st, Phase.BLOCKED, "커밋하지 않은 변경이 있어 보내지 않음 (커밋하거나 정리한 뒤 loop reset)")
+            return
+        plan = load_plan(plan_path)
+        task = next(t for t in plan.tasks if t.task_id == task_id)
+        round_id = f"r-{uuid.uuid4().hex[:8]}"
+        handoff_file = handoff_relpath(task_id, round_id)
+        spec = build_instruction(plan, task, round_no=round_no, round_id=round_id, handoff_file=handoff_file,
+                                 base_sha=basis.head, failure=failure)
+        try:
+            claim = claim_task(plan_path, results_path, plan, task_id, (WORKER_CHECK,), repo=repo,
+                               executor=worker_executor("claude"), probe=self._probe())
+        except ClaimRefused as exc:
+            phase = Phase.RECONCILE if exc.kind == ClaimRefused.UNRESOLVED else Phase.BLOCKED
+            self._human(st, phase, exc.message)
+            return
+        except VerificationSetupError as exc:
+            self._human(st, Phase.BLOCKED, exc.message)
+            return
+        # intent first: a restart in this phase never sends again
+        st.phase, st.round, st.round_id, st.attempt = Phase.DISPATCHING, round_no, round_id, claim.attempt_id
+        st.base_sha, st.handoff_file, st.handoff_seen_at = basis.head, handoff_file, None
+        st.dispatch_id = st.orca_run = st.dispatched_at = None
+        st.message = None
+        if task_id not in st.tasks_started:
+            st.tasks_started.append(task_id)
+        self._note(st, "dispatch", f"worker-start 전송 ({'보완 지시' if round_no > 1 else '작업 지시'})")
+        self._save(st)
+        try:
+            receipt = record_worker_start(
+                claim, WorkerStartRequest(spec, "claude", task_title=f"{task_id} {task.title}"[:120]), self.send)
+        finally:
+            claim.close()
+        if receipt.disposition is StartDisposition.STARTED:
+            st.phase, st.dispatch_id, st.orca_run = Phase.WAITING, receipt.dispatch_id, receipt.run_id
+            st.dispatched_at = iso(self.now())
+            self._note(st, "started", receipt.text())
+            self._save(st)
+        elif receipt.disposition is StartDisposition.NOT_STARTED:
+            self._human(st, Phase.BLOCKED, f"Worker를 시작하지 못함 · {receipt.text()}")
+        else:
+            self._human(st, Phase.RECONCILE, f"Worker 시작 결과를 알 수 없음 · {receipt.text()}")
+
+    # --- waiting for the HANDOFF -------------------------------------------------------------------
+
+    def _observe(self, st: LoopState):
+        try:
+            return self.adapter.worker_show(st.dispatch_id, st.orca_run)
+        except (OrcaAdapterError, ValueError):
+            return None
+
+    def _wait(self, st: LoopState) -> bool:
+        _, _, repo = self._paths(st)
+        now = self.now()
+        seen = self._observe(st)
+        phase = seen.phase() if seen else WorkerPhase.UNKNOWN
+        invalid: HandoffInvalid | None = None
+        try:
+            handoff = read_worker_handoff(repo / st.handoff_file, st.task, st.round_id)
+        except HandoffInvalid as exc:
+            handoff, invalid = None, exc
+        settled = seen is not None and seen.settled
+        if handoff is not None or invalid is not None or settled:
+            if phase is WorkerPhase.EXITED:
+                if handoff is not None:
+                    st.phase = Phase.VERIFYING
+                    self._note(st, "handoff", f"HANDOFF {handoff.status.value} · Worker 종료 확인")
+                    self._save(st)
+                    return True
+                if invalid is not None:
+                    self._human(st, Phase.BLOCKED, f"HANDOFF 파일을 쓸 수 없음 ({st.handoff_file}): {invalid}")
+                else:
+                    self._human(st, Phase.BLOCKED, f"Worker가 HANDOFF 없이 끝남 ({st.handoff_file} 없음)")
+                return True
+            if st.handoff_seen_at is None:
+                st.handoff_seen_at = iso(now)
+                self._save(st)
+            elif now - parse_iso(st.handoff_seen_at) > self.exit_grace:
+                what = "HANDOFF는 있지만" if handoff is not None else "작업은 끝났지만"
+                self._human(st, Phase.RECONCILE,
+                            f"{what} Worker 종료가 {int(self.exit_grace.total_seconds() // 60)}분 안에 확인되지 않음 "
+                            f"({seen.text() if seen else 'worker-show 응답 없음'}) · Orca에서 확인 후 loop reset --note")
+                return True
+            return False
+        if now - parse_iso(st.dispatched_at) > self.worker_timeout:
+            self._human(st, Phase.RECONCILE,
+                        f"{int(self.worker_timeout.total_seconds() // 60)}분 동안 HANDOFF가 없음 "
+                        f"({seen.text() if seen else 'worker-show 응답 없음'}) · Worker는 계속 돌고 있을 수 있음")
+            return True
+        return False
+
+    # --- verifying --------------------------------------------------------------------------------
+
+    def _verify(self, st: LoopState) -> None:
+        plan_path, results_path, repo = self._paths(st)
+        try:
+            handoff = read_worker_handoff(repo / st.handoff_file, st.task, st.round_id)
+        except HandoffInvalid as exc:
+            handoff = None
+            self._human(st, Phase.BLOCKED, f"HANDOFF 파일을 다시 읽을 수 없음: {exc}")
+            return
+        if handoff is None:
+            self._human(st, Phase.BLOCKED, f"HANDOFF 파일이 사라짐 ({st.handoff_file})")
+            return
+        if handoff.status is HandoffStatus.NEED_INPUT:
+            self._human(st, Phase.BLOCKED, f"Worker가 입력을 요청함 · {handoff.summary} · 다음: {handoff.next}")
+            return
+        if handoff.status is HandoffStatus.BLOCKED:
+            self._failed(st, f"Worker가 blocked로 멈춤: {handoff.summary} · 다음: {handoff.next}")
+            return
+        basis = code_basis(repo, self._exclude(st))
+        problems = []
+        if handoff.base_sha != st.base_sha:
+            problems.append(f"HANDOFF base_sha {handoff.base_sha[:7]}가 지시할 때의 HEAD {st.base_sha[:7]}와 다름")
+        if basis.head != handoff.head_sha:
+            problems.append(f"현재 HEAD {basis.head[:7] if basis.head else '없음'}가 HANDOFF head_sha "
+                            f"{handoff.head_sha[:7]}와 다름")
+        if basis.dirty is not False:
+            problems.append("커밋하지 않은 변경이 남아 있음")
+        if problems:
+            self._failed(st, "HANDOFF와 저장소 상태가 맞지 않음: " + "; ".join(problems))
+            return
+        plan = load_plan(plan_path)
+        task = next(t for t in plan.tasks if t.task_id == st.task)
+        failures: list[str] = []
+        try:
+            claim = claim_task(plan_path, results_path, plan, st.task, tuple(c.check_id for c in task.checks),
+                               repo=repo, probe=self._probe())
+        except ClaimRefused as exc:
+            phase = Phase.RECONCILE if exc.kind == ClaimRefused.UNRESOLVED else Phase.BLOCKED
+            self._human(st, phase, exc.message)
+            return
+        except VerificationSetupError as exc:
+            self._human(st, Phase.BLOCKED, exc.message)
+            return
+        with claim:
+            for check in task.checks:
+                try:
+                    run = self.verify_fn(plan_path, results_path, st.task, check.check_id, repo=repo, claim=claim)
+                except VerificationTimedOut as exc:
+                    self._human(st, Phase.RECONCILE, f"{check.check_id} 시간 초과 · {exc.message}")
+                    return
+                except VerificationNotCompleted as exc:
+                    failures.append(f"{check.check_id}: 결과를 기록하지 못함 ({exc.message})")
+                    continue
+                except VerificationSetupError as exc:
+                    self._human(st, Phase.BLOCKED, f"{check.check_id} 검증 준비 실패 · {exc.message}")
+                    return
+                if run.result.outcome is Outcome.PASSED:
+                    self._note(st, "check", f"{check.check_id} 통과 · {run.summary}")
+                else:
+                    tail = "\n".join((run.output.stderr or run.output.stdout).splitlines()[-OUTPUT_TAIL_LINES:])
+                    failures.append(f"{check.check_id} 실패 ({run.summary})\n{tail}")
+        try:
+            review = load_review(plan_path, results_path, repo)
+            protected = review.task(st.task).protected
+            if protected:
+                failures.append("보호 경로 변경: " + ", ".join(c.text() for c in protected))
+            elif task.protected_paths and not review.code.changes.ok:
+                failures.append(f"보호 경로를 확인할 수 없음 ({review.code.changes.error})")
+        except VerificationSetupError as exc:
+            failures.append(f"변경 검토를 할 수 없음 ({exc.message})")
+        if failures:
+            self._failed(st, "\n".join(failures))
+            return
+        self._human(st, Phase.APPROVAL_PENDING,
+                    f"{st.task} 검증 통과 (HEAD {basis.head[:7]}) · Worker 요약: {handoff.summary} · "
+                    "확인 후 loop approve")
+
+    def _failed(self, st: LoopState, text: str) -> None:
+        st.failures.append(text)
+        self._note(st, "failed", text.splitlines()[0])
+        if st.round >= 2:
+            self._human(st, Phase.BLOCKED, f"보완 지시 1회 뒤에도 실패해 멈춤 · {text}")
+            return
+        self._save(st)
+        self._dispatch(st, 2, failure=text)
+
+    # --- person's commands --------------------------------------------------------------------------
+
+    def _end_session(self, st: LoopState, reason: str) -> None:
+        if st.session and not st.session.ended_at:
+            st.session.ended_at, st.session.end_reason = iso(self.now()), reason
+        self._human(st, Phase.STOPPED, f"loop 세션 종료 · {reason}")
+
+    def start(self, session: Session) -> LoopState:
+        with single_writer(self.home):
+            st = read_state(self.home)
+            if st.phase not in (Phase.IDLE, Phase.STOPPED, Phase.DONE):
+                raise LoopRefused(f"이전 loop가 {st.phase.value} 단계에 있음 ({st.task or '-'}) · "
+                                  "loop status로 확인하고 loop approve 또는 loop reset으로 정리")
+            st = LoopState(session=session, phase=Phase.IDLE, events=st.events)
+            st.event(session.approved_at, "session", f"세션 승인 · 작업 {session.max_tasks}개 · {session.max_minutes}분 · "
+                     f"{session.note}")
+            self._save(st)
+            return st
+
+    def approve(self, note: str) -> LoopState:
+        with single_writer(self.home):
+            st = read_state(self.home)
+            if st.phase is not Phase.APPROVAL_PENDING:
+                raise LoopRefused(f"승인 대기 중인 작업이 없음 (현재 {st.phase.value})")
+            plan_path, results_path, repo = self._paths(st)
+            try:
+                view = inspect(plan_path, results_path, repo)
+                state = next(tp.state for tp in view.progress.tasks if tp.task.task_id == st.task)
+            except (VerificationSetupError, StopIteration):
+                raise LoopRefused("작업 정의·결과를 다시 확인할 수 없어 승인하지 않음") from None
+            if state is not TaskState.VERIFIED:
+                raise LoopRefused(f"{st.task}이(가) 지금 코드 기준으로 검증 상태가 아님 ({state.value}) · "
+                                  "검증 뒤 코드가 바뀌었는지 확인")
+            st.approved.append(st.task)
+            st.event(iso(self.now()), "approved", note or "승인")
+            st.clear_task()
+            st.phase, st.message = Phase.IDLE, None
+            self._save(st)
+            return st
+
+    def reset(self, note: str) -> LoopState:
+        if not note.strip():
+            raise LoopRefused("무엇을 확인했는지 --note로 남겨야 합니다")
+        with single_writer(self.home):
+            st = read_state(self.home)
+            if st.phase not in (Phase.BLOCKED, Phase.RECONCILE, Phase.APPROVAL_PENDING):
+                raise LoopRefused(f"reset은 blocked·reconcile·approval_pending에서만 씁니다 (현재 {st.phase.value})")
+            if st.task and st.session:
+                _, results_path, _ = self._paths(st)
+                attempts, _ = read_attempts(results_path)
+                last = last_attempts(attempts).get(st.task)
+                if _unresolved(last):
+                    try:
+                        confirm_stopped(results_path, st.task, note)
+                    except (ClaimRefused, VerificationSetupError) as exc:
+                        raise LoopRefused(exc.message) from None
+            st.event(iso(self.now()), "reset", note)
+            st.clear_task()
+            st.phase, st.message = Phase.IDLE, None
+            self._save(st)
+            return st
+
+    def stop(self, reason: str) -> LoopState:
+        with single_writer(self.home):
+            st = read_state(self.home)
+            reason = reason or "사람이 중지"
+            if st.phase in (Phase.WAITING, Phase.DISPATCHING, Phase.VERIFYING):
+                if st.session and not st.session.ended_at:
+                    st.session.ended_at, st.session.end_reason = iso(self.now()), reason
+                self._human(st, Phase.RECONCILE, f"loop 세션 종료 · {reason} · {st.task}의 Worker가 아직 돌고 있을 수 "
+                            "있음 · Orca에서 확인한 뒤 loop reset --note")
+                return st
+            self._end_session(st, reason)
+            return st

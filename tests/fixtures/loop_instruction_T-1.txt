@@ -1,0 +1,40 @@
+# 작업 T-1: 덧셈 구현
+
+Orca Orchestrator가 보낸 작업입니다. 이 worktree에서 아래 작업 하나만 구현하세요.
+
+## 요구사항과 수락 기준
+- FR-01 덧셈: add가 합을 돌려준다
+
+## 바꿔도 되는 경로
+- src/
+
+## 바꾸면 안 되는 경로
+- docs/
+
+## 완료 판정 (오케스트레이터가 직접 실행)
+- unit-tests: 단위 테스트 통과 (오케스트레이터가 실행: python -m unittest discover -s tests)
+
+## 규칙
+- 시작할 때 HEAD는 cccccccccccccccccccccccccccccccccccccccc 입니다. 브랜치를 바꾸지 마세요.
+- 작업이 끝나면 변경을 이 브랜치에 커밋하세요. 작업 트리에 커밋하지 않은 변경을 남기지 마세요.
+- 금지: git push, merge, rebase, reset --hard, 다른 브랜치 checkout, 배포, 다른 저장소 수정.
+- 금지: API 키 설정이나 결제·추가 사용량 관련 설정 변경.
+- 판단이 필요하거나 막히면 추측하지 말고 HANDOFF의 status를 need-input 또는 blocked로 남기고 멈추세요.
+
+## 마지막 단계: HANDOFF 파일 (필수)
+작업을 멈추기 직전에 `.orca-loop/handoff/T-1-r-00000000.json` 파일을 UTF-8 JSON으로 만드세요. 이 파일은 커밋하지 마세요.
+필드는 아래 9개만 쓰고, 값은 실제 상태로 채우세요.
+```json
+{
+  "schema": "orca-orchestrator/worker-handoff@1",
+  "task": "T-1",
+  "round_id": "r-00000000",
+  "status": "done | blocked | need-input 중 하나",
+  "base_sha": "cccccccccccccccccccccccccccccccccccccccc",
+  "head_sha": "커밋 후 git rev-parse HEAD 결과 (40자리)",
+  "summary": "무엇을 바꿨는지",
+  "tests": ["직접 실행한 테스트 명령과 결과"],
+  "next": "다음에 할 일 또는 사람에게 필요한 것"
+}
+```
+HANDOFF를 쓴 뒤에는 더 이상 파일을 바꾸지 말고 종료하세요.

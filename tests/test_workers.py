@@ -402,7 +402,10 @@ class GateTest(unittest.TestCase):
             if "record_worker_start(" in text and rel != "tasks/worker_runs.py":
                 caller.append(rel)
         self.assertEqual(literal, ["orca/workers.py"])  # built only, by the argv builder
-        self.assertEqual(caller, [])  # the recorder is only driven by tests' fake executor
+        # The only production sender is the supervised loop (MVP M1-3/M1-4), behind loop.gate.
+        self.assertEqual(caller, ["loop/engine.py"])
+        engine = (src / "loop" / "engine.py").read_text(encoding="utf-8")
+        self.assertLess(engine.index("gate.evaluate("), engine.index("record_worker_start(\n"))
 
 
 # --- preflight --------------------------------------------------------------------------------

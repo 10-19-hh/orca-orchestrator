@@ -1,0 +1,189 @@
+"""``python -m orca_orchestrator.loop`` — the supervised automatic loop (MVP M1).
+
+Run it inside the Orca terminal of the allow-listed worktree. Typical first use::
+
+    python -m orca_orchestrator.loop allow .
+    python -m orca_orchestrator.loop confirm-billing --provider claude \\
+        --subscription-login --extra-usage-off --auto-recharge-off
+    python -m orca_orchestrator.loop start --tasks plan.json --results results.json --max-tasks 1
+    # ... loop stops at a human point ...
+    python -m orca_orchestrator.loop approve --note "확인함"   # approves and continues
+
+Exit codes: 0 stopped at approval or all done, 1 stopped for the person
+(blocked, reconcile, session end), 2 refused before changing anything.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from ..orca.adapter import OrcaCliAdapter, resolve_cli
+from ..orca.errors import OrcaAdapterError
+from ..orca.runner import SubprocessRunner
+from . import gate
+from .engine import Loop, LoopRefused, iso
+from .state import Phase, Session, StateError, default_home, read_state
+
+EXIT_OK, EXIT_HUMAN, EXIT_REFUSED = 0, 1, 2
+WORKER_START_TIMEOUT_SECONDS = 120.0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="python -m orca_orchestrator.loop",
+                                description="감독 모드 자동 루프: 작업 지시 → HANDOFF 감지 → 로컬 검증 → 승인 또는 보완 1회")
+    p.add_argument("--home", metavar="DIR", help="루프 상태 폴더 (기본: ORCA_LOOP_HOME 또는 ~/.orca-orchestrator/loop)")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    a = sub.add_parser("allow", help="worktree를 전송 허용 목록에 추가")
+    a.add_argument("path", nargs="?", default=".")
+    a.add_argument("--orca-version", help="직접 확인한 Orca 버전을 추가로 허용 (예: 1.4.268)")
+
+    c = sub.add_parser("confirm-billing", help="Provider 구독 로그인·추가 사용량·자동 충전 확인을 기록 (사람이 직접 확인)")
+    c.add_argument("--provider", default="claude", choices=gate.PROVIDERS)
+    c.add_argument("--subscription-login", action="store_true", help="공식 CLI에 내 구독 계정으로 로그인했음")
+    c.add_argument("--extra-usage-off", action="store_true", help="추가 사용량(크레딧 사용)이 꺼져 있음")
+    c.add_argument("--auto-recharge-off", action="store_true", help="자동 충전이 꺼져 있음")
+    c.add_argument("--note", default="", help="어디서 확인했는지")
+
+    s = sub.add_parser("start", help="세션을 승인하고 루프 시작")
+    s.add_argument("--tasks", required=True, metavar="PLAN_JSON")
+    s.add_argument("--results", required=True, metavar="RESULTS_JSON")
+    s.add_argument("--repo", default=".", metavar="DIR", help="대상 worktree 루트 (기본: 현재 폴더)")
+    s.add_argument("--max-tasks", type=int, default=1, help="이 세션에서 보낼 작업 수 상한 (기본 1)")
+    s.add_argument("--max-minutes", type=int, default=120, help="이 세션의 시간 상한 (기본 120분)")
+    s.add_argument("--note", default="", help="승인 메모")
+    s.add_argument("--yes", action="store_true", help="확인 질문 없이 승인 (직접 실행할 때만)")
+
+    sub.add_parser("run", help="중단된 루프를 이어서 실행")
+    sub.add_parser("status", help="현재 단계와 최근 기록")
+    ap = sub.add_parser("approve", help="승인 대기 작업을 승인하고 다음 작업으로")
+    ap.add_argument("--note", default="")
+    ap.add_argument("--no-run", action="store_true", help="승인만 기록하고 루프는 이어서 돌리지 않음")
+    r = sub.add_parser("reset", help="blocked·reconcile 상태를 확인했다고 기록하고 대기 상태로")
+    r.add_argument("--note", required=True, help="무엇을 확인했는지 (예: Orca에서 Worker 종료 확인)")
+    st = sub.add_parser("stop", help="세션 종료")
+    st.add_argument("--reason", default="")
+    for name in ("start", "run", "approve"):
+        sub.choices[name].add_argument("--poll", type=float, default=15.0, help="HANDOFF 확인 간격 초 (기본 15)")
+    return p
+
+
+def make_loop(home: Path, poll: float = 15.0) -> Loop:
+    runner = SubprocessRunner()
+    adapter = OrcaCliAdapter(runner)
+
+    def send(args):
+        return runner.run((resolve_cli(None, adapter.environ), *args), timeout=WORKER_START_TIMEOUT_SECONDS)
+
+    return Loop(home, adapter, send, poll_seconds=poll)
+
+
+def finish(st) -> int:
+    print(f"단계: {st.phase.value}" + (f" · {st.task}" if st.task else ""))
+    if st.message:
+        print(st.message)
+    if st.phase is Phase.APPROVAL_PENDING:
+        print("다음: 변경을 확인한 뒤 python -m orca_orchestrator.loop approve --note \"...\"")
+    elif st.phase in (Phase.BLOCKED, Phase.RECONCILE):
+        print("다음: 원인을 확인한 뒤 python -m orca_orchestrator.loop reset --note \"...\" 후 run")
+    return EXIT_OK if st.phase in (Phase.APPROVAL_PENDING, Phase.DONE) else EXIT_HUMAN
+
+
+def print_status(home: Path) -> int:
+    st = read_state(home)
+    print(f"상태 폴더: {home}")
+    s = st.session
+    if s:
+        end = f" · 종료 {s.ended_at} ({s.end_reason})" if s.ended_at else ""
+        print(f"세션 {s.session_id}: 승인 {s.approved_at} · 작업 {len(st.tasks_started)}/{s.max_tasks} · "
+              f"{s.max_minutes}분{end}")
+        print(f"  계획 {s.plan} · 결과 {s.results} · 저장소 {s.repo}")
+    else:
+        print("세션 없음")
+    print(f"단계: {st.phase.value}" + (f" · {st.task} (시도 {st.round})" if st.task else ""))
+    if st.dispatch_id:
+        print(f"  Dispatch {st.dispatch_id} · 보낸 시각 {st.dispatched_at} · HANDOFF {st.handoff_file}")
+    if st.message:
+        print(f"  {st.message}")
+    for e in st.events[-10:]:
+        print(f"  {e['at']} [{e['kind']}] {e.get('task') or '-'}: {e['text'].splitlines()[0] if e['text'] else ''}")
+    return EXIT_OK
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    home = Path(args.home) if args.home else default_home()
+    try:
+        if args.command == "allow":
+            config = gate.allow_worktree(home, Path(args.path))
+            if args.orca_version:
+                config = gate.allow_orca_version(home, args.orca_version)
+            print("허용 worktree: " + ", ".join(config.allowed_worktrees))
+            print("허용 Orca 버전: " + ", ".join(gate.known_versions(config)))
+            return EXIT_OK
+        if args.command == "confirm-billing":
+            if not (args.subscription_login and args.extra_usage_off and args.auto_recharge_off):
+                print("세 항목(--subscription-login --extra-usage-off --auto-recharge-off)을 모두 직접 확인했을 때만 "
+                      "기록합니다.", file=sys.stderr)
+                return EXIT_REFUSED
+            at = iso(datetime.now(timezone.utc))
+            gate.record_confirmation(home, gate.BillingConfirmation(args.provider, True, True, True, at, args.note))
+            print(f"{args.provider}: 구독 로그인·추가 사용량 꺼짐·자동 충전 꺼짐 확인 기록 ({at})")
+            return EXIT_OK
+        if args.command == "status":
+            return print_status(home)
+        loop = make_loop(home, getattr(args, "poll", 15.0))
+        if args.command == "start":
+            if args.max_tasks < 1 or args.max_minutes < 1:
+                print("--max-tasks와 --max-minutes는 1 이상이어야 합니다.", file=sys.stderr)
+                return EXIT_REFUSED
+            repo = Path(args.repo).resolve()
+            now = datetime.now(timezone.utc)
+            session = Session(f"ls-{uuid.uuid4().hex[:8]}", iso(now), args.note, "claude",
+                              str(Path(args.tasks).resolve()), str(Path(args.results).resolve()), str(repo),
+                              args.max_tasks, args.max_minutes)
+            preview = gate.evaluate(home, session, repo=repo, cwd=Path.cwd(), adapter=loop.adapter, tasks_started=0,
+                                    starting_new_task=True, now=now)
+            if not preview.open:
+                print("전송 조건이 충족되지 않아 시작하지 않습니다:", file=sys.stderr)
+                for problem in preview.problems:
+                    print(f"  - {problem}", file=sys.stderr)
+                return EXIT_REFUSED
+            print(f"감독 모드 세션: {repo}")
+            print(f"  Provider claude · 작업 최대 {args.max_tasks}개 · 최대 {args.max_minutes}분")
+            print("  금지: API 키 전환, 추가 크레딧, 병합·push·배포 (루프는 승인 지점에서 멈춤)")
+            if not args.yes:
+                answer = input("이 세션으로 실제 Worker에 작업을 보냅니다. 승인하려면 yes 입력: ")
+                if answer.strip().lower() != "yes":
+                    print("승인하지 않아 시작하지 않습니다.")
+                    return EXIT_REFUSED
+            loop.start(session)
+            return finish(loop.run())
+        if args.command == "run":
+            return finish(loop.run())
+        if args.command == "approve":
+            st = loop.approve(args.note)
+            print("승인 기록함.")
+            return finish(st) if args.no_run else finish(loop.run())
+        if args.command == "reset":
+            return finish(loop.reset(args.note))
+        if args.command == "stop":
+            return finish(loop.stop(args.reason))
+    except LoopRefused as exc:
+        print(str(exc), file=sys.stderr)
+        return EXIT_REFUSED
+    except StateError as exc:
+        print(str(exc), file=sys.stderr)
+        return EXIT_REFUSED
+    except KeyboardInterrupt:
+        print("\n중단함. 상태는 저장돼 있으니 loop status로 확인하고 loop run으로 이어갑니다.")
+        return EXIT_HUMAN
+    return EXIT_REFUSED
+
+
+if __name__ == "__main__":
+    sys.exit(main())

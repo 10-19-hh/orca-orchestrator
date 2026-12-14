@@ -1,0 +1,87 @@
+# 감독 모드 자동 루프 (MVP M1)
+
+`python -m orca_orchestrator.loop`은 사람이 "끝났어"를 전달하지 않아도 작업 하나가
+**지시 → 구현 → HANDOFF → 검증 → 승인 대기 또는 보완 1회**를 돌게 한다.
+범위와 순서는 `docs/MVP_PLAN.md` M1(개정 2)을 따른다. 상태는 JSON 파일이며 SQLite는 쓰지 않는다(M3).
+Provider는 Claude Code 하나다.
+
+## 한 번만 하는 준비
+
+대상 worktree의 **Orca 터미널 안에서** 실행한다(`worker-start --worktree current`와 Coordinator 바인딩이 필요).
+
+```powershell
+cd C:\Users\lee\orca-orchestrator
+python -m orca_orchestrator.loop allow .
+python -m orca_orchestrator.loop confirm-billing --provider claude `
+    --subscription-login --extra-usage-off --auto-recharge-off --note "claude.ai 설정에서 확인"
+```
+
+- `allow`: 이 worktree를 전송 허용 목록에 넣는다. 설치된 Orca가 1.4.264가 아니면
+  직접 확인한 버전을 `--orca-version 1.4.268`처럼 함께 넣는다.
+- `confirm-billing`: 사람이 직접 확인한 세 가지(구독 로그인, 추가 사용량 꺼짐, 자동 충전 꺼짐)를
+  시각과 함께 기록한다. 셋 중 하나라도 빠지면 기록하지 않는다. 도구가 과금을 관측하는 것은 아니다.
+
+설정·확인·상태 파일은 worktree 밖의 `~/.orca-orchestrator/loop/`(또는 `ORCA_LOOP_HOME`, `--home`)에 있다.
+Worker가 고치는 저장소 안에 두지 않기 위해서다.
+
+## 실행
+
+```powershell
+python -m orca_orchestrator.loop start --tasks plan.json --results results.json --max-tasks 1 --max-minutes 120
+```
+
+`start`는 전송 조건을 먼저 모두 점검하고, 하나라도 빠지면 아무것도 보내지 않고 이유를 출력한다.
+조건이 맞으면 세션 상한을 보여 주고 `yes` 입력을 받아야 시작한다. 그 뒤 루프는 다음을 스스로 한다.
+
+1. 계획 순서에서 다음 작업을 고른다(선행 완료, 검증 미통과). 이전에 통과했지만 뒤의 커밋으로
+   재확인이 필요해진 작업은 Worker 없이 로컬 검증만 다시 한다.
+2. 작업 계약으로 지시문을 만들어 `worker-start`로 보낸다. 지시문에는 요구사항·수락 기준·경로·보호 경로,
+   금지 사항(push·merge·브랜치 변경·과금 설정), HANDOFF 파일 경로와 형식이 들어간다.
+   보내기 **전에** 전송 의도를 상태 파일에 쓰고, 응답이 없거나 불분명하면 다시 보내지 않는다.
+3. `.orca-loop/handoff/<작업>-<round_id>.json`(`worker-handoff@1`)과 `worker-show`를 15초마다 확인한다.
+   HANDOFF가 유효하고 Orca가 Worker 종료(정산·프로세스 종료·터미널 반환)를 보고하면 검증으로 넘어간다.
+4. 현재 HEAD가 HANDOFF의 `head_sha`와 같고 커밋하지 않은 변경이 없을 때만, 그 커밋에서 작업의
+   검증 조건(`unit-tests`)을 실행하고 보호 경로 변경을 확인한다. HANDOFF의 자기 보고는 근거로 쓰지 않는다.
+5. 통과하면 `approval_pending`에서 멈추고 알린다. 실패하거나 Worker가 `blocked`로 멈추면 실패 요약을 붙여
+   **보완 지시를 한 번** 보낸다. 두 번째 실패는 `blocked`로 멈춘다.
+
+## 사람이 개입하는 지점
+
+| 단계 | 뜻 | 할 일 |
+|---|---|---|
+| `approval_pending` | 검증 통과 | 변경을 보고 `loop approve --note "..."` (승인 후 다음 작업을 이어서 실행, `--no-run`이면 기록만) |
+| `blocked` | 두 번째 실패, `need-input`, HANDOFF 없음·형식 오류, 전송 조건 미충족 | 원인을 고친 뒤 `loop reset --note "..."` → `loop run` |
+| `reconcile` | 결과를 알 수 없음 (전송 응답 없음, 시간 초과, Worker 종료 미확인) | Orca에서 Worker를 확인하고 `loop reset --note "..."` (실행 기록에 종료 확인을 남김) |
+| `stopped` | 세션 상한 도달 또는 `loop stop` | 새 세션은 `loop start` |
+| `done` | 계획의 모든 작업 검증됨 | 기존 `review`로 최종 확인 후 `review --approve` |
+
+`loop status`는 현재 단계, Dispatch, 최근 기록 10개를 보여 준다. 알림은 터미널(벨 포함)과
+`notifications.log`에 남는다. 데스크톱 알림은 아직 없다.
+
+## 전송 조건 (감독 모드 게이트)
+
+모두 충족해야 `worker-start`를 보낸다. 하나라도 없으면 전송 0건이다(`tests/test_loop.py` GateTest).
+
+- `confirm-billing` 기록 (Claude), 허용 목록의 worktree 안에서 실행, 승인된 세션과 상한(작업 수·시간) 이내
+- 기존 `DispatchGuard` 조건: Orca 터미널 바인딩, Runtime 연결, 확인한 Orca 버전, 이 프로세스에 API 키 변수 없음,
+  구독 인증만, 자동 재시도 없음, 사용량 대기 없음
+- 첫 지시 전 작업 트리에 커밋하지 않은 변경 없음
+
+항상 금지: API 키 전환, 추가 크레딧 구매, 승인 없는 병합·push·배포, 허용 목록 밖 전송.
+감독 모드 밖(`preflight`, `WorkDispatcher`)에서는 게이트가 계속 닫혀 있다.
+
+## 파일
+
+| 파일 | 위치 | 내용 |
+|---|---|---|
+| `loop-state.json` (`loop-state@1`) | 상태 폴더 | 세션, 단계, 작업, 시도 차수, round_id, Dispatch, 실패 요약, 최근 이벤트 200개 |
+| `loop.lock` | 상태 폴더 | 단일 writer 잠금 (프로세스가 끝나면 OS가 해제) |
+| `config.json`, `confirmations.json` | 상태 폴더 | 허용 worktree·Orca 버전, 과금 확인 기록 |
+| `<results>.handoff.json` (`handoff@1`) | 결과 파일 옆 | 기존 실행 기록. Worker 전송은 `dispatch:<id>`로, 검증은 `pid:<n>`으로 남는다 |
+| `.orca-loop/handoff/*.json` (`worker-handoff@1`) | worktree | Worker가 남기는 보고. 커밋하지 않으며 `.gitignore`에 있다 |
+
+## 아직 확인하지 않은 것 (M1-9 첫 실사용에서 확인)
+
+- 실제 Orca에서 Claude Worker가 지시문을 받고 HANDOFF 파일을 쓰는지, 작업 후 프로세스가 종료·터미널이 반환되는지
+  (4-B에서는 종료·반환을 관측했다). 종료가 15분 안에 확인되지 않으면 `reconcile`로 멈춘다.
+- 여러 줄 `--spec` 인자가 Windows의 Orca CLI에서 그대로 전달되는지.
