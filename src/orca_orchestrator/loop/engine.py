@@ -268,7 +268,7 @@ class Loop:
                                  base_sha=basis.head, failure=failure)
         try:
             claim = claim_task(plan_path, results_path, plan, task_id, (WORKER_CHECK,), repo=repo,
-                               executor=worker_executor("claude"), probe=self._probe())
+                               executor=worker_executor(st.session.provider), probe=self._probe())
         except ClaimRefused as exc:
             phase = Phase.RECONCILE if exc.kind == ClaimRefused.UNRESOLVED else Phase.BLOCKED
             self._human(st, phase, exc.message)
@@ -287,7 +287,7 @@ class Loop:
         self._save(st)
         try:
             receipt = record_worker_start(
-                claim, WorkerStartRequest(spec, "claude", task_title=f"{task_id} {task.title}"[:120]), self.send)
+                claim, WorkerStartRequest(spec, st.session.provider, task_title=f"{task_id} {task.title}"[:120]), self.send)
         finally:
             claim.close()
         if receipt.disposition is StartDisposition.STARTED:

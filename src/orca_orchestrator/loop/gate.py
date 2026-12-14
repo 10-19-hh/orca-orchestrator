@@ -45,7 +45,7 @@ from .state import CONFIG_FILE, CONFIRMATIONS_FILE, Session, StateError, read_js
 
 CONFIG_SCHEMA = "orca-orchestrator/loop-config@1"
 CONFIRMATIONS_SCHEMA = "orca-orchestrator/loop-confirmations@1"
-PROVIDERS = ("claude",)  # M1 starts with Claude Code only
+PROVIDERS = ("claude", "codex")  # Orca worker-start --agent values the loop may use
 REPLACED_REASONS = frozenset({Reason.WORKER_DISPATCH_CONTRACT_UNVERIFIED})
 
 
@@ -163,7 +163,7 @@ def worktree_problems(config: LoopConfig, repo: Path, cwd: Path) -> list[str]:
 
 def billing_problems(confirmations: Mapping[str, BillingConfirmation], provider: str) -> list[str]:
     if provider not in PROVIDERS:
-        return [f"M1은 {', '.join(PROVIDERS)}만 지원"]
+        return [f"루프는 {', '.join(PROVIDERS)}만 지원"]
     c = confirmations.get(provider)
     if c is None or not c.complete:
         return [f"{provider}: 구독 로그인·추가 사용량 꺼짐·자동 충전 꺼짐 확인 기록 없음 (loop confirm-billing)"]
