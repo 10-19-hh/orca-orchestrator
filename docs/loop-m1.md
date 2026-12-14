@@ -7,11 +7,38 @@ Provider는 Claude Code 하나다.
 
 ## 한 번만 하는 준비
 
+### 1. 설치
+
+`orca_orchestrator`를 import할 수 있어야 한다. 저장소 루트에서 한 번만 실행한다.
+
+```powershell
+cd C:\Users\lee\orca-orchestrator
+git switch main
+git pull
+python -m pip install -e .
+python -m orca_orchestrator.loop --help   # 도움말이 나오면 설치 완료
+```
+
+설치하지 않으면 `ModuleNotFoundError: No module named 'orca_orchestrator'`가 난다
+(코드가 `src/` 아래에 있어서). 설치 대신 `$env:PYTHONPATH = "src"`를 써도 되지만 터미널마다 다시 해야 한다.
+
+### 2. 작업할 브랜치
+
+Worker는 지금 체크아웃된 브랜치에 커밋한다. `main`에서 바로 돌리지 말고 루프용 브랜치를 만든다.
+작업 트리에 커밋하지 않은 변경이 있으면 루프가 보내지 않는다.
+
+```powershell
+git status --short           # 비어 있어야 함
+git switch -c loop/m1-9
+```
+
+### 3. 허용과 과금 확인
+
 대상 worktree의 **Orca 터미널 안에서** 실행한다(`worker-start --worktree current`와 Coordinator 바인딩이 필요).
 
 ```powershell
 cd C:\Users\lee\orca-orchestrator
-python -m orca_orchestrator.loop allow .
+python -m orca_orchestrator.loop allow . --orca-version 1.4.283   # 설치된 Orca 버전
 python -m orca_orchestrator.loop confirm-billing --provider claude `
     --subscription-login --extra-usage-off --auto-recharge-off --note "claude.ai 설정에서 확인"
 ```
@@ -24,10 +51,28 @@ python -m orca_orchestrator.loop confirm-billing --provider claude `
 설정·확인·상태 파일은 worktree 밖의 `~/.orca-orchestrator/loop/`(또는 `ORCA_LOOP_HOME`, `--home`)에 있다.
 Worker가 고치는 저장소 안에 두지 않기 위해서다.
 
+## 작업 계획 파일 (plan.json)
+
+루프는 `orca-orchestrator/task-plan@1` JSON을 읽는다. PRD에서 자동으로 만들지는 않는다(Plan Bootstrap은 M2-1).
+첫 실사용(M1-9)용 예시가 [`examples/loop/m1-9-plan.json`](../examples/loop/m1-9-plan.json)에 있다:
+작은 작업 하나(`loop status --json` 추가), 루프·게이트·Orca 어댑터와 `docs/`는 보호 경로.
+
+계획과 결과 파일은 worktree **밖**에 두는 것을 권한다. 결과 파일은 없으면 루프가 만든다.
+
+```powershell
+mkdir C:\Users\lee\orca-loop
+copy examples\loop\m1-9-plan.json C:\Users\lee\orca-loop\plan.json
+```
+
+직접 쓸 때 형식: `requirements`(id·title·acceptance), `tasks`(id·title·requirements·depends_on·paths·
+protected_paths·checks). 검증 조건은 지금 `unit-tests`만 자동 실행된다. `base`는 변경·보호 경로를 비교할 기준
+(보통 `main`)이다.
+
 ## 실행
 
 ```powershell
-python -m orca_orchestrator.loop start --tasks plan.json --results results.json --max-tasks 1 --max-minutes 120
+python -m orca_orchestrator.loop start --tasks C:\Users\lee\orca-loop\plan.json `
+    --results C:\Users\lee\orca-loop\results.json --max-tasks 1 --max-minutes 120
 ```
 
 `start`는 전송 조건을 먼저 모두 점검하고, 하나라도 빠지면 아무것도 보내지 않고 이유를 출력한다.

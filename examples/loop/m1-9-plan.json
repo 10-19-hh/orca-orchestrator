@@ -1,0 +1,28 @@
+{
+  "schema": "orca-orchestrator/task-plan@1",
+  "base": "main",
+  "requirements": [
+    {
+      "id": "M1-8",
+      "title": "루프 상태를 기계가 읽을 수 있게 출력",
+      "acceptance": "python -m orca_orchestrator.loop status --json이 loop-state.json과 같은 내용(schema orca-orchestrator/loop-state@1)을 JSON 하나로 출력하고 종료 코드 0을 낸다. 상태 파일이 없으면 기본 상태(phase idle, session null)를 출력한다. --json 없는 기존 출력은 바뀌지 않는다. tests/test_loop.py에 시험이 추가된다."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "M1-9-1",
+      "title": "loop status --json 추가",
+      "requirements": ["M1-8"],
+      "paths": ["src/orca_orchestrator/loop/__main__.py", "tests/test_loop.py"],
+      "protected_paths": [
+        "src/orca_orchestrator/loop/gate.py",
+        "src/orca_orchestrator/loop/engine.py",
+        "src/orca_orchestrator/orca/",
+        "docs/"
+      ],
+      "checks": [
+        {"id": "unit-tests", "description": "저장소 단위 테스트 전체 통과", "command": "python -m unittest discover -s tests"}
+      ]
+    }
+  ]
+}
