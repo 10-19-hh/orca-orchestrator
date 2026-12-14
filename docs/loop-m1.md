@@ -53,14 +53,33 @@ Worker가 고치는 저장소 안에 두지 않기 위해서다.
 
 ## 작업 계획 파일 (plan.json)
 
-루프는 `orca-orchestrator/task-plan@1` JSON을 읽는다. PRD에서 자동으로 만들지는 않는다(Plan Bootstrap은 M2-1).
-첫 실사용(M1-9)용 예시가 [`examples/loop/m1-9-plan.json`](../examples/loop/m1-9-plan.json)에 있다:
-작은 작업 하나(`loop status --json` 추가), 루프·게이트·Orca 어댑터와 `docs/`는 보호 경로.
+루프는 `orca-orchestrator/task-plan@1` JSON을 읽는다. PRD를 읽어 자동으로 만들지는 않지만, 목표와 작업을 직접 넣으면
+`init_plan`(Plan Bootstrap, M2-1)이 검증된 초안을 만든다. 초안은 그대로 루프 입력으로 쓸 수 있다.
 
 계획과 결과 파일은 worktree **밖**에 두는 것을 권한다. 결과 파일은 없으면 루프가 만든다.
+`init_plan`의 `--repo`는 계획을 저장할 폴더이고, `--output`은 그 폴더의 새 파일명만 받는다(덮어쓰기 불가).
 
 ```powershell
 mkdir C:\Users\lee\orca-loop
+python -m orca_orchestrator.init_plan --repo C:\Users\lee\orca-loop --output plan.json --base main `
+    --goal "README 사용법 보강" --acceptance "README에 계획 초안 사용법이 있다" `
+    --task T1 "README에 사용법 추가" --path T1 README.md --protected-path T1 src/
+python -m orca_orchestrator.loop start --tasks C:\Users\lee\orca-loop\plan.json `
+    --results C:\Users\lee\orca-loop\results.json --max-tasks 1 --max-minutes 120
+```
+
+- 작업이 여럿이면 `--task T2 "..." --depends-on T2 T1`처럼 선행 관계를 넣는다. 루프는 계획 순서에서 선행 작업이
+  검증된 첫 작업을 보내므로 T1이 끝나기 전에는 T2를 보내지 않는다.
+- 검증 조건은 기본 `unit-tests`이고 `--check T1 unit-tests "설명"`으로 설명만 바꿀 수 있다. 명령은 넣을 수 없다.
+- 초안을 열어 검토·수정한 뒤 시작한다. 시작 전에 `python -m orca_orchestrator.flow --dry-run --repo . --tasks
+  C:\Users\lee\orca-loop\plan.json --results C:\Users\lee\orca-loop\results.json`으로 첫 작업을 확인할 수 있다(파일을 만들지 않음).
+- `tests/test_init_plan.py`의 `LoopInputTest`가 이 경로를 고정한다: 실제 CLI로 worktree 밖에 만든 초안을 루프가 쓰는
+  `tasks.flow.inspect`로 읽으면 첫 작업은 준비(ready), 선행 작업이 있는 두 번째 작업은 대기이고 결과 파일은 생기지 않는다.
+
+손으로 쓴 예시도 있다. 첫 실사용(M1-9)용 [`examples/loop/m1-9-plan.json`](../examples/loop/m1-9-plan.json):
+작은 작업 하나(`loop status --json` 추가), 루프·게이트·Orca 어댑터와 `docs/`는 보호 경로.
+
+```powershell
 copy examples\loop\m1-9-plan.json C:\Users\lee\orca-loop\plan.json
 ```
 

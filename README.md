@@ -300,7 +300,7 @@ python -m orca_orchestrator.init_plan --repo . --goal "Validate plans" --accepta
 
 The goal becomes the requirement title (default ID `R-1`). All tasks link to it. T2 depends on T1. Each task defaults to the built-in `unit-tests`. Use `--check T2 unit-tests "Reject a two-task cycle"` to describe a condition. Descriptions never run as commands. See `--help` for task paths and protected paths.
 
-`--output` accepts only a new JSON filename under `--repo` and requires hard-link support. Use a physical directory without links. Shell redirection can truncate existing files. Review and edit the draft, choose a fixed Git revision for a stable comparison, then use a fresh results filename. These commands run no checks and record no decision. With no results, `review` exits 1 because approval is blocked.
+`--output` accepts only a new JSON filename under `--repo` and requires hard-link support. Use a physical directory without links. Shell redirection can truncate existing files. Review and edit the draft, choose a fixed Git revision for a stable comparison, then use a fresh results filename. These commands run no checks and record no decision. With no results, `review` exits 1 because approval is blocked. To feed a draft to the supervised loop, save it outside the worktree and pass it to `loop start --tasks`; see [docs/loop-m1.md](docs/loop-m1.md#작업-계획-파일-planjson).
 
 ```bash
 python -m orca_orchestrator.flow --dry-run --tasks plan.json --results results.json --repo .

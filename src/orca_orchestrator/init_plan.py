@@ -26,11 +26,15 @@ def build_parser() -> argparse.ArgumentParser:
                     "검증 명령을 실행하거나 승인하지 않습니다.",
         allow_abbrev=False,
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""예시:
+        epilog=r"""예시:
   python -m orca_orchestrator.init_plan --goal "계획 검증" --acceptance "순환 거부" --task T1 "순환 검사"
   두 번째 작업 추가: --task T2 "회귀 시험" --depends-on T2 T1
   저장: --repo . --output plan.json
-  초안 검토·수정 후: python -m orca_orchestrator.flow --dry-run --repo . --tasks plan.json --results results.json""",
+  초안 검토·수정 후: python -m orca_orchestrator.flow --dry-run --repo . --tasks plan.json --results results.json
+
+루프용 초안 (계획은 worktree 밖 폴더에 저장):
+  저장: --repo C:\Users\lee\orca-loop --output plan.json --base main
+  루프 시작: python -m orca_orchestrator.loop start --tasks C:\Users\lee\orca-loop\plan.json --results C:\Users\lee\orca-loop\results.json""",
     )
     parser.add_argument("--repo", default=".", metavar="DIR", help="대상 프로젝트 루트 (기본 현재 폴더)")
     parser.add_argument("--goal", required=True, help="프로젝트 목표 (요구사항 제목)")

@@ -5,14 +5,19 @@ import io
 import json
 import os
 import shlex
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+import orca_orchestrator
 from orca_orchestrator import flow, init_plan, review
 from orca_orchestrator.tasks import PLAN_SCHEMA, BoardState, FileTaskSource, parse_plan, validate
+from orca_orchestrator.tasks.flow import inspect
+from orca_orchestrator.tasks.progress import TaskState
 from orca_orchestrator.tasks.paths import run_lock_path, tool_files
 
 
@@ -279,3 +284,53 @@ class InitPlanTest(unittest.TestCase):
         code, draft, err = self.generate(shlex.split(example)[3:])
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(validate(parse_plan(json.loads(draft))), ())
+
+
+class LoopInputTest(unittest.TestCase):
+    """A draft written by the real CLI outside the worktree is what the loop reads (M2-1)."""
+
+    SRC = Path(orca_orchestrator.__file__).resolve().parents[1]
+    REPO = SRC.parent
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name).resolve()
+        self.assertFalse(self.folder.is_relative_to(self.REPO))
+        self.plan = self.folder / "plan.json"
+        self.results = self.folder / "results.json"
+
+    def cli(self, argv):
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        env.update(PYTHONPATH=str(self.SRC), PYTHONIOENCODING="utf-8")
+        run = subprocess.run(
+            [sys.executable, "-m", "orca_orchestrator.init_plan", "--repo", str(self.folder),
+             "--output", "plan.json", *argv],
+            cwd=self.folder, env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=60)
+        self.assertEqual((run.returncode, run.stdout, run.stderr), (0, "", ""))
+        self.assertEqual(json.loads(self.plan.read_bytes())["schema"], PLAN_SCHEMA)
+
+    def loop_view(self):
+        view = inspect(self.plan, self.results, self.REPO)
+        self.assertFalse(self.results.exists())
+        self.assertEqual([p.name for p in self.folder.iterdir()], ["plan.json"])
+        return view
+
+    def test_single_task_draft_is_ready(self):
+        self.cli([*MINIMAL, "--base", "main"])
+        view = self.loop_view()
+        first, = view.progress.tasks
+        self.assertEqual((first.task.task_id, first.state), ("T1", TaskState.READY))
+        self.assertEqual(view.next.task_id, "T1")
+        self.assertEqual(view.next.check_ids, ("unit-tests",))
+        self.assertFalse(view.all_verified)
+
+    def test_dependent_task_is_not_ready(self):
+        self.cli(CHAIN)
+        view = self.loop_view()
+        first, second = view.progress.tasks
+        self.assertEqual((first.task.task_id, first.state), ("T1", TaskState.READY))
+        self.assertEqual(second.task.task_id, "T2")
+        self.assertNotEqual(second.state, TaskState.READY)
+        self.assertEqual(second.state, TaskState.WAITING)
+        self.assertEqual(view.next.task_id, "T1")
