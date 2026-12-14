@@ -316,6 +316,26 @@ python -m orca_orchestrator
 
 ## 작업 목록
 
+### 계획 초안 만들기 (Plan Bootstrap)
+
+이 브랜치의 `init_plan`은 입력한 목표 하나와 작업 목록을 기존 `task-plan@1` 계약으로 검증합니다. 프로젝트 루트에서 첫 명령은 초안을 화면에만 출력하고, 두 번째 명령은 새 파일을 만듭니다.
+
+```powershell
+python -m orca_orchestrator.init_plan --goal "계획 검증" --acceptance "순환 거부" --task T1 "순환 검사"
+python -m orca_orchestrator.init_plan --repo . --goal "계획 검증" --acceptance "순환 거부" --task T1 "순환 검사" --task T2 "회귀 시험" --depends-on T2 T1 --base HEAD --output plan.json
+```
+
+목표는 요구사항 제목이 됩니다. 모든 작업은 같은 요구사항(기본 ID `R-1`, `--requirement-id`로 지정)에 연결됩니다. `--depends-on T2 T1`은 T1이 T2의 선행 작업이라는 뜻입니다. 각 작업의 기본 검증은 내장 `unit-tests`입니다. `--check T2 unit-tests "두 작업의 순환 거부"`로 검증 조건을 설명할 수 있습니다. 설명은 명령으로 실행되지 않습니다. 변경·보호 경로는 `--help`에서 확인하세요.
+
+`--output`은 `--repo` 루트에 새 JSON 파일명만 받습니다. 링크가 없는 실제 폴더와 하드 링크를 지원하는 파일 시스템이 필요합니다. 셸의 `>`는 기존 파일을 지울 수 있습니다. 초안을 열어 검토·수정하고 비교 기준을 고정하려면 `HEAD`를 커밋 SHA로 바꾸세요. 새 결과 파일명을 사용해 아래처럼 확인합니다. 검증 실행과 승인 기록은 없으며 결과가 없으면 `review`는 승인 보류로 종료 코드 1을 반환합니다. 초안을 감독 모드 루프에 쓰려면 worktree 밖에 저장해 `loop start --tasks`로 넘깁니다. [docs/loop-m1.md](docs/loop-m1.md#작업-계획-파일-planjson)를 참고하세요.
+
+```powershell
+python -m orca_orchestrator.flow --dry-run --tasks plan.json --results results.json --repo .
+python -m orca_orchestrator.review --tasks plan.json --results results.json --repo .
+```
+
+### 데모와 작업 상태
+
 데모는 포함된 작업 정의와 검증 결과를 읽습니다. 선행 작업 `T-1`의 검증 결과를 바꿔 `T-2`의 상태를 볼 수 있습니다.
 
 ```powershell
