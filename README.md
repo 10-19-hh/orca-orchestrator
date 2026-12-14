@@ -291,11 +291,29 @@ python -m orca_orchestrator.preflight --demo                           # preflig
 
 ### Your own plan
 
+On this branch, `init_plan` builds a validated `task-plan@1` draft from one goal and the tasks you specify. From your project root, preview a minimal plan on stdout or create a new file.
+
+```bash
+python -m orca_orchestrator.init_plan --goal "Validate plans" --acceptance "Reject cycles" --task T1 "Detect cycles"
+python -m orca_orchestrator.init_plan --repo . --goal "Validate plans" --acceptance "Reject cycles" --task T1 "Detect cycles" --task T2 "Add regression tests" --depends-on T2 T1 --base HEAD --output plan.json
+```
+
+The goal becomes the requirement title (default ID `R-1`). All tasks link to it. T2 depends on T1. Each task defaults to the built-in `unit-tests`. Use `--check T2 unit-tests "Reject a two-task cycle"` to describe a condition. Descriptions never run as commands. See `--help` for task paths and protected paths.
+
+`--output` accepts only a new JSON filename under `--repo` and requires hard-link support. Use a physical directory without links. Shell redirection can truncate existing files. Review and edit the draft, choose a fixed Git revision for a stable comparison, then use a fresh results filename. These commands run no checks and record no decision. With no results, `review` exits 1 because approval is blocked.
+
+```bash
+python -m orca_orchestrator.flow --dry-run --tasks plan.json --results results.json --repo .
+python -m orca_orchestrator.review --tasks plan.json --results results.json --repo .
+```
+
+You can also open the console with the same plan.
+
 ```bash
 python -m orca_orchestrator --tasks plan.json --results results.json --repo .
 ```
 
-For the file formats, see [`demo_task_plan.json`](src/orca_orchestrator/fixtures/demo_task_plan.json), [`demo_results_failed.json`](src/orca_orchestrator/fixtures/demo_results_failed.json) and the example plan above. Each command has `--help`. The commands are `verify`, `flow`, `review`, `handoff` and `preflight`.
+For the file formats, see [`demo_task_plan.json`](src/orca_orchestrator/fixtures/demo_task_plan.json), [`demo_results_failed.json`](src/orca_orchestrator/fixtures/demo_results_failed.json) and the example plan above. Each command has `--help`. The commands are `init_plan`, `verify`, `flow`, `review`, `handoff` and `preflight`.
 
 ### Live read-only status inside Orca
 
@@ -431,7 +449,7 @@ Phase 2.7 (experimental; review gate BLOCKED):
 
 - **Worker dispatch only in the supervised loop.** Outside `python -m orca_orchestrator.loop` the build cannot start Workers or send work; the loop itself is tested only with a scripted Orca so far. One separately approved Claude experiment run confirmed Worker start, completion and exit. In that run, subscription authentication was **unverified** and billing was **inconclusive**. The Codex experiment has not been run.
 - **Subscription authentication and billing are not guaranteed.** Real dispatch is meant to use only usage included in your subscription, after you sign in to the official CLI and turn off extra usage and auto-recharge. The tool never switches to API keys or buys credits. Whether automated task delivery through Orca complies with each plan's terms has not been confirmed from public sources.
-- **Narrow verification.** Only the `unit-tests` check runs automatically. Plans are written by hand. There is no PRD parsing, no cross-model review and no merge integration yet.
+- **Narrow verification.** Only the `unit-tests` check runs automatically. You define the tasks and dependencies. There is no PRD parsing, no cross-model review and no merge integration yet.
 - **Usage is unknown.** Quota and usage are not integrated and are always shown as unknown.
 - **Version coverage.** Responses are parsed against the Orca 1.4.264 CLI. Other versions are labeled unverified.
 - **Terminal UI.** The console's colors, half-block alignment and mouse input have not yet been confirmed by hand inside a real Orca tab. The UI text is Korean only.
