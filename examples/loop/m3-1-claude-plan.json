@@ -1,0 +1,36 @@
+{
+  "schema": "orca-orchestrator/task-plan@1",
+  "base": "7a80bfdc8930e0e998a4e0f89216d7eb5bb1cb64",
+  "requirements": [
+    {
+      "id": "M3-1",
+      "title": "SQLite 저장소 스키마·마이그레이션 골격 (단일 writer)",
+      "acceptance": "새 패키지 src/orca_orchestrator/store/를 만든다(표준 라이브러리 sqlite3만 사용). (1) open_store(path)가 DB를 만들거나 열고 PRAGMA user_version으로 스키마 버전을 관리하는 단계별 migrator로 버전 1 스키마를 적용한다. 모르는(더 높은) 버전이면 쓰기를 거부한다. (2) 테이블: requirements, tasks, task_deps, runs, run_events, usage_observations, reviews, approvals, evidence, command_receipts. 각 테이블에 기본키, 필요한 FOREIGN KEY, UNIQUE 제약을 두고 연결마다 foreign_keys=ON을 설정 후 다시 읽어 확인한다. 최소 제약: task_deps의 두 끝은 tasks를 참조, 한 task당 활성 run은 1개(부분 UNIQUE 인덱스), command_receipts는 (scope, command_key) UNIQUE이고 같은 키에 다른 payload digest면 거부. (3) journal_mode=WAL(MVP_PLAN M3-1)과 busy_timeout을 설정 후 읽어 확인하고, 쓰기는 BEGIN IMMEDIATE 트랜잭션 헬퍼로만 한다. (4) 단일 writer: 같은 DB에 두 번째 writer(같은 프로세스의 다른 연결, 다른 프로세스)가 열리면 명확한 예외로 거부한다(DB 옆 잠금 파일 또는 동등한 OS 잠금; 첫 writer가 닫히면 다시 열 수 있음). 읽기 전용 열기는 허용. (5) 시험 tests/test_store_schema.py: 새 DB 생성과 버전 1, 재열기 시 마이그레이션 재실행 없음, 높은 버전 거부, FK 위반 거부, 활성 run 중복 거부, command_receipts 같은 키 같은 payload는 멱등·다른 payload는 거부, 두 번째 writer 거부(별도 프로세스 포함), 첫 writer 종료 후 재획득, 트랜잭션 중 예외 시 롤백. (6) docs/store.md에 스키마 표와 단일 writer·WAL 결정을 짧게 적는다(design/core-reliability STORAGE.md는 journal_mode=DELETE를 권했지만 MVP_PLAN M3-1이 WAL로 정했다는 점 포함). 기존 모듈(loop, tasks, orca 등)은 바꾸지 않으며 아직 아무 데서도 store를 쓰지 않는다(연결은 M3-2)."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "M3-1-1",
+      "title": "SQLite 스키마·마이그레이션·단일 writer 골격",
+      "requirements": ["M3-1"],
+      "paths": [
+        "src/orca_orchestrator/store/",
+        "tests/test_store_schema.py",
+        "docs/store.md",
+        "examples/loop/"
+      ],
+      "protected_paths": [
+        "src/orca_orchestrator/loop/",
+        "src/orca_orchestrator/tasks/",
+        "src/orca_orchestrator/orca/",
+        "src/orca_orchestrator/graph/",
+        "tests/test_loop.py",
+        "docs/loop-m1.md",
+        "docs/loop-m2.md"
+      ],
+      "checks": [
+        {"id": "unit-tests", "description": "저장소 단위 테스트 전체 통과", "command": "python -m unittest discover -s tests"}
+      ]
+    }
+  ]
+}
