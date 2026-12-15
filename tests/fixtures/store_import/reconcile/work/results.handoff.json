@@ -1,0 +1,130 @@
+{
+  "schema": "orca-orchestrator/handoff@1",
+  "attempts": [
+    {
+      "attempt": "a-20261215T120000Z-0c0001",
+      "task": "T-1",
+      "requirements": [
+        "R-1"
+      ],
+      "checks": [
+        "worker"
+      ],
+      "paths": [
+        "src/calc/ops.py",
+        "tests/test_ops.py"
+      ],
+      "protected_paths": [
+        "docs/"
+      ],
+      "base": "5b6a26123e153cfd776ca6fd8908a8d77798e301",
+      "base_sha": "5b6a26123e153cfd776ca6fd8908a8d77798e301",
+      "changes_digest": "a521af3200e6583e",
+      "changes_count": 1,
+      "plan_digest": "1715b97614548140",
+      "check_digests": {},
+      "source_digest": "0c234e6c4f289307",
+      "git_head": "5b6a26123e153cfd776ca6fd8908a8d77798e301",
+      "git_dirty": false,
+      "session": "s-071fa960",
+      "owner_pid": 4242,
+      "executor": "orca-worker:claude",
+      "started_at": "2026-12-15T12:00:00Z",
+      "state": "unknown",
+      "runs": [
+        {
+          "check": "worker",
+          "started_at": "2026-12-15T12:00:00Z",
+          "run_id": "dispatch:ctx_0201",
+          "ended_at": null,
+          "end": null,
+          "outcome": null,
+          "exit_code": null,
+          "message": "시작됨 (ready · terminal)",
+          "result_ref": null,
+          "orca_run": "run_0201",
+          "observed": {
+            "at": "2026-12-15T12:00:00Z",
+            "state": "running",
+            "text": "시작됨 (ready · terminal)"
+          }
+        }
+      ],
+      "ended_at": "2026-12-15T12:00:05Z",
+      "done": [],
+      "remaining": [
+        "unit-tests"
+      ],
+      "reason": "worker 시작됨 · 종료 미확인",
+      "next_action": "handoff --observe로 상태 조회 · 종료 확인 전 다시 보내지 않음",
+      "resolved": {
+        "at": "2026-12-15T12:30:00Z",
+        "session": "s-071fa960",
+        "note": "Orca에서 Worker 종료 확인"
+      }
+    },
+    {
+      "attempt": "a-20261215T123452Z-0c0002",
+      "task": "T-1",
+      "requirements": [
+        "R-1"
+      ],
+      "checks": [
+        "worker"
+      ],
+      "paths": [
+        "src/calc/ops.py",
+        "tests/test_ops.py"
+      ],
+      "protected_paths": [
+        "docs/"
+      ],
+      "base": "5b6a26123e153cfd776ca6fd8908a8d77798e301",
+      "base_sha": "5b6a26123e153cfd776ca6fd8908a8d77798e301",
+      "changes_digest": "a521af3200e6583e",
+      "changes_count": 1,
+      "plan_digest": "1715b97614548140",
+      "check_digests": {},
+      "source_digest": "0c234e6c4f289307",
+      "git_head": "5b6a26123e153cfd776ca6fd8908a8d77798e301",
+      "git_dirty": false,
+      "session": "s-071fa960",
+      "owner_pid": 4242,
+      "executor": "orca-worker:claude",
+      "started_at": "2026-12-15T12:34:52Z",
+      "state": "unknown",
+      "runs": [
+        {
+          "check": "worker",
+          "started_at": "2026-12-15T12:34:52Z",
+          "run_id": "dispatch:ctx_0202",
+          "ended_at": null,
+          "end": null,
+          "outcome": null,
+          "exit_code": null,
+          "message": "worker-start 응답 없음 (시간 초과)",
+          "result_ref": null,
+          "observed": {
+            "at": "2026-12-15T12:36:52Z",
+            "state": "unknown",
+            "text": "응답 없음",
+            "failed": true,
+            "last_seen": {
+              "at": "2026-12-15T12:35:00Z",
+              "state": "running",
+              "text": "시작됨"
+            }
+          }
+        }
+      ],
+      "ended_at": "2026-12-15T12:36:52Z",
+      "done": [],
+      "remaining": [
+        "unit-tests"
+      ],
+      "reason": "worker 시작 결과를 알 수 없음",
+      "next_action": "Orca에서 확인한 뒤 loop reset",
+      "resolved": null
+    }
+  ]
+}
