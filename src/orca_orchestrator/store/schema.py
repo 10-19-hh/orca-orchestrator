@@ -150,8 +150,51 @@ _V1: tuple[str, ...] = (
     """,
 )
 
+# Kinds of JSON file the importer keeps whole (store/importer.py, docs/store.md).
+DOCUMENT_KINDS = ("loop-state", "config", "confirmations", "plan", "results", "handoff", "approval", "flow")
+
+# Version 2 (M3-2): imported JSON files and the order of the rows taken from them.
+_V2: tuple[str, ...] = (
+    # One row per imported file: its original text and sha256, and body_json, the document
+    # without the parts held as rows (plan: requirements/tasks, results: results,
+    # handoff: attempts). Files without rows keep their whole value in body_json.
+    f"""
+    CREATE TABLE documents (
+        id           INTEGER PRIMARY KEY,
+        kind         TEXT NOT NULL UNIQUE CHECK (kind IN {_in(DOCUMENT_KINDS)}),
+        path         TEXT NOT NULL CHECK (length(path) > 0),
+        sha256       TEXT NOT NULL CHECK (length(sha256) = 64),
+        raw          TEXT NOT NULL,
+        body_json    TEXT NOT NULL CHECK (json_valid(body_json)),
+        imported_at  TEXT NOT NULL DEFAULT {_NOW}
+    )
+    """,
+    # Position in the source array; NULL for rows that did not come from an imported file.
+    "ALTER TABLE requirements ADD COLUMN position INTEGER CHECK (position IS NULL OR position >= 0)",
+    "ALTER TABLE tasks ADD COLUMN position INTEGER CHECK (position IS NULL OR position >= 0)",
+    "ALTER TABLE runs ADD COLUMN position INTEGER CHECK (position IS NULL OR position >= 0)",
+    "CREATE UNIQUE INDEX requirements_position ON requirements(position) WHERE position IS NOT NULL",
+    "CREATE UNIQUE INDEX tasks_position ON tasks(position) WHERE position IS NOT NULL",
+    "CREATE UNIQUE INDEX runs_position ON runs(position) WHERE position IS NOT NULL",
+    # verification-results@1 entries in file order. run_id links the attempt that recorded
+    # the result, when the execution record still has it. task_id is not a foreign key:
+    # a results file may hold results of tasks no longer in the plan.
+    """
+    CREATE TABLE check_results (
+        id          INTEGER PRIMARY KEY,
+        position    INTEGER NOT NULL UNIQUE CHECK (position >= 0),
+        task_id     TEXT NOT NULL CHECK (length(task_id) > 0),
+        check_id    TEXT NOT NULL CHECK (length(check_id) > 0),
+        outcome     TEXT NOT NULL CHECK (outcome IN ('passed', 'failed')),
+        run_id      TEXT REFERENCES runs(id) ON DELETE SET NULL,
+        entry_json  TEXT NOT NULL CHECK (json_valid(entry_json))
+    )
+    """,
+    "CREATE INDEX check_results_run ON check_results(run_id)",
+)
+
 # MIGRATIONS[n - 1] takes the database from version n - 1 to version n.
-MIGRATIONS: tuple[tuple[str, ...], ...] = (_V1,)
+MIGRATIONS: tuple[tuple[str, ...], ...] = (_V1, _V2)
 SCHEMA_VERSION = len(MIGRATIONS)
 
 TABLES = (
@@ -165,4 +208,7 @@ TABLES = (
     "approvals",
     "evidence",
     "command_receipts",
+    # version 2
+    "documents",
+    "check_results",
 )

@@ -1,6 +1,9 @@
 """SQLite store (M3-1): schema, migrations and the single-writer rule. Standard library only.
 
-Nothing uses the store yet; the loop is wired to it in M3-2. See docs/store.md.
+M3-2: ``store.importer`` (``import_home``) copies a loop state folder and the session's JSON
+records into the store; ``store.exporter`` (``export_store``) writes them back out. They are
+submodules, not imported here, because they depend on the loop and task modules. The loop
+itself does not use the store yet. See docs/store.md.
 """
 
 from .errors import (

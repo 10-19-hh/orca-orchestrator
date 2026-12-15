@@ -1,0 +1,64 @@
+{
+  "schema": "orca-orchestrator/loop-state@1",
+  "session": {
+    "session_id": "ls-cc000003",
+    "approved_at": "2026-12-15T09:00:00Z",
+    "note": "",
+    "provider": "claude",
+    "plan": "@WORK@/plan.json",
+    "results": "@WORK@/results.json",
+    "repo": "@WORK@/repo",
+    "max_tasks": 3,
+    "max_minutes": 240,
+    "ended_at": null,
+    "end_reason": null
+  },
+  "phase": "reconcile",
+  "task": "T-1",
+  "round": 1,
+  "round_id": "r-0c0c0c0c",
+  "attempt": "a-20261215T123452Z-0c0002",
+  "dispatch_id": null,
+  "orca_run": null,
+  "dispatched_at": "2026-12-15T12:34:52Z",
+  "base_sha": "5b6a26123e153cfd776ca6fd8908a8d77798e301",
+  "handoff_file": ".orca-loop/handoff/T-1-r-0c0c0c0c.json",
+  "handoff_seen_at": null,
+  "failures": [],
+  "tasks_started": [
+    "T-1"
+  ],
+  "approved": [],
+  "message": "Worker 시작 결과를 알 수 없음 · 시간 초과",
+  "updated_at": "2026-12-15T12:36:53Z",
+  "events": [
+    {
+      "at": "2026-12-15T12:00:00Z",
+      "kind": "session",
+      "task": null,
+      "round": 0,
+      "text": "세션 승인 · 작업 3개 · 240분 · 첫 시도"
+    },
+    {
+      "at": "2026-12-15T12:30:00Z",
+      "kind": "reset",
+      "task": "T-1",
+      "round": 1,
+      "text": "Orca에서 Worker 종료 확인"
+    },
+    {
+      "at": "2026-12-15T12:34:52Z",
+      "kind": "dispatch",
+      "task": "T-1",
+      "round": 1,
+      "text": "worker-start 전송 (작업 지시)"
+    },
+    {
+      "at": "2026-12-15T12:36:53Z",
+      "kind": "reconcile",
+      "task": "T-1",
+      "round": 1,
+      "text": "Worker 시작 결과를 알 수 없음 · 시간 초과"
+    }
+  ]
+}
