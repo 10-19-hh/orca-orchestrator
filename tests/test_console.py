@@ -46,6 +46,51 @@ from test_verify import FAIL_STDERR, OK_STDERR
 SLOW_TEST = "import time, unittest\n\nclass T(unittest.TestCase):\n    def test_slow(self):\n        time.sleep({s})\n"
 
 
+
+def _process_alive(pid: int) -> bool:
+    """Whether ``pid`` names a running process, without signalling it.
+
+    On Windows ``os.kill(pid, 0)`` is TerminateProcess, not a probe: it can kill
+    an unrelated process that reused the PID and does not always raise, which
+    made the stop test flaky. Ask for the exit code instead.
+    """
+
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False  # no such process (or no longer queryable)
+        try:
+            code = wintypes.DWORD()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return True
+            return code.value == 259  # STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def _wait_until_gone(pid: int, timeout: float = 10.0) -> bool:
+    """True if ``pid`` is still alive after ``timeout`` seconds."""
+
+    deadline = time.monotonic() + timeout
+    while _process_alive(pid):
+        if time.monotonic() >= deadline:
+            return True
+        time.sleep(0.05)
+    return False
+
 class ScriptedRunner:
     """Stands in for StoppableRunner: fake test output, optionally held open until released or stopped."""
 
@@ -260,8 +305,7 @@ class VerifyTest(unittest.TestCase):
         self.assertEqual(outcome[0].status, "stopped")
         self.assertIn("orca_orchestrator.handoff --tasks", outcome[0].lines[-1])
         self.assertIn("--confirm-stopped T-1 --note", outcome[0].lines[-1])
-        with self.assertRaises(OSError):
-            os.kill(pids[0], 0)  # the test process is gone
+        self.assertFalse(_wait_until_gone(pids[0]), "the test process is still running")
         attempt = read_attempts(repo.results)[0][-1]
         self.assertEqual((attempt.state, attempt.runs[-1].end), (AttemptState.UNKNOWN, RunEnd.UNKNOWN))
         self.assertIn("중단됨 (StopRequested) · 테스트 프로세스 종료 미확인", attempt.runs[-1].message)
