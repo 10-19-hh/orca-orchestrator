@@ -1,0 +1,85 @@
+{
+  "schema": "orca-orchestrator/task-plan@1",
+  "base": "582d1edde09bbfe9b3557153fbaaa0a5deb697e2",
+  "requirements": [
+    {
+      "id": "M3-2a",
+      "title": "JSON → SQLite 가져오기·내보내기와 왕복 비교",
+      "acceptance": "MVP_PLAN M3-2: 기존 JSON 기록과 loop-state를 무손실 이관하고 왕복 비교 시험을 둔다. 이관 후 루프가 SQLite에서 동작한다. 저장소는 M3-1의 src/orca_orchestrator/store/(open_store, Store.write, 단일 writer, user_version migrator)를 쓴다. 스키마 변경은 버전 1을 고치지 않고 버전 2 마이그레이션을 추가한다. 기본 동작(저장소를 지정하지 않은 루프)은 바꾸지 않는다: 지금 돌고 있는 JSON 루프와 기존 시험이 그대로 통과해야 한다. 이 작업: (1) store/importer.py: 루프 상태 폴더(--home)의 loop-state.json(loop-state@1), config.json, confirmations.json과 세션이 가리키는 task-plan@1 계획·verification-results@1 결과·handoff@1 실행 기록을 읽어 한 BEGIN IMMEDIATE 트랜잭션으로 store에 넣는다. 계획의 requirements·tasks·depends_on은 requirements/tasks/task_deps 행으로, 실행 시도는 runs/run_events로, 승인은 approvals로, 검사 증거는 evidence로 넣는다. 테이블에 칸이 없는 필드는 버리지 말고 원문 JSON을 함께 보관한다(필요하면 버전 2 마이그레이션으로 documents 같은 테이블 추가: 종류·경로·원문·sha256). (2) store/exporter.py: store에서 같은 JSON 문서들을 다시 만든다. 왕복 규칙: import → export 결과가 원래 파일과 JSON 값으로 같다(키 순서·공백 무관). (3) 같은 상태 폴더를 두 번 가져오면 멱등(command_receipts 사용): 같은 내용이면 아무것도 바꾸지 않고, 원본이 바뀌었으면 명확한 오류로 거부한다(덮어쓰기 없음). (4) CLI: python -m orca_orchestrator.loop --home H import-store [--store PATH] (기본 H/store.db)와 export-store --out DIR. import-store는 loop.lock을 잡고 실행 중인 루프가 있으면 거부한다. 원본 JSON 파일은 건드리지 않는다. (5) 시험 tests/test_store_import.py: 실제 형태의 고정 데이터(tests/fixtures/에 loop-state·계획·결과·실행 기록 샘플; approval_pending, blocked, reconcile 각 1개 이상)로 왕복 동일, 두 번 가져오기 멱등, 바뀐 원본 거부, 실행 중 loop.lock이면 거부, 손상된 JSON은 store에 아무것도 남기지 않음(롤백), 버전 1 DB가 버전 2로 올라감. (6) docs/store.md에 가져오기·내보내기 절과 버전 2 스키마를 적는다."
+    },
+    {
+      "id": "M3-2b",
+      "title": "루프 상태를 SQLite에서 읽고 쓰기 (선택 사용)",
+      "acceptance": "MVP_PLAN M3-2: 기존 JSON 기록과 loop-state를 무손실 이관하고 왕복 비교 시험을 둔다. 이관 후 루프가 SQLite에서 동작한다. 저장소는 M3-1의 src/orca_orchestrator/store/(open_store, Store.write, 단일 writer, user_version migrator)를 쓴다. 스키마 변경은 버전 1을 고치지 않고 버전 2 마이그레이션을 추가한다. 기본 동작(저장소를 지정하지 않은 루프)은 바꾸지 않는다: 지금 돌고 있는 JSON 루프와 기존 시험이 그대로 통과해야 한다. 이 작업: (1) loop/state.py에 상태 저장 백엔드를 둔다: 지금의 JSON 파일(기본)과 SQLite(store). read_state/save_state/single_writer 호출부는 백엔드를 통해서만 상태에 닿게 한다. SQLite 백엔드에서 loop-state는 store의 한 트랜잭션으로 바뀌고(임시 파일+rename 대신 BEGIN IMMEDIATE), 단일 writer는 store의 writer 잠금으로 보장한다(loop.lock도 계속 잡아 두 백엔드가 섞이지 않게 한다). (2) 백엔드 선택: 상태 폴더에 store.db가 있으면 SQLite, 없으면 JSON. 둘 다 있으면(가져온 뒤 JSON도 남은 경우) SQLite를 쓰고 status에 'store.db 사용 중, loop-state.json은 가져오기 원본(읽지 않음)'을 표시한다. import-store 뒤 첫 실행부터 SQLite로 넘어간다. 거꾸로 돌리는 방법(export-store 후 store.db를 옮김)을 docs/loop-m3.md에 적는다. (3) 같은 시나리오를 두 백엔드로 돌려 결과가 같음을 시험한다(tests/test_loop_store.py): 가짜 send/verify로 dispatch → handoff → verify → approval_pending → approve → 다음 작업, 2회차 보완, reconcile·reset, stop. 각 단계 뒤 state_document()가 두 백엔드에서 같다. 다른 프로세스가 같은 store에 writer로 열려 있으면 루프 명령이 명확히 거부된다. 쓰는 도중 예외가 나면 상태가 이전 값으로 남는다. (4) loop status 출력은 JSON 백엔드에서 지금과 글자 하나 다르지 않아야 한다(test_loop.py 그대로 통과). (5) docs/loop-m3.md: 실제 상태 폴더를 SQLite로 옮기는 PowerShell 절차(loop stop 확인 → import-store → status → run)와 되돌리기."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "M3-2-1",
+      "title": "JSON → SQLite 가져오기와 왕복 비교",
+      "requirements": [
+        "M3-2a"
+      ],
+      "paths": [
+        "src/orca_orchestrator/store/",
+        "src/orca_orchestrator/loop/__main__.py",
+        "tests/test_store_import.py",
+        "tests/fixtures/",
+        "docs/store.md",
+        "examples/loop/"
+      ],
+      "protected_paths": [
+        "src/orca_orchestrator/loop/engine.py",
+        "src/orca_orchestrator/loop/gate.py",
+        "src/orca_orchestrator/loop/state.py",
+        "src/orca_orchestrator/tasks/",
+        "src/orca_orchestrator/orca/",
+        "src/orca_orchestrator/graph/",
+        "tests/test_loop.py",
+        "tests/test_store_schema.py"
+      ],
+      "checks": [
+        {
+          "id": "unit-tests",
+          "description": "단위 테스트 전체 통과",
+          "command": "python -m unittest discover -s tests"
+        }
+      ]
+    },
+    {
+      "id": "M3-2-2",
+      "title": "루프 상태를 SQLite에서 읽고 쓰기 (선택 사용)",
+      "requirements": [
+        "M3-2b"
+      ],
+      "depends_on": [
+        "M3-2-1"
+      ],
+      "paths": [
+        "src/orca_orchestrator/store/",
+        "src/orca_orchestrator/loop/",
+        "tests/test_loop_store.py",
+        "tests/fixtures/",
+        "docs/store.md",
+        "docs/loop-m3.md",
+        "examples/loop/"
+      ],
+      "protected_paths": [
+        "src/orca_orchestrator/loop/gate.py",
+        "src/orca_orchestrator/tasks/",
+        "src/orca_orchestrator/orca/",
+        "src/orca_orchestrator/graph/",
+        "tests/test_loop.py",
+        "tests/test_store_schema.py",
+        "tests/test_store_import.py"
+      ],
+      "checks": [
+        {
+          "id": "unit-tests",
+          "description": "단위 테스트 전체 통과",
+          "command": "python -m unittest discover -s tests"
+        }
+      ]
+    }
+  ]
+}
