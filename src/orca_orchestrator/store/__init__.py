@@ -2,8 +2,9 @@
 
 M3-2: ``store.importer`` (``import_home``) copies a loop state folder and the session's JSON
 records into the store; ``store.exporter`` (``export_store``) writes them back out. They are
-submodules, not imported here, because they depend on the loop and task modules. The loop
-itself does not use the store yet. See docs/store.md.
+submodules, not imported here, because they depend on the loop and task modules. M3-2-2:
+when the loop state folder has ``store.db`` the loop keeps loop-state@1 in it
+(``loop.state.StoreStateBackend``). See docs/store.md and docs/loop-m3.md.
 """
 
 from .errors import (

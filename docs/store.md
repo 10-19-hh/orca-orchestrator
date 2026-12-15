@@ -163,6 +163,23 @@ store 하나는 상태 폴더 하나의 가져오기를 담는다.
 행 내용(순서·의존·run 상태·승인·증거), 두 번 가져오기 멱등, 바뀐 원본·새 파일·다른 상태 폴더 거부, 실행 중 `loop.lock` 거부(다른 프로세스),
 손상된 JSON·다른 schema·트랜잭션 안 실패의 롤백, 버전 1 DB가 버전 2로 올라간 뒤 가져오기, CLI 두 명령.
 
+## 루프 상태 백엔드 (M3-2-2)
+
+상태 폴더에 `store.db`가 있으면 루프는 loop-state@1을 그 store에 둔다(`loop.state.StoreStateBackend`; 없으면
+`JsonStateBackend`, 지금까지와 같음). 스키마는 바꾸지 않고 버전 2의 `documents` 표를 쓴다.
+
+- loop-state는 `documents`의 `kind = 'loop-state'` 한 행이다. 저장 한 번 = `Store.write()` 한 트랜잭션: `body_json`(문서),
+  `raw`(`loop-state.json`이었다면 들어갔을 글자, `write_json`과 같은 형식), `sha256`(그 `raw`)을 바꾸고, 같은 트랜잭션에서 다시 읽어
+  문서와 다르면 롤백한다. 행이 없으면(가져온 상태 폴더에 `loop-state.json`이 없었거나 빈 store) 새로 넣는다(`path` = 상태 폴더의
+  `loop-state.json`). `path`·`imported_at`은 바꾸지 않는다.
+- 그래서 루프가 store에서 돈 뒤에는 loop-state 행이 가져온 원본과 다르다. 가져온 원본의 경로·sha256은 import receipt
+  (`command_receipts` scope `import-store`의 `result_json.files`)에 남고, 다시 가져오기 거부 메시지는 그 목록과 비교한다.
+  `export-store`는 지금의 loop-state를 내보낸다(되돌리기에 씀). 다른 문서와 행(계획·결과·실행 기록·config …)은 가져올 때의 기록이다.
+- 루프 명령은 `loop.lock`을 잡은 뒤 store를 writer로 연다(명령이 끝날 때까지). 다른 writer가 있으면 `StateError`로 거부한다.
+  `status`는 읽기 전용으로 연다.
+
+절차와 되돌리기: `docs/loop-m3.md`.
+
 ## 시험
 
 `tests/test_store_schema.py` — 새 DB와 현재 버전, 버전 1 → 2 업그레이드, 재열기 시 마이그레이션 없음, 높은 버전 거부(파일 무변경),

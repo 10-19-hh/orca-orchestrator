@@ -16,7 +16,10 @@ allowlist checks a person approved with ``python -m orca_orchestrator.checks
 
 ``import-store [--store PATH]`` copies the state folder and the session's JSON records into
 the SQLite store (default ``<home>/store.db``; refused while a loop process holds loop.lock);
-``export-store --out DIR`` writes them back out. The loop itself still uses the JSON files.
+``export-store --out DIR`` writes them back out. From the first command after the import the
+loop keeps its state in ``<home>/store.db`` (one transaction per change) instead of
+``loop-state.json``, which stays as the import source and is no longer read; ``status`` says
+so. Without ``store.db`` nothing differs. See docs/loop-m3.md.
 
 Exit codes: 0 stopped at approval or all done, 1 stopped for the person
 (blocked, reconcile, session end), 2 refused before changing anything.
@@ -40,7 +43,7 @@ from ..tasks.progress import TaskState
 from ..tasks.verification import SUPPORTED_CHECKS, VerificationSetupError
 from . import gate
 from .engine import Loop, LoopRefused, iso
-from .state import Phase, Session, StateError, default_home, read_state, state_document
+from .state import Phase, Session, StateError, default_home, select_backend, state_document
 
 EXIT_OK, EXIT_HUMAN, EXIT_REFUSED = 0, 1, 2
 WORKER_START_TIMEOUT_SECONDS = 120.0
@@ -85,7 +88,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("run", help="중단된 루프를 이어서 실행")
     sts = sub.add_parser("status", help="현재 단계와 최근 기록")
     sts.add_argument("--json", action="store_true",
-                     help="loop-state.json 내용(orca-orchestrator/loop-state@1)을 JSON 하나로 출력")
+                     help="loop 상태(orca-orchestrator/loop-state@1; loop-state.json 또는 store.db)를 JSON 하나로 출력")
     ap = sub.add_parser("approve", help="승인 대기 작업을 승인하고 다음 작업으로")
     ap.add_argument("--note", default="")
     ap.add_argument("--no-run", action="store_true", help="승인만 기록하고 루프는 이어서 돌리지 않음")
@@ -127,13 +130,17 @@ def finish(st) -> int:
 def print_status_json(home: Path) -> int:
     """Prints the loop state as one loop-state@1 JSON document; the default state when no file exists yet."""
 
-    print(json.dumps(state_document(read_state(home)), indent=2))
+    print(json.dumps(state_document(select_backend(home).read()), indent=2))
     return EXIT_OK
 
 
 def print_status(home: Path) -> int:
-    st = read_state(home)
+    backend = select_backend(home)
+    st = backend.read()
     print(f"상태 폴더: {home}")
+    where = backend.describe()  # None for loop-state.json: the output is as before M3-2
+    if where:
+        print(where)
     s = st.session
     if s:
         end = f" · 종료 {s.ended_at} ({s.end_reason})" if s.ended_at else ""

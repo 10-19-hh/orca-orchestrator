@@ -31,7 +31,15 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..loop.gate import CONFIG_SCHEMA, CONFIRMATIONS_SCHEMA
-from ..loop.state import CONFIG_FILE, CONFIRMATIONS_FILE, STATE_FILE, StateError, parse_state, single_writer
+from ..loop.state import (
+    CONFIG_FILE,
+    CONFIRMATIONS_FILE,
+    STATE_FILE,
+    STORE_FILE,
+    StateError,
+    parse_state,
+    single_writer,
+)
 from ..tasks.contract import PlanFormatError, parse_plan, parse_results
 from ..tasks.flow import FlowStatusError, parse_flow_status
 from ..tasks.handoff import HandoffFormatError, parse_handoff
@@ -43,7 +51,6 @@ from .store import Store, Transaction, open_store
 
 IMPORT_SCOPE = "import-store"
 IMPORT_KEY = "loop-home"
-STORE_FILE = "store.db"
 MAX_FILE_BYTES = 64 * 1024 * 1024
 
 # Loop phase -> state of the run the loop's current attempt becomes.
@@ -316,8 +323,14 @@ def _write_all(tx: Transaction, files: tuple[SourceFile, ...]) -> dict[str, int]
 def _conflict_message(store: Store, files: tuple[SourceFile, ...], exc: ReceiptConflictError) -> str:
     rows = store.query("SELECT result_json FROM command_receipts WHERE scope = ? AND command_key = ?",
                        (IMPORT_SCOPE, IMPORT_KEY))
-    origin = json.loads(rows[0]["result_json"]).get("home") if rows and rows[0]["result_json"] else None
-    stored = {r["kind"]: (r["path"], r["sha256"]) for r in store.query("SELECT kind, path, sha256 FROM documents")}
+    receipt = json.loads(rows[0]["result_json"]) if rows and rows[0]["result_json"] else {}
+    origin = receipt.get("home")
+    # The files as they were imported (the receipt), not the documents rows: with the SQLite
+    # loop backend the loop-state row changes after the import while loop-state.json does not.
+    if isinstance(receipt.get("files"), list):
+        stored = {kind: (path, sha) for kind, path, sha in receipt["files"]}
+    else:
+        stored = {r["kind"]: (r["path"], r["sha256"]) for r in store.query("SELECT kind, path, sha256 FROM documents")}
     changed = []
     for f in files:
         before = stored.get(f.kind)
