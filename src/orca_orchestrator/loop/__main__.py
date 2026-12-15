@@ -9,6 +9,11 @@ Run it inside the Orca terminal of the allow-listed worktree. Typical first use:
     # ... loop stops at a human point ...
     python -m orca_orchestrator.loop approve --note "확인함"   # approves and continues
 
+With ``start --checks ALLOWLIST`` (check-allowlist@1) the session also runs the
+allowlist checks a person approved with ``python -m orca_orchestrator.checks
+--approve``; a task whose checks are not all runnable and approved stops in
+``blocked`` before anything is sent. Without it nothing differs.
+
 Exit codes: 0 stopped at approval or all done, 1 stopped for the person
 (blocked, reconcile, session end), 2 refused before changing anything.
 """
@@ -25,6 +30,7 @@ from pathlib import Path
 from ..orca.adapter import OrcaCliAdapter, resolve_cli
 from ..orca.errors import OrcaAdapterError
 from ..orca.runner import SubprocessRunner
+from ..tasks.checks import CheckConfigError, load_registry
 from ..tasks.flow import inspect
 from ..tasks.progress import TaskState
 from ..tasks.verification import SUPPORTED_CHECKS, VerificationSetupError
@@ -66,6 +72,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="작업을 받을 Worker (기본 claude). 병렬로 돌릴 때는 worktree마다 --home을 따로 둔다")
     s.add_argument("--max-tasks", type=int, default=1, help="이 세션에서 보낼 작업 수 상한 (기본 1)")
     s.add_argument("--max-minutes", type=int, default=120, help="이 세션의 시간 상한 (기본 120분)")
+    s.add_argument("--checks", metavar="ALLOWLIST_JSON",
+                   help="사람이 승인한 추가 검증 명령 목록(check-allowlist@1). 세션에 절대 경로로 기록하고 작업 선택·검증·재확인에 "
+                        "씀. 승인 기록이 없거나 맞지 않는 검증이 있는 작업은 보내기 전에 blocked. 없으면 내장 unit-tests만 씀")
     s.add_argument("--note", default="", help="승인 메모")
     s.add_argument("--yes", action="store_true", help="확인 질문 없이 승인 (직접 실행할 때만)")
 
@@ -122,6 +131,8 @@ def print_status(home: Path) -> int:
         print(f"세션 {s.session_id}: 승인 {s.approved_at} · 작업 {len(st.tasks_started)}/{s.max_tasks} · "
               f"{s.max_minutes}분{end}")
         print(f"  계획 {s.plan} · 결과 {s.results} · 저장소 {s.repo}")
+        if s.checks:
+            print(f"  검증 명령 목록 {s.checks}")
     else:
         print("세션 없음")
     print(f"단계: {st.phase.value}" + (f" · {st.task} (시도 {st.round})" if st.task else ""))
@@ -196,10 +207,18 @@ def main(argv: list[str] | None = None) -> int:
                 print("--max-tasks와 --max-minutes는 1 이상이어야 합니다.", file=sys.stderr)
                 return EXIT_REFUSED
             repo = Path(args.repo).resolve()
+            registry = None
+            if args.checks:
+                try:
+                    registry = load_registry(Path(args.checks).resolve())
+                except CheckConfigError as exc:
+                    print(f"검증 명령 목록을 쓸 수 없어 시작하지 않습니다: {exc.message}", file=sys.stderr)
+                    return EXIT_REFUSED
             now = datetime.now(timezone.utc)
             session = Session(f"ls-{uuid.uuid4().hex[:8]}", iso(now), args.note, args.provider,
                               str(Path(args.tasks).resolve()), str(Path(args.results).resolve()), str(repo),
-                              args.max_tasks, args.max_minutes)
+                              args.max_tasks, args.max_minutes,
+                              checks=str(registry.path) if registry is not None else None)
             preview = gate.evaluate(home, session, repo=repo, cwd=Path.cwd(), adapter=loop.adapter, tasks_started=0,
                                     starting_new_task=True, now=now)
             if not preview.open:
@@ -209,6 +228,9 @@ def main(argv: list[str] | None = None) -> int:
                 return EXIT_REFUSED
             print(f"감독 모드 세션: {repo}")
             print(f"  Provider {args.provider} · 작업 최대 {args.max_tasks}개 · 최대 {args.max_minutes}분")
+            if registry is not None:
+                print(f"  추가 검증 명령: {registry.path} · {', '.join(registry.checks)} "
+                      "(사람이 승인한 항목만 실행 · 승인 없는 검증이 있는 작업은 보내기 전에 멈춤)")
             print("  금지: API 키 전환, 추가 크레딧, 병합·push·배포 (루프는 승인 지점에서 멈춤)")
             if not args.yes:
                 answer = input("이 세션으로 실제 Worker에 작업을 보냅니다. 승인하려면 yes 입력: ")

@@ -365,10 +365,11 @@ def _update_file(results_path: Path, change: Callable[[list[dict]], None], lock_
         write_json(path, {"schema": HANDOFF_SCHEMA, "attempts": docs})
 
 
-def _remaining(plan: TaskPlan, task_id: str, results_path: Path, source: SourceState | None) -> tuple[str, ...]:
+def _remaining(plan: TaskPlan, task_id: str, results_path: Path, source: SourceState | None,
+               context=None) -> tuple[str, ...]:
     task = next(t for t in plan.tasks if t.task_id == task_id)
     try:
-        progress = evaluate(plan, load_results(results_path), source)
+        progress = evaluate(plan, load_results(results_path), source, context() if context else None)
     except Exception:  # unreadable or invalid results: everything still needs checking
         return tuple(c.check_id for c in task.checks)
     tp = progress.task(task_id)
@@ -429,7 +430,7 @@ class Claim:
     """One session's attempt at one task. Updates go to the handoff file; the run lock is held until close()."""
 
     def __init__(self, results_path: Path, plan: TaskPlan, task_id: str, attempt_id: str, held, source: SourceState,
-                 lock_timeout: float, now: Callable[[], datetime]) -> None:
+                 lock_timeout: float, now: Callable[[], datetime], context: Callable[[], Any] | None = None) -> None:
         self.results_path = results_path
         self.plan = plan
         self.task_id = task_id
@@ -438,6 +439,7 @@ class Claim:
         self._source = source
         self._lock_timeout = lock_timeout
         self._now = now
+        self._context = context  # allowlist checks (tasks.checks): judged with their own digests at close
         self._runs: list[CheckRun] = []
         self.warnings: list[str] = []
         self.closed = False
@@ -498,7 +500,7 @@ class Claim:
             state = AttemptState.UNKNOWN if any(r.end in (RunEnd.UNKNOWN, None) for r in self._runs) \
                 else AttemptState.ENDED
             done = tuple(r.check for r in self._runs if r.outcome == Outcome.PASSED.value)
-            remaining = _remaining(self.plan, self.task_id, self.results_path, self._source)
+            remaining = _remaining(self.plan, self.task_id, self.results_path, self._source, self._context)
             last = self._runs[-1] if self._runs else None
             reason = run_text(last) if last else "실행한 확인 없음"
             next_action = stored_next_action(self.task_id, state, tuple(self._runs), remaining)
@@ -539,11 +541,14 @@ def claim_task(
     probe: ExecutorProbe | None = None,
     lock_timeout: float = DEFAULT_LOCK_TIMEOUT_SECONDS,
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+    registry=None,
 ) -> Claim:
     """Takes ``task_id`` for this session and records the attempt, or raises ClaimRefused.
 
     An earlier attempt whose end is not confirmed refuses the claim, unless
     ``probe`` (an executor status query; default: the last stored observation) confirms it ended.
+    ``registry`` (``tasks.checks.CheckRegistry``) only changes how the remaining checks are
+    judged when the attempt closes; what the attempt records keeps its meaning.
     """
 
     plan_path, results_path = Path(plan_path), Path(results_path)
@@ -592,7 +597,13 @@ def claim_task(
             raise VerificationSetupError("실행 기록 잠금을 얻지 못해 시작하지 않음") from None
         except OSError as exc:
             raise VerificationSetupError(f"실행 기록을 저장하지 못해 시작하지 않음 ({type(exc).__name__})") from None
-        return Claim(results_path, plan, task_id, attempt_id, held, source, lock_timeout, now)
+        context = None
+        if registry is not None:
+            from .checks import plan_check_ids, read_context
+
+            def context():
+                return read_context(registry, repo, own, only=plan_check_ids(plan))
+        return Claim(results_path, plan, task_id, attempt_id, held, source, lock_timeout, now, context)
     except BaseException:
         held.release()
         raise

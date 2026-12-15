@@ -29,6 +29,7 @@ from pathlib import Path
 from .orca.adapter import OrcaCliAdapter
 from .orca.runner import SubprocessRunner
 from .tasks.codebase import code_basis
+from .tasks.checks import CheckConfigError, add_checks_argument, load_registry
 from .tasks.flow import inspect, resume_view
 from .tasks.handoff import (
     OBSERVED_TEXT,
@@ -67,6 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--confirm-stopped", metavar="TASK_ID",
                         help="이 작업의 마지막 실행이 더 이상 돌지 않음을 확인했다고 기록합니다.")
     parser.add_argument("--note", metavar="TEXT", help="무엇을 확인했는지 (--confirm-stopped와 함께 필수)")
+    add_checks_argument(parser)
     parser.add_argument("--observe", action="store_true",
                         help="확인되지 않은 Worker 실행의 상태를 Orca에 조회(worker-show, 읽기 전용)해 기록합니다. "
                         "다시 보내거나 중지하지 않습니다.")
@@ -159,7 +161,12 @@ def main(argv: list[str] | None = None, *, adapter: OrcaCliAdapter | None = None
         for o in seen:
             _say(f"Worker 조회: {o.task} · {o.run_id} · {OBSERVED_TEXT[o.state.value]} · {o.text}")
     try:
-        view = inspect(plan, results, repo)
+        registry = load_registry(args.checks) if args.checks else None
+    except CheckConfigError as exc:
+        _say(f"대조하지 않음 · {exc.message}")
+        return EXIT_UNUSABLE
+    try:
+        view = inspect(plan, results, repo, registry)
     except VerificationSetupError as exc:
         _say(f"대조하지 않음 · {exc.message}")
         for issue in exc.issues[:5]:

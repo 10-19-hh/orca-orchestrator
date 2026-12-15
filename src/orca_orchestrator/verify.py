@@ -10,6 +10,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from .tasks.checks import CheckConfigError, add_checks_argument, describe, load_registry
 from .tasks.contract import Outcome
 from .tasks.verification import (
     DEFAULT_TIMEOUT_SECONDS,
@@ -40,6 +41,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--repo", default=".", metavar="DIR", help="테스트를 실행할 저장소 루트 (기본: 현재 폴더)")
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_SECONDS, metavar="SECONDS",
                         help=f"제한 시간 (기본 {DEFAULT_TIMEOUT_SECONDS:g}초). 넘기면 결과를 기록하지 않습니다.")
+    add_checks_argument(parser)
     return parser
 
 
@@ -59,11 +61,24 @@ def main(argv: list[str] | None = None) -> int:
 
     target = f"{args.task}/{args.check}"
     results_name = Path(args.results).name
+    registry = None
+    if args.checks:
+        try:
+            registry = load_registry(args.checks)
+        except CheckConfigError as exc:
+            _say(f"검증하지 않음 · {exc.message}")
+            _say("파일을 바꾸지 않았습니다.")
+            return EXIT_REFUSED
+    spec = registry.get(args.check) if registry is not None else None
     command = SUPPORTED_CHECKS.get(args.check)
-    if command is not None:
+    if spec is not None:
+        limit = min(args.timeout, spec.timeout)
+        _say(f"실행: {target} → {describe(spec)} (승인 확인 후 한 번, 제한 {limit:g}초)")
+    elif command is not None:
         _say(f"실행: {target} → {command.display} (한 번, 제한 {args.timeout:g}초)")
     try:
-        run = verify(args.tasks, args.results, args.task, args.check, repo=args.repo, timeout=args.timeout)
+        run = verify(args.tasks, args.results, args.task, args.check, repo=args.repo, timeout=args.timeout,
+                     **({"checks": registry} if registry is not None else {}))
     except VerificationSetupError as exc:
         _say(f"검증하지 않음 · {exc.message}")
         for issue in exc.issues[:5]:
