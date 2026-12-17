@@ -43,8 +43,8 @@ def states(store, session, now, home):
             else availability(store, p, session.account_alias, now) for p in providers(session)}
 
 
-def choose(statuses):
-    return next((p for p, status in statuses.items() if status.state == "AVAILABLE"), None)
+def choose(statuses, exclude=None):
+    return next((p for p, status in statuses.items() if p != exclude and status.state == "AVAILABLE"), None)
 
 
 def describe(statuses):

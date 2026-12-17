@@ -45,6 +45,9 @@ MAX_EVENTS = 200
 
 
 class Phase(str, Enum):
+    REVIEW_READY = "review_ready"
+    REMEDIATION = "remediation"
+    STALE = "STALE"
     WAITING_FOR_RESET = "WAITING_FOR_RESET"
     RECHECK_REQUIRED = "RECHECK_REQUIRED"
     NEED_USAGE = "UNKNOWN"
@@ -60,7 +63,7 @@ class Phase(str, Enum):
 
 
 WAIT_PHASES = frozenset({Phase.WAITING_FOR_RESET, Phase.RECHECK_REQUIRED, Phase.NEED_USAGE})
-HUMAN_PHASES = WAIT_PHASES | {Phase.APPROVAL_PENDING, Phase.BLOCKED, Phase.RECONCILE, Phase.STOPPED, Phase.DONE}
+HUMAN_PHASES = WAIT_PHASES | {Phase.STALE, Phase.APPROVAL_PENDING, Phase.BLOCKED, Phase.RECONCILE, Phase.STOPPED, Phase.DONE}
 
 
 class StateError(Exception):
@@ -85,6 +88,7 @@ class Session:
     max_retries: int = 3
     max_wait_minutes: int = 60
     providers: list[str] | None = None
+    contract_digest: str | None = None
 
 
 @dataclass
@@ -109,12 +113,19 @@ class LoopState:
     events: list[dict[str, Any]] = field(default_factory=list)
     waiting_since: str | None = None
     retries: int = 0
+    candidate: dict[str, Any] | None = None
+    last_approval: dict[str, Any] | None = None
+    review_hash: str | None = None
+    review_round: int = 0
+    implementation: dict[str, Any] | None = None
 
     def event(self, at: str, kind: str, text: str) -> None:
         self.events.append({"at": at, "kind": kind, "task": self.task, "round": self.round, "text": text})
         del self.events[:-MAX_EVENTS]
 
     def clear_task(self) -> None:
+        self.implementation = None
+        self.candidate, self.review_hash, self.review_round = None, None, 0
         self.task, self.round, self.round_id, self.attempt = None, 0, None, None
         self.dispatch_id = self.orca_run = self.dispatched_at = self.base_sha = None
         self.handoff_file = self.handoff_seen_at = None
@@ -130,8 +141,11 @@ def default_home(environ: dict[str, str] | None = None) -> Path:
 def state_document(st: LoopState) -> dict[str, Any]:
     doc = asdict(st)
     doc["phase"] = st.phase.value
+    if not (st.session and st.session.providers):
+        for key in ("candidate", "last_approval", "review_hash", "review_round", "implementation"):
+            del doc[key]
     if st.session and st.session.providers is None:
-        del doc["session"]["providers"]
+        del doc["session"]["providers"], doc["session"]["contract_digest"]
     if st.waiting_since is None:
         del doc["waiting_since"], doc["retries"]
     if st.session and st.session.account_alias is None:

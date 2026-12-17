@@ -50,7 +50,7 @@ TRANSITIONS: dict[str, frozenset[str]] = {
     "prepared": frozenset({"dispatching", "verifying", "cancelled"}),  # assigned; nothing was sent
     "dispatching": frozenset({"running", "failed", "timeout", "lost", "stop_unknown", "reconcile"}),
     "running": frozenset({"verifying", "blocked", "cancelled", "timeout", "lost", "stop_unknown", "reconcile"}),
-    "verifying": frozenset({"approval_pending", "failed", "blocked", "cancelled", "timeout", "stop_unknown",
+    "verifying": frozenset({"approval_pending", "succeeded", "failed", "blocked", "cancelled", "timeout", "stop_unknown",
                             "reconcile"}),
     "approval_pending": frozenset({"succeeded", "cancelled", "reconcile"}),
     "timeout": frozenset({"cancelled", "failed"}),

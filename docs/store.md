@@ -114,7 +114,7 @@ SQLite는 CHECK를 바꿀 수 없어 `runs`를 새로 만들어 옮긴다. 그�
 | `prepared` (배정, 보낸 것 없음) | `dispatching`, `verifying`, `cancelled` |
 | `dispatching` (전송 의도 기록) | `running`, `failed`, `timeout`, `lost`, `stop_unknown`, `reconcile` |
 | `running` | `verifying`※, `blocked`※, `cancelled`※, `timeout`, `lost`, `stop_unknown`, `reconcile` |
-| `verifying` | `approval_pending`, `failed`, `blocked`, `cancelled`(사람), `timeout`, `stop_unknown`, `reconcile` |
+| `verifying` | `approval_pending`, `succeeded`(M5 구현 검증 종료), `failed`, `blocked`, `cancelled`(사람), `timeout`, `stop_unknown`, `reconcile` |
 | `approval_pending` | `succeeded`, `cancelled`, `reconcile` |
 | `timeout`, `lost`, `stop_unknown` | `cancelled`(사람), `failed`(사람) |
 | `reconcile` | `cancelled`※, `failed`※ |
@@ -253,6 +253,19 @@ store 하나는 상태 폴더 하나의 가져오기를 담는다.
 버전 3의 usage_observations에 scope = JSON [provider, account], UTC 측정 시각별로
 used·limit(동일 단위)·reset_at(Unix 초)을 함께 저장한다. 같은 시각의 중복 입력은 무시하고 충돌은 거부한다.
 사용량은 loop-state 내보내기 대상에 포함되지 않는다.
+
+## 교차 리뷰 (M5)
+
+`start --providers claude codex`로 승인한 세션은 계획 지문을 고정한다. 구현 HANDOFF는 worker-handoff@2로
+실제 모델 ID를 추가한다. 구현 run의 succeeded는 검증 통과까지만 뜻한다. 이어 같은 task에 별도 리뷰 run을
+등록한다. review-handoff@1은 task·round_id·head_sha·model·verdict·findings를 포함하며 모델 ID는
+두 Worker의 자기 보고다. 다른 Provider, 서로 다른 모델 ID, 정상 종료 및 현재 검증을 모두 요구한다.
+
+reviews.run_id는 리뷰 run을 가리키고 body의 implementation.execution은 구현 run을 가리킨다.
+각 evidence 행의 kind는 requirement:요구사항ID, location은 reviews.id, sha256은 body의 해시다.
+판정·지적·증거와 루프 상태는 같이 커밋한다. 승인 시에는 저장된 판정과 증거도 대조하며 approvals는 리뷰 run에 남긴다.
+가장 최근 승인의 HEAD·소스·계획·해당 작업 결과가 바뀌면 status에서 STALE을 표시하고 run에서 확정한다.
+이전 작업 승인은 당시 버전의 이력이다. 이후 계획된 작업으로 소스가 바뀌면 선행 시험을 다시 실행한다.
 
 ## 시험
 

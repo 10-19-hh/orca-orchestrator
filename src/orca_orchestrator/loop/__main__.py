@@ -42,7 +42,7 @@ from ..tasks.flow import inspect
 from ..tasks.progress import TaskState
 from ..tasks.verification import SUPPORTED_CHECKS, VerificationSetupError
 from ..store import StoreError
-from . import gate, scheduler, usage
+from . import cross_review, gate, scheduler, usage
 from .engine import Loop, LoopRefused, iso
 from .state import Phase, Session, StateError, default_home, select_backend, state_document
 
@@ -135,16 +135,26 @@ def finish(st) -> int:
     return EXIT_OK if st.phase in (Phase.APPROVAL_PENDING, Phase.DONE) else EXIT_HUMAN
 
 
+def visible_state(backend):
+    st = backend.read()
+    if cross_review.stale(st):
+        if not st.candidate and st.last_approval:
+            st.task = st.last_approval["task"]
+            st.approved = [t for t in st.approved if t != st.task]
+        st.phase, st.message = Phase.STALE, "검증·승인 대상이 변경됨 · 재검증과 재승인 필요"
+    return st
+
+
 def print_status_json(home: Path) -> int:
     """Prints the loop state as one loop-state@1 JSON document; the default state when no file exists yet."""
 
-    print(json.dumps(state_document(select_backend(home).read()), indent=2))
+    print(json.dumps(state_document(visible_state(select_backend(home))), indent=2))
     return EXIT_OK
 
 
 def print_status(home: Path, *, portable: bool = False) -> int:
     backend = select_backend(home)
-    st = backend.read()
+    st = visible_state(backend)
     print(f"상태 폴더: {home}")
     where = backend.describe()  # None for loop-state.json: the output is as before M3-2
     if where and not portable:
@@ -323,6 +333,8 @@ def main(argv: list[str] | None = None) -> int:
                 return EXIT_REFUSED
             print(f"감독 모드 세션: {repo}")
             print(f"  Provider {', '.join(scheduler.providers(session))} · 작업 최대 {args.max_tasks}개 · 최대 {args.max_minutes}분")
+            if session.providers:
+                print("  검증 통과 후 다른 Provider에 리뷰를 전송합니다. 리뷰는 최대 2회입니다.")
             if registry is not None:
                 print(f"  추가 검증 명령: {registry.path} · {', '.join(registry.checks)} "
                       "(사람이 승인한 항목만 실행 · 승인 없는 검증이 있는 작업은 보내기 전에 멈춤)")

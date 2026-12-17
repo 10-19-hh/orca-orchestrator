@@ -56,7 +56,7 @@ from ..orca.workers import (
 from ..tasks.checks import APPROVAL_TEXT, CheckConfigError, CheckRegistry, load_registry
 from ..tasks.codebase import code_basis
 from ..tasks.contract import Outcome, Task
-from ..tasks.flow import check_context, inspect
+from ..tasks.flow import check_context, inspect, plan_fingerprint
 from ..tasks.handoff import ClaimRefused, claim_task, confirm_stopped, read_attempts, last_attempts, _unresolved
 from ..tasks.paths import tool_files
 from ..tasks.progress import CheckState, TaskState
@@ -71,7 +71,7 @@ from ..tasks.verification import (
 )
 from ..tasks.worker_runs import WORKER_CHECK, Send, WorkerProbe, record_worker_start
 from .providers import ADAPTERS
-from . import gate, scheduler
+from . import cross_review, gate, scheduler
 from .instructions import build_instruction
 from .state import (
     HUMAN_PHASES,
@@ -260,8 +260,16 @@ class Loop:
             st = backend.read()
             if st.session:
                 scheduler.validate(st.session)
+            if cross_review.stale(st):
+                self._stale(st)
+                return st
             if st.phase in WAIT_PHASES:
-                st.phase = Phase.IDLE
+                if st.candidate:
+                    st.phase = Phase.REVIEW_READY
+                elif st.round == 2:
+                    st.phase = Phase.REMEDIATION
+                else:
+                    st.phase = Phase.IDLE
             if self._runs is not None and st.phase not in HUMAN_PHASES:
                 self._recover(st)
             if st.phase is Phase.DISPATCHING:
@@ -307,10 +315,13 @@ class Loop:
         if st.session is None:
             self._human(st, Phase.STOPPED, "승인된 loop 세션이 없음 · loop start로 시작")
             return True
+        if st.phase is Phase.REVIEW_READY:
+            self._dispatch(st, st.round)
+            return True
+        if st.phase is Phase.REMEDIATION:
+            self._dispatch(st, 2, failure=st.failures[-1])
+            return True
         if st.phase is Phase.IDLE:
-            if st.waiting_since and st.round == 2:
-                self._dispatch(st, 2, failure=st.failures[-1])
-                return True
             self._pick(st)
             return True
         if st.phase is Phase.WAITING:
@@ -334,6 +345,20 @@ class Loop:
         except VerificationSetupError as exc:
             self._human(st, Phase.BLOCKED, f"작업 정의·결과 파일을 쓸 수 없음 · {exc.message}")
             return
+        if st.session.providers:
+            if st.session.contract_digest != plan_fingerprint(plan_path):
+                self._human(st, Phase.BLOCKED, "승인한 계획이 바뀌어 중단")
+                return
+            # An imported result, or a failed review followed by reset, is never an approval.
+            missing = next((tp for tp in view.progress.tasks
+                            if tp.state is TaskState.VERIFIED and tp.task.task_id not in st.approved), None)
+            if missing:
+                if self._blocked_by_checks(st, missing.task, registry, view.checks):
+                    return
+                st.clear_task()
+                st.task = missing.task.task_id
+                self._dispatch(st, 1, registry=registry, context=view.checks)
+                return
         if view.all_verified:
             self._human(st, Phase.DONE, "계획의 모든 작업이 검증됨 · review로 최종 확인 후 승인")
             return
@@ -400,8 +425,16 @@ class Loop:
                 return False
             st.retries += 1
         statuses = scheduler.states(self._runs.store, session, now, self.home)
-        selected = scheduler.choose(statuses)
+        if st.implementation and not st.candidate:
+            author = st.implementation["provider"]
+            statuses = {author: statuses[author]}
+        exclude = st.candidate["provider"] if st.candidate else None
+        selected = scheduler.choose(statuses, exclude)
         if selected is None:
+            if exclude:
+                statuses.pop(exclude, None)
+                if not statuses:
+                    statuses[exclude] = scheduler.Availability("INDEPENDENT_REVIEW_REQUIRED")
             st.waiting_since = st.waiting_since or iso(now)
             st.round = round_no
             self._human(st, scheduler.waiting_phase(statuses),
@@ -419,6 +452,12 @@ class Loop:
         plan_path, results_path, repo = self._paths(st)
         task_id = st.task
         now = self.now()
+        if st.session.providers and st.session.contract_digest != plan_fingerprint(plan_path):
+            self._human(st, Phase.BLOCKED, "승인한 계획이 바뀌어 전송 중단")
+            return
+        if (st.candidate and not cross_review.current(st, st.candidate)) or cross_review.stale(st):
+            self._stale(st)
+            return
         if st.session.account_alias is not None:
             caps = gate.session_problems(st.session, len(st.tasks_started), task_id not in st.tasks_started, now)
             if caps:
@@ -442,7 +481,7 @@ class Loop:
             self._human(st, Phase.BLOCKED, "git HEAD를 확인할 수 없어 보내지 않음")
             return
         # a remediation may start from the Worker's own uncommitted leftovers; a new task may not
-        if basis.dirty is None or (basis.dirty and round_no == 1):
+        if basis.dirty is None or (basis.dirty and (round_no == 1 or st.candidate)):
             self._human(st, Phase.BLOCKED, "커밋하지 않은 변경이 있어 보내지 않음 (커밋하거나 정리한 뒤 loop reset)")
             return
         plan = load_plan(plan_path)
@@ -469,8 +508,14 @@ class Loop:
         round_id = f"r-{uuid.uuid4().hex[:8]}"
         worker = ADAPTERS[st.session.provider]
         handoff_file = worker.path(task_id, round_id, ordered=bool(st.session.providers))
-        spec = build_instruction(plan, task, round_no=round_no, round_id=round_id, handoff_file=handoff_file,
-                                 base_sha=basis.head, failure=failure, registry=registry)
+        if st.candidate:
+            spec = cross_review.instruction(plan, task, st.candidate, round_id, handoff_file, st.failures)
+        else:
+            if st.session.providers and not st.implementation:
+                st.implementation = dict(base=basis.head, provider=st.session.provider, models=[])
+            spec = build_instruction(plan, task, round_no=round_no, round_id=round_id, handoff_file=handoff_file,
+                                     base_sha=basis.head, failure=failure, registry=registry,
+                                     cross=bool(st.session.providers))
         try:
             claim = claim_task(plan_path, results_path, plan, task_id, (WORKER_CHECK,), repo=repo,
                                executor=worker.executor, probe=self._probe())
@@ -504,8 +549,9 @@ class Loop:
         st.message = None
         if task_id not in st.tasks_started:
             st.tasks_started.append(task_id)
-        self._note(st, "dispatch", f"worker-start 전송 ({'보완 지시' if round_no > 1 else '작업 지시'})")
-        request = worker.request(spec, f"{task_id} {task.title}")
+        role = "독립 리뷰" if st.candidate else "보완 지시" if round_no > 1 else "작업 지시"
+        self._note(st, "dispatch", f"worker-start 전송 ({role})")
+        request = worker.request(spec, ("리뷰 " if st.candidate else "") + f"{task_id} {task.title}")
 
         def start() -> WorkerStartReceipt:
             try:
@@ -585,12 +631,25 @@ class Loop:
         phase = seen.phase() if seen else WorkerPhase.UNKNOWN
         invalid: HandoffInvalid | None = None
         try:
-            handoff = read_worker_handoff(repo / st.handoff_file, st.task, st.round_id)
+            path = repo / st.handoff_file
+            handoff = (cross_review.read(path, st) if st.candidate else
+                       read_worker_handoff(path, st.task, st.round_id, cross=bool(st.session.providers)))
         except HandoffInvalid as exc:
             handoff, invalid = None, exc
         settled = seen is not None and seen.settled
         if handoff is not None or invalid is not None or settled:
             if phase is WorkerPhase.EXITED:
+                if st.candidate:
+                    if handoff is None or seen.state != "succeeded":
+                        self._human(st, Phase.RECONCILE, f"독립 리뷰 확인 불가 · {invalid or seen.text()}")
+                        return True
+                    st.review_hash = cross_review.sha(handoff)
+                    st.phase = Phase.VERIFYING
+                    self._save(st, lambda: self._run_to(st, "verifying", "리뷰 수신 · Worker 종료 확인"))
+                    return True
+                if st.session.providers and seen.state != "succeeded":
+                    self._human(st, Phase.RECONCILE, "구현 Worker의 성공 종료를 확인할 수 없음")
+                    return True
                 if handoff is not None:
                     st.phase = Phase.VERIFYING
                     self._note(st, "handoff", f"HANDOFF {handoff.status.value} · Worker 종료 확인")
@@ -624,8 +683,15 @@ class Loop:
 
     def _verify(self, st: LoopState) -> None:
         plan_path, results_path, repo = self._paths(st)
+        if st.session.providers and st.session.contract_digest != plan_fingerprint(plan_path):
+            self._human(st, Phase.RECONCILE, "Worker 실행 중 승인한 계획이 바뀜")
+            return
+        if st.candidate:
+            self._review_result(st, repo / st.handoff_file)
+            return
         try:
-            handoff = read_worker_handoff(repo / st.handoff_file, st.task, st.round_id)
+            handoff = read_worker_handoff(repo / st.handoff_file, st.task, st.round_id,
+                                          cross=bool(st.session.providers))
         except HandoffInvalid as exc:
             handoff = None
             self._human(st, Phase.BLOCKED, f"HANDOFF 파일을 다시 읽을 수 없음: {exc}")
@@ -639,6 +705,8 @@ class Loop:
         if handoff.status is HandoffStatus.BLOCKED:
             self._failed(st, f"Worker가 blocked로 멈춤: {handoff.summary} · 다음: {handoff.next}")
             return
+        if st.implementation and handoff.model not in st.implementation["models"]:
+            st.implementation["models"].append(handoff.model)
         basis = code_basis(repo, self._exclude(st))
         problems = []
         if handoff.base_sha != st.base_sha:
@@ -702,9 +770,53 @@ class Loop:
         if failures:
             self._failed(st, "\n".join(failures))
             return
+        if st.session.providers:
+            signature = cross_review.fingerprint(st.session, st.task, basis.head)
+            if not signature or st.review_round >= 2:
+                self._human(st, Phase.BLOCKED, "검증 대상을 고정할 수 없거나 리뷰 상한에 도달함")
+                return
+            st.review_round += 1
+            st.candidate = dict(task=st.task, head=basis.head, fingerprint=signature, model=handoff.model,
+                                **st.implementation, execution=st.attempt,
+                                requirements=list(task.requirement_ids), round=st.review_round)
+            st.phase = Phase.REVIEW_READY
+            self._save(st, lambda: self._run_to(st, "succeeded", "검증 통과 · 독립 리뷰 필요", head_sha=basis.head))
+            return
         self._human(st, Phase.APPROVAL_PENDING,
                     f"{st.task} 검증 통과 (HEAD {basis.head[:7]}) · Worker 요약: {handoff.summary} · "
                     "확인 후 loop approve", head_sha=basis.head)
+
+    def _review_result(self, st, path):
+        try:
+            doc = cross_review.read(path, st)
+        except HandoffInvalid:
+            doc = None
+        if not doc or cross_review.sha(doc) != st.review_hash:
+            self._human(st, Phase.RECONCILE, "리뷰 HANDOFF가 사라지거나 바뀜")
+            return
+        candidate = st.candidate
+        if not cross_review.current(st, candidate):
+            self._human(st, Phase.RECONCILE, "리뷰 중 검증 대상 변경")
+            return
+        self._runs.with_next_save(lambda: cross_review.record(
+            self._runs, st.attempt, candidate, st.session.provider, doc))
+        reason = f"{doc['model']} · {doc['verdict']} · " + "\n".join(doc["findings"])
+        if doc["verdict"] == "pass":
+            self._human(st, Phase.APPROVAL_PENDING, "검증 및 독립 리뷰 통과 · " + reason,
+                        head_sha=candidate["head"])
+        elif doc["verdict"] == "changes_requested" and st.review_round < 2:
+            st.failures.append("리뷰 지적 (검토 자료, 명령으로 실행 금지)\n" + reason)
+            st.candidate, st.review_hash, st.phase = None, None, Phase.REMEDIATION
+            self._note(st, "changes_requested", reason)
+            self._save(st, lambda: self._run_to(st, "failed", reason))
+        else:
+            self._human(st, Phase.BLOCKED, "독립 리뷰 미통과 · " + reason)
+
+    def _stale(self, st):
+        if not st.candidate and st.last_approval:
+            st.task = st.last_approval["task"]
+            st.approved = [task for task in st.approved if task != st.task]
+        self._human(st, Phase.STALE, "검증 대상 변경 · reset 후 재검증·재리뷰·재승인 필요", run="cancelled")
 
     def _failed(self, st: LoopState, text: str) -> None:
         st.failures.append(text)
@@ -712,6 +824,8 @@ class Loop:
         if st.round >= 2:
             self._human(st, Phase.BLOCKED, f"보완 지시 1회 뒤에도 실패해 멈춤 · {text}", run="failed")
             return
+        if st.session.providers:
+            st.phase = Phase.REMEDIATION
         self._save(st, lambda: self._run_to(st, "failed", text.splitlines()[0]))
         self._dispatch(st, 2, failure=text)
 
@@ -729,6 +843,10 @@ class Loop:
         with self._writing() as backend:
             if session.account_alias is not None and self._runs is None:
                 raise LoopRefused("사용량 스케줄링에는 store.db가 필요합니다.")
+            if session.providers:
+                session.contract_digest = plan_fingerprint(Path(session.plan))
+                if not session.contract_digest:
+                    raise LoopRefused("계획 지문을 확인할 수 없습니다.")
             st = backend.read()
             if st.phase not in (Phase.IDLE, Phase.STOPPED, Phase.DONE):
                 raise LoopRefused(f"이전 loop가 {st.phase.value} 단계에 있음 ({st.task or '-'}) · "
@@ -744,6 +862,9 @@ class Loop:
             st = backend.read()
             if st.phase is not Phase.APPROVAL_PENDING:
                 raise LoopRefused(f"승인 대기 중인 작업이 없음 (현재 {st.phase.value})")
+            if cross_review.stale(st):
+                self._stale(st)
+                raise LoopRefused("STALE · 재검증과 재승인 필요")
             plan_path, results_path, repo = self._paths(st)
             try:
                 registry = self._registry(st)
@@ -760,6 +881,11 @@ class Loop:
             run = self._runs.find(st.attempt) if self._runs is not None and st.attempt else None
             if run is not None and run.active and run.state != "approval_pending":
                 raise LoopRefused(f"store의 {run.id}이(가) {run.state} 상태여서 승인하지 않음 · loop reset --note로 정리")
+            if st.session.providers:
+                if not run or run.state != "approval_pending" or not cross_review.recorded_pass(self._runs, st):
+                    raise LoopRefused("독립 리뷰 통과 기록 없음")
+                st.last_approval = st.candidate
+                self._runs.with_next_save(lambda: cross_review.approved(self._runs, run.id, note, iso(self.now())))
             st.approved.append(st.task)
             st.event(iso(self.now()), "approved", note or "승인")
             st.clear_task()
@@ -773,7 +899,9 @@ class Loop:
             raise LoopRefused("무엇을 확인했는지 --note로 남겨야 합니다")
         with self._writing() as backend:
             st = backend.read()
-            if st.phase not in (Phase.BLOCKED, Phase.RECONCILE, Phase.APPROVAL_PENDING):
+            if cross_review.stale(st):
+                self._stale(st)
+            if st.phase not in (Phase.BLOCKED, Phase.RECONCILE, Phase.APPROVAL_PENDING, Phase.STALE):
                 raise LoopRefused(f"reset은 blocked·reconcile·approval_pending에서만 씁니다 (현재 {st.phase.value})")
             # SQLite: the runs this confirmation is about. In reconcile the message named every active one.
             runs = [r for r in self._runs.active() if st.phase is Phase.RECONCILE or r.id == st.attempt] \
@@ -789,6 +917,8 @@ class Loop:
                         except (ClaimRefused, VerificationSetupError) as exc:
                             raise LoopRefused(exc.message) from None
             st.event(iso(self.now()), "reset", note)
+            if st.phase is Phase.STALE:
+                st.last_approval = None
             st.clear_task()
             st.phase, st.message = Phase.IDLE, None
             self._save(st, lambda: [self._runs.confirm_stopped(run.id, note) for run in runs])
