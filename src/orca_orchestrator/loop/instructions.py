@@ -21,7 +21,7 @@ def _bullets(items, empty: str = "- (없음)") -> list[str]:
 
 
 def build_instruction(plan: TaskPlan, task: Task, *, round_no: int, round_id: str, handoff_file: str,
-                      base_sha: str, failure: str | None = None, registry=None) -> str:
+                      base_sha: str, failure: str | None = None, registry=None, cross=False) -> str:
     """The ``--spec`` text for one worker-start. ``handoff_file`` is repository-relative.
 
     ``registry`` (the session's ``tasks.checks.CheckRegistry``) names how an allowlist check runs.
@@ -62,10 +62,12 @@ def build_instruction(plan: TaskPlan, task: Task, *, round_no: int, round_id: st
         "",
         "## 마지막 단계: HANDOFF 파일 (필수)",
         f"작업을 멈추기 직전에 `{handoff_file}` 파일을 UTF-8 JSON으로 만드세요. 이 파일은 커밋하지 마세요.",
-        "필드는 아래 9개만 쓰고, 값은 실제 상태로 채우세요.",
+        ("실제 모델 ID를 포함해 아래 10개 필드를 작성하세요. 모델 확인 불가 시 need-input으로 보고하세요."
+         if cross else "필드는 아래 9개만 쓰고, 값은 실제 상태로 채우세요."),
         "```json",
         "{",
-        f'  "schema": "{WORKER_HANDOFF_SCHEMA}",',
+        f'  "schema": "{"orca-orchestrator/worker-handoff@2" if cross else WORKER_HANDOFF_SCHEMA}",',
+        *(['  "model": "실제 모델 ID",'] if cross else []),
         f'  "task": "{task.task_id}",',
         f'  "round_id": "{round_id}",',
         '  "status": "done | blocked | need-input 중 하나",',

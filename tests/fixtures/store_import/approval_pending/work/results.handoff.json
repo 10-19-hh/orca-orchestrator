@@ -1,0 +1,335 @@
+{
+  "schema": "orca-orchestrator/handoff@1",
+  "attempts": [
+    {
+      "attempt": "a-20261215T090010Z-0a0001",
+      "task": "T-1",
+      "requirements": [
+        "R-1"
+      ],
+      "checks": [
+        "worker"
+      ],
+      "paths": [
+        "src/calc/ops.py",
+        "tests/test_ops.py"
+      ],
+      "protected_paths": [
+        "docs/"
+      ],
+      "base": "5b6a26123e153cfd776ca6fd8908a8d77798e301",
+      "base_sha": "5b6a26123e153cfd776ca6fd8908a8d77798e301",
+      "changes_digest": "a521af3200e6583e",
+      "changes_count": 1,
+      "plan_digest": "1715b97614548140",
+      "check_digests": {},
+      "source_digest": "0c234e6c4f289307",
+      "git_head": "5b6a26123e153cfd776ca6fd8908a8d77798e301",
+      "git_dirty": false,
+      "session": "s-071fa960",
+      "owner_pid": 4242,
+      "executor": "orca-worker:claude",
+      "started_at": "2026-12-15T09:00:10Z",
+      "state": "ended",
+      "runs": [
+        {
+          "check": "worker",
+          "started_at": "2026-12-15T09:00:10Z",
+          "run_id": "dispatch:ctx_0001",
+          "ended_at": "2026-12-15T09:20:00Z",
+          "end": "exited",
+          "outcome": null,
+          "exit_code": null,
+          "message": "끝남 (HANDOFF done)",
+          "result_ref": null,
+          "orca_run": "run_0001",
+          "observed": {
+            "at": "2026-12-15T09:20:00Z",
+            "state": "exited",
+            "text": "끝남 (HANDOFF done)"
+          }
+        }
+      ],
+      "ended_at": "2026-12-15T09:20:00Z",
+      "done": [
+        "worker"
+      ],
+      "remaining": [
+        "unit-tests"
+      ],
+      "reason": "Worker 종료 확인",
+      "next_action": null,
+      "resolved": null
+    },
+    {
+      "attempt": "a-20261215T092005Z-0a0002",
+      "task": "T-1",
+      "requirements": [
+        "R-1"
+      ],
+      "checks": [
+        "unit-tests"
+      ],
+      "paths": [
+        "src/calc/ops.py",
+        "tests/test_ops.py"
+      ],
+      "protected_paths": [
+        "docs/"
+      ],
+      "base": "5b6a26123e153cfd776ca6fd8908a8d77798e301",
+      "base_sha": "5b6a26123e153cfd776ca6fd8908a8d77798e301",
+      "changes_digest": "a521af3200e6583e",
+      "changes_count": 1,
+      "plan_digest": "1715b97614548140",
+      "check_digests": {
+        "unit-tests": "9f8e7d6c5b4a3921"
+      },
+      "source_digest": "0c234e6c4f289307",
+      "git_head": "1f0c2a9d8e7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d",
+      "git_dirty": false,
+      "session": "s-071fa960",
+      "owner_pid": 4242,
+      "executor": "local-unittest",
+      "started_at": "2026-12-15T09:20:05Z",
+      "state": "ended",
+      "runs": [
+        {
+          "check": "unit-tests",
+          "started_at": "2026-12-15T09:20:05Z",
+          "run_id": null,
+          "ended_at": "2026-12-15T09:21:00Z",
+          "end": "exited",
+          "outcome": "passed",
+          "exit_code": 0,
+          "message": "Ran 12 tests · OK",
+          "result_ref": "results.json#T-1/unit-tests"
+        }
+      ],
+      "ended_at": "2026-12-15T09:21:00Z",
+      "done": [
+        "unit-tests"
+      ],
+      "remaining": [],
+      "reason": null,
+      "next_action": null,
+      "resolved": null
+    },
+    {
+      "attempt": "a-20261215T093000Z-0a0003",
+      "task": "T-2",
+      "requirements": [
+        "R-2"
+      ],
+      "checks": [
+        "worker"
+      ],
+      "paths": [
+        "src/calc/ops.py"
+      ],
+      "protected_paths": [],
+      "base": "5b6a26123e153cfd776ca6fd8908a8d77798e301",
+      "base_sha": "5b6a26123e153cfd776ca6fd8908a8d77798e301",
+      "changes_digest": "a521af3200e6583e",
+      "changes_count": 1,
+      "plan_digest": "1715b97614548140",
+      "check_digests": {},
+      "source_digest": "0c234e6c4f289307",
+      "git_head": "1f0c2a9d8e7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d",
+      "git_dirty": false,
+      "session": "s-071fa960",
+      "owner_pid": 4242,
+      "executor": "orca-worker:claude",
+      "started_at": "2026-12-15T09:30:00Z",
+      "state": "ended",
+      "runs": [
+        {
+          "check": "worker",
+          "started_at": "2026-12-15T09:30:00Z",
+          "run_id": "dispatch:ctx_0002",
+          "ended_at": "2026-12-15T09:45:00Z",
+          "end": "exited",
+          "outcome": null,
+          "exit_code": null,
+          "message": "끝남 (HANDOFF done)",
+          "result_ref": null,
+          "orca_run": "run_0002",
+          "observed": {
+            "at": "2026-12-15T09:45:00Z",
+            "state": "exited",
+            "text": "끝남 (HANDOFF done)"
+          }
+        }
+      ],
+      "ended_at": "2026-12-15T09:45:00Z",
+      "done": [
+        "worker"
+      ],
+      "remaining": [
+        "unit-tests"
+      ],
+      "reason": null,
+      "next_action": null,
+      "resolved": null
+    },
+    {
+      "attempt": "a-20261215T094505Z-0a0004",
+      "task": "T-2",
+      "requirements": [
+        "R-2"
+      ],
+      "checks": [
+        "unit-tests"
+      ],
+      "paths": [
+        "src/calc/ops.py"
+      ],
+      "protected_paths": [],
+      "base": "5b6a26123e153cfd776ca6fd8908a8d77798e301",
+      "base_sha": "5b6a26123e153cfd776ca6fd8908a8d77798e301",
+      "changes_digest": "a521af3200e6583e",
+      "changes_count": 1,
+      "plan_digest": "1715b97614548140",
+      "check_digests": {
+        "unit-tests": "9f8e7d6c5b4a3921"
+      },
+      "source_digest": "0c234e6c4f289307",
+      "git_head": "2a1b0c9d8e7f6a5b4c3d1f0c2a9d8e7b6c5d4e3f",
+      "git_dirty": false,
+      "session": "s-071fa960",
+      "owner_pid": 4242,
+      "executor": "local-unittest",
+      "started_at": "2026-12-15T09:45:05Z",
+      "state": "ended",
+      "runs": [
+        {
+          "check": "unit-tests",
+          "started_at": "2026-12-15T09:45:05Z",
+          "run_id": null,
+          "ended_at": "2026-12-15T09:46:00Z",
+          "end": "exited",
+          "outcome": "failed",
+          "exit_code": 1,
+          "message": "FAILED (failures=1) test_divide_by_zero",
+          "result_ref": "results.json#T-2/unit-tests"
+        }
+      ],
+      "ended_at": "2026-12-15T09:46:00Z",
+      "done": [],
+      "remaining": [
+        "unit-tests"
+      ],
+      "reason": "unit-tests 실패",
+      "next_action": null,
+      "resolved": null
+    },
+    {
+      "attempt": "a-20261215T095000Z-0a0005",
+      "task": "T-2",
+      "requirements": [
+        "R-2"
+      ],
+      "checks": [
+        "worker"
+      ],
+      "paths": [
+        "src/calc/ops.py"
+      ],
+      "protected_paths": [],
+      "base": "5b6a26123e153cfd776ca6fd8908a8d77798e301",
+      "base_sha": "5b6a26123e153cfd776ca6fd8908a8d77798e301",
+      "changes_digest": "a521af3200e6583e",
+      "changes_count": 1,
+      "plan_digest": "1715b97614548140",
+      "check_digests": {},
+      "source_digest": "0c234e6c4f289307",
+      "git_head": "2a1b0c9d8e7f6a5b4c3d1f0c2a9d8e7b6c5d4e3f",
+      "git_dirty": false,
+      "session": "s-071fa960",
+      "owner_pid": 4242,
+      "executor": "orca-worker:claude",
+      "started_at": "2026-12-15T09:50:00Z",
+      "state": "ended",
+      "runs": [
+        {
+          "check": "worker",
+          "started_at": "2026-12-15T09:50:00Z",
+          "run_id": "dispatch:ctx_0003",
+          "ended_at": "2026-12-15T10:05:00Z",
+          "end": "exited",
+          "outcome": null,
+          "exit_code": null,
+          "message": "끝남 (HANDOFF done)",
+          "result_ref": null,
+          "orca_run": "run_0003",
+          "observed": {
+            "at": "2026-12-15T10:05:00Z",
+            "state": "exited",
+            "text": "끝남 (HANDOFF done)"
+          }
+        }
+      ],
+      "ended_at": "2026-12-15T10:05:00Z",
+      "done": [
+        "worker"
+      ],
+      "remaining": [
+        "unit-tests"
+      ],
+      "reason": null,
+      "next_action": null,
+      "resolved": null
+    },
+    {
+      "attempt": "a-20261215T100505Z-0a0006",
+      "task": "T-2",
+      "requirements": [
+        "R-2"
+      ],
+      "checks": [
+        "unit-tests"
+      ],
+      "paths": [
+        "src/calc/ops.py"
+      ],
+      "protected_paths": [],
+      "base": "5b6a26123e153cfd776ca6fd8908a8d77798e301",
+      "base_sha": "5b6a26123e153cfd776ca6fd8908a8d77798e301",
+      "changes_digest": "a521af3200e6583e",
+      "changes_count": 1,
+      "plan_digest": "1715b97614548140",
+      "check_digests": {
+        "unit-tests": "9f8e7d6c5b4a3921"
+      },
+      "source_digest": "0c234e6c4f289307",
+      "git_head": "3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d",
+      "git_dirty": false,
+      "session": "s-071fa960",
+      "owner_pid": 4242,
+      "executor": "local-unittest",
+      "started_at": "2026-12-15T10:05:05Z",
+      "state": "ended",
+      "runs": [
+        {
+          "check": "unit-tests",
+          "started_at": "2026-12-15T10:05:05Z",
+          "run_id": null,
+          "ended_at": "2026-12-15T10:06:00Z",
+          "end": "exited",
+          "outcome": "passed",
+          "exit_code": 0,
+          "message": "Ran 14 tests · OK",
+          "result_ref": "results.json#T-2/unit-tests"
+        }
+      ],
+      "ended_at": "2026-12-15T10:06:00Z",
+      "done": [
+        "unit-tests"
+      ],
+      "remaining": [],
+      "reason": null,
+      "next_action": null,
+      "resolved": null
+    }
+  ]
+}

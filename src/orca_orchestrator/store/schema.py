@@ -9,9 +9,17 @@ add the next version instead.
 from __future__ import annotations
 
 # Run states. A run in one of ACTIVE_RUN_STATES holds its task: at most one per task
-# (partial UNIQUE index runs_one_active_per_task).
-ACTIVE_RUN_STATES = ("dispatching", "running", "verifying", "approval_pending", "reconcile")
+# (partial UNIQUE index runs_one_active_per_task). timeout, lost and stop_unknown are
+# active: none of them says that the run ended. The transitions are in store/runs.py.
+ACTIVE_RUN_STATES = (
+    "prepared", "dispatching", "running", "verifying", "approval_pending",
+    "timeout", "lost", "stop_unknown", "reconcile",
+)
 TERMINAL_RUN_STATES = ("succeeded", "failed", "blocked", "cancelled")
+
+# The states versions 1 and 2 shipped with. Migrations below never use the lists above.
+_V1_ACTIVE = ("dispatching", "running", "verifying", "approval_pending", "reconcile")
+_V1_TERMINAL = ("succeeded", "failed", "blocked", "cancelled")
 
 _NOW = "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
 
@@ -52,7 +60,7 @@ _V1: tuple[str, ...] = (
         id          TEXT PRIMARY KEY NOT NULL CHECK (length(id) > 0),
         task_id     TEXT NOT NULL REFERENCES tasks(id) ON DELETE RESTRICT,
         attempt     INTEGER NOT NULL CHECK (attempt >= 1),
-        state       TEXT NOT NULL CHECK (state IN {_in(ACTIVE_RUN_STATES + TERMINAL_RUN_STATES)}),
+        state       TEXT NOT NULL CHECK (state IN {_in(_V1_ACTIVE + _V1_TERMINAL)}),
         worker      TEXT,
         base_sha    TEXT,
         head_sha    TEXT,
@@ -63,7 +71,7 @@ _V1: tuple[str, ...] = (
     """,
     f"""
     CREATE UNIQUE INDEX runs_one_active_per_task ON runs(task_id)
-        WHERE state IN {_in(ACTIVE_RUN_STATES)}
+        WHERE state IN {_in(_V1_ACTIVE)}
     """,
     f"""
     CREATE TABLE run_events (
@@ -150,8 +158,120 @@ _V1: tuple[str, ...] = (
     """,
 )
 
+# Kinds of JSON file the importer keeps whole (store/importer.py, docs/store.md).
+DOCUMENT_KINDS = ("loop-state", "config", "confirmations", "plan", "results", "handoff", "approval", "flow")
+
+# Version 2 (M3-2): imported JSON files and the order of the rows taken from them.
+_V2: tuple[str, ...] = (
+    # One row per imported file: its original text and sha256, and body_json, the document
+    # without the parts held as rows (plan: requirements/tasks, results: results,
+    # handoff: attempts). Files without rows keep their whole value in body_json.
+    f"""
+    CREATE TABLE documents (
+        id           INTEGER PRIMARY KEY,
+        kind         TEXT NOT NULL UNIQUE CHECK (kind IN {_in(DOCUMENT_KINDS)}),
+        path         TEXT NOT NULL CHECK (length(path) > 0),
+        sha256       TEXT NOT NULL CHECK (length(sha256) = 64),
+        raw          TEXT NOT NULL,
+        body_json    TEXT NOT NULL CHECK (json_valid(body_json)),
+        imported_at  TEXT NOT NULL DEFAULT {_NOW}
+    )
+    """,
+    # Position in the source array; NULL for rows that did not come from an imported file.
+    "ALTER TABLE requirements ADD COLUMN position INTEGER CHECK (position IS NULL OR position >= 0)",
+    "ALTER TABLE tasks ADD COLUMN position INTEGER CHECK (position IS NULL OR position >= 0)",
+    "ALTER TABLE runs ADD COLUMN position INTEGER CHECK (position IS NULL OR position >= 0)",
+    "CREATE UNIQUE INDEX requirements_position ON requirements(position) WHERE position IS NOT NULL",
+    "CREATE UNIQUE INDEX tasks_position ON tasks(position) WHERE position IS NOT NULL",
+    "CREATE UNIQUE INDEX runs_position ON runs(position) WHERE position IS NOT NULL",
+    # verification-results@1 entries in file order. run_id links the attempt that recorded
+    # the result, when the execution record still has it. task_id is not a foreign key:
+    # a results file may hold results of tasks no longer in the plan.
+    """
+    CREATE TABLE check_results (
+        id          INTEGER PRIMARY KEY,
+        position    INTEGER NOT NULL UNIQUE CHECK (position >= 0),
+        task_id     TEXT NOT NULL CHECK (length(task_id) > 0),
+        check_id    TEXT NOT NULL CHECK (length(check_id) > 0),
+        outcome     TEXT NOT NULL CHECK (outcome IN ('passed', 'failed')),
+        run_id      TEXT REFERENCES runs(id) ON DELETE SET NULL,
+        entry_json  TEXT NOT NULL CHECK (json_valid(entry_json))
+    )
+    """,
+    "CREATE INDEX check_results_run ON check_results(run_id)",
+)
+
+_V3_ACTIVE = (
+    "prepared", "dispatching", "running", "verifying", "approval_pending",
+    "timeout", "lost", "stop_unknown", "reconcile",
+)
+_V3_TERMINAL = ("succeeded", "failed", "blocked", "cancelled")
+_V3_RUN_COLUMNS = "id, task_id, attempt, state, worker, base_sha, head_sha, started_at, ended_at, position"
+
+# Version 3 (M3-3): the run states prepared, timeout, lost and stop_unknown, Orca's IDs of a
+# run, and the last Worker observation. SQLite cannot change a CHECK, so ``runs`` is rebuilt
+# (REBUILDS: foreign keys are off during the transaction and checked before it commits).
+_V3: tuple[str, ...] = (
+    f"""
+    CREATE TABLE runs_v3 (
+        id           TEXT PRIMARY KEY NOT NULL CHECK (length(id) > 0),
+        task_id      TEXT NOT NULL REFERENCES tasks(id) ON DELETE RESTRICT,
+        attempt      INTEGER NOT NULL CHECK (attempt >= 1),
+        state        TEXT NOT NULL CHECK (state IN {_in(_V3_ACTIVE + _V3_TERMINAL)}),
+        worker       TEXT,
+        base_sha     TEXT,
+        head_sha     TEXT,
+        started_at   TEXT NOT NULL DEFAULT {_NOW},
+        ended_at     TEXT,
+        position     INTEGER CHECK (position IS NULL OR position >= 0),
+        dispatch_id  TEXT CHECK (dispatch_id IS NULL OR length(dispatch_id) > 0),
+        orca_run     TEXT CHECK (orca_run IS NULL OR length(orca_run) > 0),
+        UNIQUE (task_id, attempt)
+    )
+    """,
+    f"INSERT INTO runs_v3 ({_V3_RUN_COLUMNS}) SELECT {_V3_RUN_COLUMNS} FROM runs",
+    "DROP TABLE runs",
+    "ALTER TABLE runs_v3 RENAME TO runs",
+    f"""
+    CREATE UNIQUE INDEX runs_one_active_per_task ON runs(task_id)
+        WHERE state IN {_in(_V3_ACTIVE)}
+    """,
+    "CREATE UNIQUE INDEX runs_position ON runs(position) WHERE position IS NOT NULL",
+    # Orca's IDs of imported Worker attempts, from the check_run rows the importer wrote.
+    """
+    UPDATE runs SET (dispatch_id, orca_run) = (
+        SELECT substr(json_extract(e.payload_json, '$.run_id'), length('dispatch:') + 1),
+               json_extract(e.payload_json, '$.orca_run')
+        FROM run_events e
+        WHERE e.run_id = runs.id AND e.kind = 'check_run'
+          AND json_extract(e.payload_json, '$.run_id') LIKE 'dispatch:_%'
+        ORDER BY e.seq DESC LIMIT 1
+    )
+    """,
+    # One row per observed run. requested_seq numbers the status queries as they are sent;
+    # applied_seq is the query whose reply is stored. exit_json is the proof that the Worker
+    # ended (store/runs.py), kept once seen.
+    f"""
+    CREATE TABLE run_observations (
+        run_id         TEXT PRIMARY KEY NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        requested_seq  INTEGER NOT NULL DEFAULT 0 CHECK (requested_seq >= 0),
+        applied_seq    INTEGER NOT NULL DEFAULT 0 CHECK (applied_seq >= 0),
+        state          TEXT CHECK (state IN ('running', 'finishing', 'exited', 'unknown')),
+        failed         INTEGER NOT NULL DEFAULT 0 CHECK (failed IN (0, 1)),
+        text           TEXT,
+        observed_at    TEXT,
+        last_state     TEXT,
+        last_text      TEXT,
+        last_at        TEXT,
+        exit_json      TEXT CHECK (exit_json IS NULL OR json_valid(exit_json))
+    )
+    """,
+)
+
 # MIGRATIONS[n - 1] takes the database from version n - 1 to version n.
-MIGRATIONS: tuple[tuple[str, ...], ...] = (_V1,)
+MIGRATIONS: tuple[tuple[str, ...], ...] = (_V1, _V2, _V3)
+# Versions that rebuild a table other tables refer to.
+REBUILDS = frozenset({3})
 SCHEMA_VERSION = len(MIGRATIONS)
 
 TABLES = (
@@ -165,4 +285,9 @@ TABLES = (
     "approvals",
     "evidence",
     "command_receipts",
+    # version 2
+    "documents",
+    "check_results",
+    # version 3
+    "run_observations",
 )

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 from .orca.adapter import OrcaCliAdapter
 from .orca.dispatch import DispatchGuard
@@ -60,6 +61,7 @@ def build_parser() -> argparse.ArgumentParser:
         f"RESULTS: {', '.join(DEMO_RESULTS)} (기본 passed). --demo와 함께 씁니다.",
     )
     parser.add_argument("--tasks", metavar="PLAN_JSON", help="작업 정의 파일(JSON)을 읽어 작업 목록을 표시합니다.")
+    parser.add_argument("--home", metavar="DIR", help="루프 상태 폴더의 현재 세션을 읽기 전용으로 표시합니다.")
     parser.add_argument(
         "--results",
         metavar="RESULTS_JSON",
@@ -210,6 +212,8 @@ def open_console(args, collect) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.home and (args.tasks or args.demo or args.console or args.topology_preview):
+        parser.error("--home은 --tasks, --demo, --console, --topology-preview와 함께 쓸 수 없습니다.")
     if args.topology_preview:
         return topology_preview(args, parser)
     if args.topology_scene or args.interval is not None:
@@ -240,7 +244,8 @@ def main(argv: list[str] | None = None) -> int:
     guard = DispatchGuard()  # default policy: real dispatch blocked
 
     def collect():
-        return collect_snapshot(adapter, guard, demo=args.demo, tasks=tasks)
+        return collect_snapshot(adapter, guard, demo=args.demo, tasks=tasks,
+                                **({"home": Path(args.home)} if args.home else {}))
 
     if args.once or not (sys.stdin.isatty() and sys.stdout.isatty()):
         try:
@@ -256,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         print("\n".join(render(collect())))
         return 0
-    if args.plain:
+    if args.plain or args.home:
         return run_interactive(collect)
     return open_console(args, collect)
 

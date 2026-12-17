@@ -1,0 +1,53 @@
+{
+  "schema": "orca-orchestrator/handoff@1",
+  "attempts": [
+    {
+      "attempt": "a-20261207T042244Z-be9fa0",
+      "task": "T-1",
+      "requirements": [
+        "FR-01"
+      ],
+      "checks": [
+        "worker"
+      ],
+      "paths": [],
+      "protected_paths": [],
+      "base": null,
+      "base_sha": null,
+      "changes_digest": null,
+      "changes_count": null,
+      "plan_digest": "8beed03261f025cd",
+      "check_digests": {},
+      "source_digest": "4f53cda18c2baa0c",
+      "git_head": null,
+      "git_dirty": null,
+      "session": "s-25b5774d",
+      "owner_pid": 24661,
+      "executor": "orca-worker:claude",
+      "started_at": "2026-12-07T04:22:44Z",
+      "state": "unknown",
+      "runs": [
+        {
+          "check": "worker",
+          "started_at": "2026-12-07T04:22:44Z",
+          "run_id": null,
+          "ended_at": "2026-12-07T04:22:44Z",
+          "end": "unknown",
+          "outcome": null,
+          "exit_code": 0,
+          "message": "응답 해석 불가 (odd · dispatchId 없음 · token=SYNTH_CANARY_7Q\nBearer SYNTH_CANARY_7Q https://u:SYNTH_CANARY_7Q@example.invalid/) · 생성 여부 미확인 · 다시 보내지 않음",
+          "result_ref": null,
+          "orca_run": "run_0123456789ab"
+        }
+      ],
+      "ended_at": "2026-12-07T04:22:44Z",
+      "done": [],
+      "remaining": [
+        "unit-tests"
+      ],
+      "reason": "worker 응답 해석 불가 (odd · dispatchId 없음 · token=SYNTH_CANARY_7Q\nBearer SYNTH_CANARY_7Q https://u:SYNTH_CANARY_7Q@example.invalid/) · 생성 여부 미확인 · 다시 보내지 않음",
+      "next_action": "실행 ID 미확인 종료 확인 후 handoff --confirm-stopped T-1",
+      "resolved": null
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+{"ok": true, "result": {"taskId": "task_t1", "runId": "run_0123456789ab", "state": "odd", "agent": "claude", "mode": "terminal", "next": "End your turn; Orca wakes you when it reports.", "lastError": "token=SYNTH_CANARY_7Q\nBearer SYNTH_CANARY_7Q https://u:SYNTH_CANARY_7Q@example.invalid/"}}

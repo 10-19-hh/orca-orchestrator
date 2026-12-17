@@ -75,6 +75,12 @@ class WriterLock:
     def held(self) -> bool:
         return self._fd is not None
 
+    def file_id(self) -> tuple[int, int]:
+        """Device and inode of the lock file this writer holds."""
+
+        info = os.fstat(self._fd)
+        return info.st_dev, info.st_ino
+
     def acquire(self) -> None:
         if self._fd is not None:
             return

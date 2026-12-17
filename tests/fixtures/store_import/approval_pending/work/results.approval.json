@@ -1,0 +1,13 @@
+{
+  "schema": "orca-orchestrator/approval@1",
+  "decision": "approved",
+  "at": "2026-12-15T09:24:00Z",
+  "note": "T-1 변경 확인, 문서 파일은 별도 확인",
+  "plan_digest": "4c5d6e7f8a9b0c1d",
+  "source_digest": "0c234e6c4f289307",
+  "base_sha": "5b6a26123e153cfd776ca6fd8908a8d77798e301",
+  "changes_digest": "7a8b9c0d1e2f3a4b",
+  "confirmed_unlinked": [
+    "README.md"
+  ]
+}

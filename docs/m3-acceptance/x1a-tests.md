@@ -85,6 +85,93 @@ D4에서 같은 checkout·plan·Task의 별개 결과 파일은 독립된 실행
 | `RenameSafetyTest.test_other_task_and_repository_can_start` | 실행 범위 과잉 차단 | 기존 실행과 다른 Task 및 별도 저장소의 실행을 각각 허용하여 총 3회다. |
 | `RenameSafetyTest.test_rename_while_owner_sending` | 전송 중 rename 경쟁 | 소유 프로세스의 전송 중 이름을 바꿔도 경쟁자는 거부되고 두 프로세스 합계 1회만 시작한다. |
 
+## 시험 ID → 시험 함수 (M3-3 이관)
+
+59개를 모두 `tests/test_store_x1a.py`에 같은 클래스·시험 이름으로 옮겼다. 결과는 Windows 11, Python 3.11, NTFS(대소문자 비구분) 기준이다.
+실행: `python -m unittest discover -s tests -p test_store_x1a.py`
+
+JSON 기록의 말은 SQLite에서 이렇게 읽는다.
+
+| 원래 기대값 | SQLite에서 확인하는 것 |
+|---|---|
+| 전송 전 기록된 RUNNING·ID 없는 표식 | `runs.state = dispatching`, `dispatch_id` NULL, `command_receipts`에 전송 의도 |
+| UNKNOWN | 응답 없음 `timeout`, 알 수 없는 응답 `lost`, 재시작·가져오기 `reconcile` (모두 활성, 재배정 거부) |
+| ENDED·해결된 행 | `cancelled` (`ended_at` 있음) |
+| BUSY / UNRESOLVED | `DispatchRefused.kind`의 `busy` / `unresolved`, 다른 프로세스가 store를 열고 있으면 `WriterLockedError` |
+| 결과 파일 별칭 | `store.db` 별칭. 같은 파일이면 같은 잠금, 새로 만드는 이름은 거부 |
+
+| 시험 ID | 시험 함수 (`tests/test_store_x1a.py`) | 결과 |
+|---|---|---|
+| `DispatchRecordingTest.test_claim_creation_write_error_blocks_send` | `DispatchRecordingTest.test_claim_creation_write_error_blocks_send` | 통과 |
+| `DispatchRecordingTest.test_required_update_error_blocks_send` | `DispatchRecordingTest.test_required_update_error_blocks_send` | 통과 |
+| `DispatchRecordingTest.test_atomic_file_replace_error_blocks_send` | `DispatchRecordingTest.test_atomic_file_replace_error_blocks_send` | 통과 |
+| `DispatchRecordingTest.test_fsync_error_blocks_send` | `DispatchRecordingTest.test_fsync_error_blocks_send` | 통과 |
+| `DispatchRecordingTest.test_handoff_lock_contention_blocks_send` | `DispatchRecordingTest.test_handoff_lock_contention_blocks_send` | 통과 |
+| `DispatchRecordingTest.test_corrupt_record_is_not_replaced` | `DispatchRecordingTest.test_corrupt_record_is_not_replaced` | 통과 |
+| `DispatchRecordingTest.test_missing_attempt_is_not_recreated_by_start` | `DispatchRecordingTest.test_missing_attempt_is_not_recreated_by_start` | 통과 |
+| `DispatchRecordingTest.test_inaccessible_record_blocks_send` | `DispatchRecordingTest.test_inaccessible_record_blocks_send` | 통과 |
+| `DispatchRecordingTest.test_unconfirmed_write_blocks_send_even_when_file_was_replaced` | `DispatchRecordingTest.test_unconfirmed_write_blocks_send_even_when_file_was_replaced` | 통과 |
+| `DispatchRecordingTest.test_write_that_cannot_be_read_back_blocks_send` | `DispatchRecordingTest.test_write_that_cannot_be_read_back_blocks_send` | 통과 |
+| `DispatchRecordingTest.test_released_claim_cannot_send` | `DispatchRecordingTest.test_released_claim_cannot_send` | 통과 |
+| `DispatchRecordingTest.test_same_task_has_one_active_sender` | `DispatchRecordingTest.test_same_task_has_one_active_sender` | 통과 |
+| `DispatchRecordingTest.test_post_send_write_failure_leaves_unknown_without_replay` | `DispatchRecordingTest.test_post_send_write_failure_leaves_unknown_without_replay` | 통과 |
+| `DispatchRecordingTest.test_timeout_keeps_reassignment_blocked_without_a_synthetic_id` | `DispatchRecordingTest.test_timeout_keeps_reassignment_blocked_without_a_synthetic_id` | 통과 |
+| `ObservationOrderingTest.test_late_running_failed_and_duplicate_exit_do_not_replace_exit` | `ObservationOrderingTest.test_late_running_failed_and_duplicate_exit_do_not_replace_exit` | 통과 |
+| `ObservationOrderingTest.test_same_second_newer_response_wins_without_comparing_text_or_clock` | `ObservationOrderingTest.test_same_second_newer_response_wins_without_comparing_text_or_clock` | 통과 |
+| `ObservationOrderingTest.test_newer_request_still_wins_when_older_response_commits_first` | `ObservationOrderingTest.test_newer_request_still_wins_when_older_response_commits_first` | 통과 |
+| `ObservationOrderingTest.test_clock_rollback_does_not_change_request_order` | `ObservationOrderingTest.test_clock_rollback_does_not_change_request_order` | 통과 |
+| `ObservationOrderingTest.test_old_attempt_is_ignored_and_new_attempt_can_be_running` | `ObservationOrderingTest.test_old_attempt_is_ignored_and_new_attempt_can_be_running` | 통과 |
+| `ObservationOrderingTest.test_claim_close_preserves_exit_that_was_observed_before_close` | `ObservationOrderingTest.test_claim_close_preserves_exit_that_was_observed_before_close` | 통과 |
+| `ObservationOrderingTest.test_newer_query_failure_keeps_last_observation_and_blocks_reclaim` | `ObservationOrderingTest.test_newer_query_failure_keeps_last_observation_and_blocks_reclaim` | 통과 |
+| `StoreIdentityTest.test_relative_absolute_case_separators_and_missing_legacy_name` | `StoreIdentityTest.test_relative_absolute_case_separators_and_missing_legacy_name` | 통과 |
+| `StoreIdentityTest.test_first_results_write_keeps_existing_execution_history` | `StoreIdentityTest.test_first_results_write_keeps_existing_execution_history` | 통과 |
+| `StoreIdentityTest.test_file_symlink` | `StoreIdentityTest.test_file_symlink` | SKIP (이 PC에 symlink 생성 권한 없음) |
+| `StoreIdentityTest.test_existing_directory_symlink_without_creation_privilege` | `StoreIdentityTest.test_existing_directory_symlink_without_creation_privilege` | 통과 |
+| `StoreIdentityTest.test_directory_junction` | `StoreIdentityTest.test_directory_junction` | 통과 |
+| `StoreIdentityTest.test_hardlinks_refused_before_start` | `StoreIdentityTest.test_hardlinks_refused_before_start` | 통과 |
+| `StoreIdentityTest.test_linked_git_worktrees_with_distinct_execution_stores` | `StoreIdentityTest.test_linked_git_worktrees_with_distinct_execution_stores` | 통과 |
+| `LifecycleAndDisclosureTest.test_legacy_record_is_readable_and_needs_fresh_exit_evidence` | `LifecycleAndDisclosureTest.test_legacy_record_is_readable_and_needs_fresh_exit_evidence` | 통과 |
+| `LifecycleAndDisclosureTest.test_proof_is_bound_to_attempt_dispatch_and_orca_run` | `LifecycleAndDisclosureTest.test_proof_is_bound_to_attempt_dispatch_and_orca_run` | 통과 |
+| `LifecycleAndDisclosureTest.test_incomplete_exit_is_unknown_and_retains_claim` | `LifecycleAndDisclosureTest.test_incomplete_exit_is_unknown_and_retains_claim` | 통과 |
+| `LifecycleAndDisclosureTest.test_terminal_proof_precedes_newer_nonterminal_for_same_generation` | `LifecycleAndDisclosureTest.test_terminal_proof_precedes_newer_nonterminal_for_same_generation` | 통과 |
+| `LifecycleAndDisclosureTest.test_multitask_query_reserves_at_each_read` | `LifecycleAndDisclosureTest.test_multitask_query_reserves_at_each_read` | 통과 |
+| `LifecycleAndDisclosureTest.test_worker_errors_stay_out_of_entire_public_snapshot` | `LifecycleAndDisclosureTest.test_worker_errors_stay_out_of_entire_public_snapshot` | 통과 |
+| `StoredFlowMessageTest.test_flow_status_written_by_2d21f27_stays_local` | `StoredFlowMessageTest.test_flow_status_written_by_2d21f27_stays_local` | 통과 |
+| `StoredFlowMessageTest.test_every_record_stop_kind_is_fixed_text` | `StoredFlowMessageTest.test_every_record_stop_kind_is_fixed_text` | 통과 |
+| `StoredFlowMessageTest.test_local_verification_stops_keep_their_message` | `StoredFlowMessageTest.test_local_verification_stops_keep_their_message` | 통과 |
+| `StoredFlowMessageTest.test_stops_written_by_this_build` | `StoredFlowMessageTest.test_stops_written_by_this_build` | 통과 |
+| `ExtensionCaseSemanticsTest.test_alias_resolves_to_the_stored_spelling` | `ExtensionCaseSemanticsTest.test_alias_resolves_to_the_stored_spelling` | 통과 |
+| `ExtensionCaseSemanticsTest.test_missing_results_file_takes_only_the_plain_spelling` | `ExtensionCaseSemanticsTest.test_missing_results_file_takes_only_the_plain_spelling` | 통과 |
+| `NativeIdentityTest.test_extension_case_alias` | `NativeIdentityTest.test_extension_case_alias` | 통과 (대소문자 비구분 NTFS 분기) |
+| `NativeIdentityTest.test_unicode_normalization_alias` | `NativeIdentityTest.test_unicode_normalization_alias` | 통과 (NFC·NFD가 다른 파일인 분기) |
+| `NativeIdentityTest.test_extension_case_race_starts_at_most_once_for_the_task` | `NativeIdentityTest.test_extension_case_race_starts_at_most_once_for_the_task` | 통과 |
+| `RenameSafetyTest.test_distinct_sibling_unknown_preserves_unresolved_history` | `RenameSafetyTest.test_distinct_sibling_unknown_preserves_unresolved_history` | 통과 |
+| `RenameSafetyTest.test_distinct_sibling_running_then_confirmed_exit` | `RenameSafetyTest.test_distinct_sibling_running_then_confirmed_exit` | 통과 |
+| `RenameSafetyTest.test_case_alias_of_legacy_record_is_discovered` | `RenameSafetyTest.test_case_alias_of_legacy_record_is_discovered` | 통과 |
+| `RenameSafetyTest.test_arbitrary_rename_unknown` | `RenameSafetyTest.test_arbitrary_rename_unknown` | 통과 |
+| `RenameSafetyTest.test_case_only_rename_running` | `RenameSafetyTest.test_case_only_rename_running` | 통과 |
+| `RenameSafetyTest.test_recreation_after_removal` | `RenameSafetyTest.test_recreation_after_removal` | 통과 |
+| `RenameSafetyTest.test_atomic_replacement` | `RenameSafetyTest.test_atomic_replacement` | 통과 |
+| `RenameSafetyTest.test_rename_into_another_directory` | `RenameSafetyTest.test_rename_into_another_directory` | 통과 |
+| `RenameSafetyTest.test_multiple_legacy_histories` | `RenameSafetyTest.test_multiple_legacy_histories` | 통과 |
+| `RenameSafetyTest.test_unreadable_legacy_is_preserved` | `RenameSafetyTest.test_unreadable_legacy_is_preserved` | 통과 |
+| `RenameSafetyTest.test_unreadable_foreign_name_stays_local` | `RenameSafetyTest.test_unreadable_foreign_name_stays_local` | 통과 |
+| `RenameSafetyTest.test_rename_cannot_hide_history_behind_invalid_git_marker` | `RenameSafetyTest.test_rename_cannot_hide_history_behind_invalid_git_marker` | 통과 |
+| `RenameSafetyTest.test_external_local_claim_remains_visible_to_worker` | `RenameSafetyTest.test_external_local_claim_remains_visible_to_worker` | 통과 |
+| `RenameSafetyTest.test_confirmed_exit_allows_new_name` | `RenameSafetyTest.test_confirmed_exit_allows_new_name` | 통과 |
+| `RenameSafetyTest.test_other_task_and_repository_can_start` | `RenameSafetyTest.test_other_task_and_repository_can_start` | 통과 |
+| `RenameSafetyTest.test_rename_while_owner_sending` | `RenameSafetyTest.test_rename_while_owner_sending` | 통과 |
+| IND-01 | `IndependentCounterexampleTest.test_ind_01_retargeted_junction_does_not_move_an_open_claim` | 통과 (Windows 전용) |
+| IND-01 | `IndependentCounterexampleTest.test_ind_01_folder_replaced_during_a_claim_cannot_take_the_start` | 통과 (Windows 분기: 열린 store가 있는 폴더는 OS가 이름 변경을 거부) |
+| IND-01 | `IndependentCounterexampleTest.test_ind_01_folder_replaced_between_check_and_lock_is_refused` | 통과 |
+| IND-02 | `IndependentCounterexampleTest.test_ind_02_live_owner_is_found_through_any_spelling_of_its_record` | 통과 |
+| IND-02 | `IndependentCounterexampleTest.test_ind_02_store_lock_is_shared_by_case_variants` | 통과 |
+
+- **IND-01** (claim 도중 경로·junction이 다른 폴더로 바뀌어 2회 시작): writer는 열 때 폴더·DB·잠금 파일의 파일 ID를 기억하고 쓰기마다 비교한다.
+- **IND-02** (접미사 대소문자가 다른 기록에서 소유자 잠금을 못 찾음): 접미사를 대소문자와 무관하게 떼어 같은 잠금 파일을 찾는다.
+- 남은 확인: 구분형 볼륨(Linux, macOS APFS, Windows 구분형 폴더) 분기, Windows 파일 symlink, 전원 손실, 독립 검수.
+  위 표의 통과는 작성자 실행 결과이며 `ab78ace` 후보의 판정을 바꾸지 않는다.
+
 ## 미해결 경계와 판정 근거
 
 경로는 후보의 `docs/core-reliability/` 기준이다. 원판 `x1a/` 두 문서에서 NOT RUN·BLOCKED라는 명시적 판정은 확인 못 함. 후속 라운드 기록과 현재 브랜치의 독립 검수 요약을 따로 표시했다.

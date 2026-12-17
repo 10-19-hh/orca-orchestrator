@@ -21,6 +21,10 @@ venv/
 *.approval.json
 *.handoff.json
 *.run-*.lock
+# Test fixtures of these kinds are source files
+!tests/fixtures/**/*.flow.json
+!tests/fixtures/**/*.approval.json
+!tests/fixtures/**/*.handoff.json
 
 # Worker HANDOFF files left by the supervised loop (python -m orca_orchestrator.loop)
 .orca-loop/

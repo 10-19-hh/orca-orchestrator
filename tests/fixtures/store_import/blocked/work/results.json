@@ -1,0 +1,16 @@
+{
+  "schema": "orca-orchestrator/verification-results@1",
+  "results": [
+    {
+      "task": "T-1",
+      "check": "unit-tests",
+      "outcome": "failed",
+      "exit_code": 1,
+      "evidence": "FAILED (failures=1)",
+      "check_digest": "9f8e7d6c5b4a3921",
+      "source_digest": "7e8f9a0b1c2d3e4f",
+      "git_head": "2a1b0c9d8e7f6a5b4c3d1f0c2a9d8e7b6c5d4e3f",
+      "git_dirty": false
+    }
+  ]
+}

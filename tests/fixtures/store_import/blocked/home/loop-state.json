@@ -1,0 +1,74 @@
+{
+  "schema": "orca-orchestrator/loop-state@1",
+  "session": {
+    "session_id": "ls-bb000002",
+    "approved_at": "2026-12-15T09:00:00Z",
+    "note": "",
+    "provider": "claude",
+    "plan": "@WORK@/plan.json",
+    "results": "@WORK@/results.json",
+    "repo": "@WORK@/repo",
+    "max_tasks": 3,
+    "max_minutes": 240,
+    "ended_at": null,
+    "end_reason": null
+  },
+  "phase": "blocked",
+  "task": "T-1",
+  "round": 2,
+  "round_id": "r-1b1b1b1b",
+  "attempt": "a-20261215T111500Z-0b0003",
+  "dispatch_id": "ctx_0102",
+  "orca_run": "run_0102",
+  "dispatched_at": "2026-12-15T11:15:00Z",
+  "base_sha": "1f0c2a9d8e7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d",
+  "handoff_file": ".orca-loop/handoff/T-1-r-1b1b1b1b.json",
+  "handoff_seen_at": "2026-12-15T11:30:00Z",
+  "failures": [
+    "unit-tests: FAILED (errors=2)",
+    "unit-tests: FAILED (failures=1)"
+  ],
+  "tasks_started": [
+    "T-1"
+  ],
+  "approved": [],
+  "message": "T-1: 보완 1회 뒤에도 검증 실패 · 사람 확인 필요",
+  "updated_at": "2026-12-15T11:31:01Z",
+  "events": [
+    {
+      "at": "2026-12-15T11:00:00Z",
+      "kind": "session",
+      "task": null,
+      "round": 0,
+      "text": "세션 승인 · 작업 3개 · 240분 · "
+    },
+    {
+      "at": "2026-12-15T11:00:00Z",
+      "kind": "dispatch",
+      "task": "T-1",
+      "round": 1,
+      "text": "worker-start 전송 (작업 지시)"
+    },
+    {
+      "at": "2026-12-15T11:11:00Z",
+      "kind": "failed",
+      "task": "T-1",
+      "round": 1,
+      "text": "unit-tests: FAILED (errors=2)"
+    },
+    {
+      "at": "2026-12-15T11:15:00Z",
+      "kind": "dispatch",
+      "task": "T-1",
+      "round": 2,
+      "text": "worker-start 전송 (보완 지시)"
+    },
+    {
+      "at": "2026-12-15T11:31:01Z",
+      "kind": "blocked",
+      "task": "T-1",
+      "round": 2,
+      "text": "T-1: 보완 1회 뒤에도 검증 실패 · 사람 확인 필요"
+    }
+  ]
+}

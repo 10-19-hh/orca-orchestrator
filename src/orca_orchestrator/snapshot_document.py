@@ -209,6 +209,15 @@ def _tasks(board: TaskBoard, source: str) -> dict[str, Any]:
     )
 
 
+# A stop that reports an execution record can repeat text a Worker or Orca produced (flow files keep
+# it until the next run), so the document says only what kind of stop it was (X1-A N01). The stored
+# message stays in the local file.
+_RECORD_STOP_TEXT = {
+    "unresolved": "이전 실행의 종료를 확인하지 못해 시작하지 않음 · recovery 참조",
+    "busy": "다른 세션이 실행 중이어서 시작하지 않음 · recovery 참조",
+}
+
+
 def _flow(board: TaskBoard, source: str) -> dict[str, Any]:
     status = board.flow
     doc = None
@@ -219,7 +228,8 @@ def _flow(board: TaskBoard, source: str) -> dict[str, Any]:
             "updated_at": status.updated_at,
             "current": ({"task_id": status.current[0], "check_id": status.current[1],
                          "started_at": status.current[2]} if status.current else None),
-            "last": ({"kind": last.kind.value, "message": last.message, "at": last.at,
+            "last": ({"kind": last.kind.value, "message": _RECORD_STOP_TEXT.get(last.kind.value, last.message),
+                      "at": last.at,
                       "task_id": last.task_id, "check_id": last.check_id} if last else None),
             "verified": list(status.verified),
         }
@@ -266,7 +276,8 @@ def _review(board: TaskBoard, source: str) -> dict[str, Any]:
         tasks=[{"task_id": t.task_id, "changes": [_change(c) for c in t.changes],
                 "protected": [_change(c) for c in t.protected]} for t in review.tasks],
         unlinked=[_change(c) for c in review.unlinked],
-        blockers=[{"kind": b.kind.value, "subject": b.subject, "text": b.text} for b in review.blockers],
+        blockers=[{"kind": b.kind.value, "subject": b.subject, "text": _blocker_text(b, board)}
+                  for b in review.blockers],
         results_current=current,
         results_recorded=recorded,
         record=({"decision": record.decision.value, "at": record.at, "note": record.note,
@@ -292,6 +303,35 @@ def _run_doc(r) -> dict[str, Any]:
             "observed_state": r.observed_state, "observed_at": r.observed_at}
 
 
+# What this program itself writes about a Worker that started; any other reason may quote an error.
+_STARTED_REASONS = frozenset(f"worker 시작됨 (ready{mode}) · 종료 미확인" for mode in ("", " · terminal", " · chat"))
+
+
+def _public_reason(a) -> str | None:
+    if a.reason is None or _executor_kind(a.executor) != "worker" or a.reason in _STARTED_REASONS:
+        return a.reason
+    if a.last_run is not None and _value(a.last_run.end) == "not_started":
+        return "Worker를 시작하지 못함 · 자세한 내용은 로컬 실행 기록"
+    return "Worker 실행 결과 확인 필요 · 자세한 내용은 로컬 실행 기록"
+
+
+def _task_reason(t) -> str:
+    return _public_reason(t.attempt) if t.attempt is not None and t.reason == t.attempt.reason else t.reason
+
+
+def _blocker_text(b, board: TaskBoard) -> str:
+    """A review blocker about a run repeats the reason the recovery section gives."""
+
+    tasks = board.resume.tasks if b.kind.value == "run" and board.resume is not None else ()
+    task = next((t for t in tasks if t.task_id == b.subject), None)
+    return b.text.replace(task.reason, _task_reason(task)) if task is not None and task.reason else b.text
+
+
+def _recovery_task(t) -> dict[str, Any]:
+    return {"task_id": t.task_id, "state": t.state.value, "reason": _task_reason(t), "next_action": t.next_action,
+            "since": list(t.since), "attempt": _attempt(t.attempt)}
+
+
 def _attempt(a) -> dict[str, Any] | None:
     if a is None:
         return None
@@ -306,7 +346,7 @@ def _attempt(a) -> dict[str, Any] | None:
         "runs": [_run_doc(r) for r in a.runs],
         "done": list(a.done),
         "remaining": list(a.remaining),
-        "reason": a.reason,
+        "reason": _public_reason(a),
         "resolved": a.resolved,
     }
 
@@ -320,8 +360,7 @@ def _recovery(board: TaskBoard, source: str) -> dict[str, Any]:
         source, INFERRED, UNAVAILABLE if resume.error else AVAILABLE,
         next_task=resume.next_task,
         error=resume.error,
-        tasks=[{"task_id": t.task_id, "state": t.state.value, "reason": t.reason, "next_action": t.next_action,
-                "since": list(t.since), "attempt": _attempt(t.attempt)} for t in resume.tasks],
+        tasks=[_recovery_task(t) for t in resume.tasks],
     )
 
 

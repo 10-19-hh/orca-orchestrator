@@ -53,6 +53,7 @@ class WorkerHandoff:
     summary: str
     tests: tuple[str, ...]
     next: str
+    model: str | None = None
 
 
 class HandoffInvalid(ValueError):
@@ -98,7 +99,7 @@ def parse_worker_handoff(data: Any, task_id: str, round_id: str) -> WorkerHandof
                          tuple(tests), data["next"].strip())
 
 
-def read_worker_handoff(path: Path, task_id: str, round_id: str) -> WorkerHandoff | None:
+def read_worker_handoff(path: Path, task_id: str, round_id: str, *, cross=False) -> WorkerHandoff | None:
     """None while the file does not exist; HandoffInvalid when it exists but cannot be used."""
 
     try:
@@ -113,4 +114,13 @@ def read_worker_handoff(path: Path, task_id: str, round_id: str) -> WorkerHandof
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, ValueError) as exc:
         raise HandoffInvalid(f"JSON으로 읽을 수 없음 ({type(exc).__name__})") from None
+    if cross:
+        from dataclasses import replace
+        from .cross_review import model_id
+        if not isinstance(data, dict) or data.get("schema") != "orca-orchestrator/worker-handoff@2":
+            raise HandoffInvalid("교차 리뷰에는 모델을 기록한 worker-handoff@2 필요")
+        data["schema"] = WORKER_HANDOFF_SCHEMA
+        model = data.pop("model", None)
+        worker = parse_worker_handoff(data, task_id, round_id)
+        return replace(worker, model=model_id(model) if worker.status is HandoffStatus.DONE else None)
     return parse_worker_handoff(data, task_id, round_id)
