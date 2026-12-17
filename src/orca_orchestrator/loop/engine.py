@@ -69,7 +69,8 @@ from ..tasks.verification import (
     load_plan,
     verify,
 )
-from ..tasks.worker_runs import WORKER_CHECK, Send, WorkerProbe, record_worker_start, worker_executor
+from ..tasks.worker_runs import WORKER_CHECK, Send, WorkerProbe, record_worker_start
+from .providers import ADAPTERS
 from . import gate, scheduler
 from .instructions import build_instruction
 from .state import (
@@ -83,7 +84,7 @@ from .state import (
     StateError,
     select_backend,
 )
-from .worker_handoff import HANDOFF_DIR, HandoffInvalid, HandoffStatus, handoff_relpath, read_worker_handoff
+from .worker_handoff import HANDOFF_DIR, HandoffInvalid, HandoffStatus, read_worker_handoff
 
 DEFAULT_POLL_SECONDS = 15.0
 DEFAULT_WORKER_TIMEOUT_MINUTES = 90
@@ -398,13 +399,15 @@ class Loop:
                 self._end_session(st, "Provider 대기 또는 재시도 상한 도달")
                 return False
             st.retries += 1
-        statuses = scheduler.states(self._runs.store, session, now)
-        if statuses[session.provider].state != "AVAILABLE":
+        statuses = scheduler.states(self._runs.store, session, now, self.home)
+        selected = scheduler.choose(statuses)
+        if selected is None:
             st.waiting_since = st.waiting_since or iso(now)
             st.round = round_no
             self._human(st, scheduler.waiting_phase(statuses),
                         scheduler.describe(statuses) + " · 관측 확인 후 loop run")
             return False
+        session.provider = selected
         st.waiting_since, st.retries = None, 0
         st.message = None
         return True
@@ -464,12 +467,13 @@ class Loop:
                 self._human(st, Phase.RECHECK_REQUIRED, "전송 준비 중 관측 만료 · 다시 확인 후 loop run")
                 return
         round_id = f"r-{uuid.uuid4().hex[:8]}"
-        handoff_file = handoff_relpath(task_id, round_id)
+        worker = ADAPTERS[st.session.provider]
+        handoff_file = worker.path(task_id, round_id, ordered=bool(st.session.providers))
         spec = build_instruction(plan, task, round_no=round_no, round_id=round_id, handoff_file=handoff_file,
                                  base_sha=basis.head, failure=failure, registry=registry)
         try:
             claim = claim_task(plan_path, results_path, plan, task_id, (WORKER_CHECK,), repo=repo,
-                               executor=worker_executor(st.session.provider), probe=self._probe())
+                               executor=worker.executor, probe=self._probe())
         except ClaimRefused as exc:
             phase = Phase.RECONCILE if exc.kind == ClaimRefused.UNRESOLVED else Phase.BLOCKED
             self._human(st, phase, exc.message)
@@ -482,7 +486,7 @@ class Loop:
             from ..store.runs import DispatchRefused
 
             try:
-                run_claim = self._runs.claim(task_id, run_id=claim.attempt_id, worker=worker_executor(st.session.provider),
+                run_claim = self._runs.claim(task_id, run_id=claim.attempt_id, worker=worker.executor,
                                              base_sha=basis.head, repo=repo, results=results_path,
                                              show=self.adapter.worker_show)
             except DispatchRefused as exc:
@@ -501,7 +505,7 @@ class Loop:
         if task_id not in st.tasks_started:
             st.tasks_started.append(task_id)
         self._note(st, "dispatch", f"worker-start 전송 ({'보완 지시' if round_no > 1 else '작업 지시'})")
-        request = WorkerStartRequest(spec, st.session.provider, task_title=f"{task_id} {task.title}"[:120])
+        request = worker.request(spec, f"{task_id} {task.title}")
 
         def start() -> WorkerStartReceipt:
             try:

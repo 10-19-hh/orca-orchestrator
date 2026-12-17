@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-from . import usage
+from . import gate, usage
 from .state import Phase, StateError
 
 
@@ -34,11 +34,17 @@ def availability(store, provider, account, now):
 
 
 def providers(session):
-    return [session.provider]
+    return session.providers if session.providers is not None else [session.provider]
 
 
-def states(store, session, now):
-    return {p: availability(store, p, session.account_alias, now) for p in providers(session)}
+def states(store, session, now, home):
+    confirmations = gate.read_confirmations(home)
+    return {p: Availability("BILLING_REQUIRED") if gate.billing_problems(confirmations, p)
+            else availability(store, p, session.account_alias, now) for p in providers(session)}
+
+
+def choose(statuses):
+    return next((p for p, status in statuses.items() if status.state == "AVAILABLE"), None)
 
 
 def describe(statuses):
@@ -47,12 +53,17 @@ def describe(statuses):
 
 
 def waiting_phase(statuses):
-    state = next(iter(statuses.values())).state
+    state = next((s.state for s in statuses.values() if s.state != "BILLING_REQUIRED"), "UNKNOWN")
     return {"WAITING_FOR_RESET": Phase.WAITING_FOR_RESET,
             "RECHECK_REQUIRED": Phase.RECHECK_REQUIRED}.get(state, Phase.NEED_USAGE)
 
 
 def validate(session):
+    if session.providers is not None:
+        order = session.providers
+        if (not isinstance(order, list) or not order or session.account_alias is None or
+                any(p not in gate.PROVIDERS for p in order) or len(set(order)) != len(order)):
+            raise StateError("허용 Provider 목록과 계정 별칭을 확인하세요.")
     if session.account_alias is not None:
         for p in providers(session):
             usage.scope(p, session.account_alias)

@@ -84,6 +84,7 @@ class Session:
     account_alias: str | None = None
     max_retries: int = 3
     max_wait_minutes: int = 60
+    providers: list[str] | None = None
 
 
 @dataclass
@@ -129,6 +130,8 @@ def default_home(environ: dict[str, str] | None = None) -> Path:
 def state_document(st: LoopState) -> dict[str, Any]:
     doc = asdict(st)
     doc["phase"] = st.phase.value
+    if st.session and st.session.providers is None:
+        del doc["session"]["providers"]
     if st.waiting_since is None:
         del doc["waiting_since"], doc["retries"]
     if st.session and st.session.account_alias is None:

@@ -80,7 +80,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--tasks", required=True, metavar="PLAN_JSON")
     s.add_argument("--results", required=True, metavar="RESULTS_JSON")
     s.add_argument("--repo", default=".", metavar="DIR", help="대상 worktree 루트 (기본: 현재 폴더)")
-    s.add_argument("--provider", default="claude", choices=gate.PROVIDERS,
+    choice = s.add_mutually_exclusive_group()
+    choice.add_argument("--providers", nargs="+", choices=gate.PROVIDERS, help="배정 순서 (SQLite 전용)")
+    choice.add_argument("--provider", default="claude", choices=gate.PROVIDERS,
                    help="작업을 받을 Worker (기본 claude). 병렬로 돌릴 때는 worktree마다 --home을 따로 둔다")
     s.add_argument("--max-tasks", type=int, default=1, help="이 세션에서 보낼 작업 수 상한 (기본 1)")
     s.add_argument("--max-minutes", type=int, default=120, help="이 세션의 시간 상한 (기본 120분)")
@@ -158,7 +160,7 @@ def print_status(home: Path, *, portable: bool = False) -> int:
         if s.account_alias is not None:
             from ..store import open_store
             with open_store(home / "store.db", readonly=True) as store:
-                print("  " + scheduler.describe(scheduler.states(store, s, datetime.now(timezone.utc))))
+                print("  " + scheduler.describe(scheduler.states(store, s, datetime.now(timezone.utc), home)))
             if st.waiting_since:
                 print(f"  대기 시작 {st.waiting_since} · 재시도 {st.retries}/{s.max_retries} · 최대 {s.max_wait_minutes}분")
     else:
@@ -291,24 +293,36 @@ def main(argv: list[str] | None = None) -> int:
             if (home / "store.db").is_file():
                 if account is None:
                     account = "default"
-            elif account is not None:
+            elif account is not None or args.providers:
                 raise StateError("사용량 스케줄링에는 store.db가 필요합니다.")
             now = datetime.now(timezone.utc)
             session = Session(f"ls-{uuid.uuid4().hex[:8]}", iso(now), args.note, args.provider,
                               str(Path(args.tasks).resolve()), str(Path(args.results).resolve()), str(repo),
                               args.max_tasks, args.max_minutes,
                               account_alias=account, max_retries=args.max_retries, max_wait_minutes=args.max_wait_minutes,
+                              providers=args.providers,
                               checks=str(registry.path) if registry is not None else None)
             scheduler.validate(session)
-            preview = gate.evaluate(home, session, repo=repo, cwd=Path.cwd(), adapter=loop.adapter, tasks_started=0,
-                                    starting_new_task=True, now=now)
-            if not preview.open:
+            preview = None
+            if args.providers:
+                from ..store import open_store
+                with open_store(home / "store.db", readonly=True) as store:
+                    statuses = scheduler.states(store, session, now, home)
+                session.provider = scheduler.choose(statuses) or args.providers[0]
+                print(scheduler.describe(statuses))
+                problems = gate.worktree_problems(gate.read_config(home), repo, Path.cwd())
+                if problems:
+                    raise StateError(' · '.join(problems))
+            if not args.providers or scheduler.choose(statuses):
+                preview = gate.evaluate(home, session, repo=repo, cwd=Path.cwd(), adapter=loop.adapter, tasks_started=0,
+                                        starting_new_task=True, now=now)
+            if preview is not None and not preview.open:
                 print("전송 조건이 충족되지 않아 시작하지 않습니다:", file=sys.stderr)
                 for problem in preview.problems:
                     print(f"  - {problem}", file=sys.stderr)
                 return EXIT_REFUSED
             print(f"감독 모드 세션: {repo}")
-            print(f"  Provider {args.provider} · 작업 최대 {args.max_tasks}개 · 최대 {args.max_minutes}분")
+            print(f"  Provider {', '.join(scheduler.providers(session))} · 작업 최대 {args.max_tasks}개 · 최대 {args.max_minutes}분")
             if registry is not None:
                 print(f"  추가 검증 명령: {registry.path} · {', '.join(registry.checks)} "
                       "(사람이 승인한 항목만 실행 · 승인 없는 검증이 있는 작업은 보내기 전에 멈춤)")
