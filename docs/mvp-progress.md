@@ -10,3 +10,4 @@ Windows, Python 3.11.9. 각 행은 해당 구현 커밋의 전체 unittest disco
 | M4-2 | `12900bb415` | 879 / 816 / 63 | 342.433초 | 새 SQLite CLI 세션은 별칭 기본 default. 기존 세션·JSON 유지. 대기 후 run 재개, 기본 3회·60분. 초기 명령 안전성 검사 실패를 account_alias로 수정 후 재통과 |
 | M4-3 | `e03c2aa471` | 884 / 821 / 63 | 325.287초 | --providers 목록 순서, Provider별 동일 로컬 별칭. 단일 writer로 순차 배정, 병렬 실행 미지원 |
 | M5 | `afc13d048e` | 893 / 830 / 63 | 348.286초 | --providers 세션에 적용. 모델 ID는 Worker 자기 보고, Agent·모델 모두 달라야 함. 보완은 최초 구현 Provider로 제한. 단일 --provider는 기존 승인 절차 |
+| M6 | `4510c842a2` | 894 / 831 / 63 | 341.251초 | check-plan M6-1 확인. 가짜 Worker, 검증, 승인으로 자식 프로세스 강제 종료 복구 및 중계 0회 확인. 실제 인수는 사용자 실행 |
