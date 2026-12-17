@@ -4,6 +4,7 @@ import multiprocessing
 import unittest
 from pathlib import Path
 
+from orca_orchestrator.loop.engine import LoopRefused
 from orca_orchestrator.loop.state import Phase, select_backend
 from orca_orchestrator.store import open_store
 from test_loop import EXITED, Env, git
@@ -87,7 +88,9 @@ class AcceptanceRehearsal(unittest.TestCase):
             self.assertEqual(st.session.provider, "codex")
             if task == tasks[0]:
                 self.assertEqual(st.candidate["execution"], before.attempt)
-            env.loop().approve("synthetic decision")
+            with self.assertRaisesRegex(LoopRefused, "models-checked"):  # a passing review is not enough
+                env.loop().approve("synthetic decision")
+            env.loop().approve("synthetic decision", "synthetic model check")
         final = env.loop().run(max_steps=40)
         self.assertEqual(final.phase, Phase.DONE, final.message)
         self.assertEqual(final.approved, tasks)

@@ -19,6 +19,7 @@ import tempfile
 import unicodedata
 import unittest
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from unittest import mock
@@ -41,12 +42,21 @@ from orca_orchestrator.tasks.worker_runs import WorkerProbe, observe_runs, recor
 from orca_orchestrator.tui.demo import demo_adapter
 from orca_orchestrator.tui.snapshot import collect_snapshot
 
-from test_workers import NOW, READY, REQUEST, FakeSend, FakeShow, Workspace, chain_plan, obs, reply, send_worker, take
+from test_workers import NOW, READY, REQUEST, FakeSend, FakeShow, Workspace, chain_plan, reply, send_worker, take
+from test_workers import obs as unnamed_obs
 
 LEGACY = Path(__file__).resolve().parent / "fixtures" / "x1a_r3_legacy"
 CANARY = "SYNTH_CANARY_7Q"
 EMPTY = {"schema": RESULTS_SCHEMA, "results": []}
 ARGS = worker_start_args(REQUEST)
+
+
+def obs(*args, **kw):
+    """Like Orca's concise reply, the answer names the Orca Run; one that does not is refused (Review r1)."""
+
+    return replace(unnamed_obs(*args, **kw), run_id=REQUEST.run_id)
+
+
 EXITED = obs("succeeded", "exited")
 LIVE = obs("working", "live")
 BARRIER_SECONDS = 60

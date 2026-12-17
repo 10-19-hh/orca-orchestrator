@@ -17,6 +17,10 @@ from .state import Phase
 from .worker_handoff import HANDOFF_DIR, MAX_HANDOFF_BYTES, HandoffInvalid
 
 SCHEMA = "orca-orchestrator/review-handoff@1"
+MAX_REVIEWS = 2  # per task and session; loop reset does not give them back
+# Orca reports no model for a Worker, so the IDs in the HANDOFF files are all there is. Reports
+# that name one model are refused; reports that name two do not prove that two models ran.
+MODEL_IDENTITY = "self-reported"
 
 
 def canonical(data):
@@ -124,7 +128,8 @@ def read(path, st):
 
 def record(ledger, run_id, candidate, provider, doc):
     """Run, review and requirement links share the state transition's transaction."""
-    body = {"implementation": candidate, "review_provider": provider, "report": doc}
+    body = {"implementation": candidate, "review_provider": provider, "report": doc,
+            "model_identity": MODEL_IDENTITY}
     with ledger.unit() as tx:
         review_id = "review:" + run_id
         tx.execute("INSERT INTO reviews(id,run_id,reviewer,round,verdict,body) VALUES(?,?,?,?,?,?)",
@@ -154,7 +159,11 @@ def recorded_pass(ledger, st):
         return False
 
 
-def approved(ledger, run_id, note, at):
+def approved(ledger, run_id, note, at, candidate, models):
+    """``models``: what the person checked to tell the two models apart."""
     with ledger.unit() as tx:
+        ledger._event(tx, run_id, "models_checked", {
+            "person": models, "identity": MODEL_IDENTITY, "implementation": candidate["models"],
+            "review": tx.query("SELECT reviewer FROM reviews WHERE run_id=?", (run_id,))[0][0]})
         tx.execute("INSERT INTO approvals(id,run_id,kind,decision,decided_by,note,decided_at) "
                    "VALUES(?,?,'cross-review','approved','loop approve',?,?)", ("approval:" + run_id, run_id, note, at))

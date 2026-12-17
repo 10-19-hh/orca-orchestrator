@@ -61,7 +61,7 @@ from orca_orchestrator.tasks.verification import (
     verify,
 )
 
-from support import prefer_direct_git
+from support import first_commit, prefer_direct_git
 
 GIT = shutil.which("git")
 CANARY_NAME = "ORCA_D6_CANARY_TOKEN"
@@ -142,16 +142,19 @@ class Repo:
               "    def test_add(self):\n        self.assertEqual(add(1, 2), 3)\n")
         write(r / ".gitignore", "deps/\n__pycache__/\n")
         write(r / "deps" / ".package-lock.json", '{"lockfileVersion": 3}\n')
-        self.git("init", "-q", "-b", "main")
-        self.git("add", "-A")
-        self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "base")
-        self.git("tag", "base")
+        first_commit(self.root, self.git, self._commit_base)
         self.plan = self.tmp / "plan.json"
         self.results = self.tmp / "results.json"
         self.allow = self.tmp / "checks.json"
         write(self.plan, json.dumps(plan or plan_doc(), ensure_ascii=False))
         self.set_allowlist(*(entries or (scoped("gui-tests", "gui"), scoped("sub-tests", "sub"), integration())),
                            required=required)
+
+    def _commit_base(self):
+        self.git("init", "-q", "-b", "main")
+        self.git("add", "-A")
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "base")
+        self.git("tag", "base")
 
     def git(self, *args):
         subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True)

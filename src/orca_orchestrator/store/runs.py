@@ -123,6 +123,7 @@ class Seen:
     state: str  # running / finishing / exited / unknown
     applied: bool
     reply: WorkerObservation | None = None  # None: no usable reply
+    why: str | None = None  # a reply came but is not about this run
 
 
 @dataclass(frozen=True)
@@ -152,6 +153,18 @@ _PHASES = {WorkerPhase.WORKING: "running", WorkerPhase.FINISHING: "finishing", W
 
 def _dumps(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False)
+
+
+def not_about(run: Run, reply: WorkerObservation) -> str | None:
+    """Why ``reply`` says nothing about ``run``: every ID stored for the run must be in the reply."""
+
+    if reply.dispatch_id != run.dispatch_id:
+        return "worker-show가 다른 실행에 대해 답함"
+    if run.orca_run and reply.run_id is None:
+        return "Orca의 답에 이 실행의 Run ID가 없음"
+    if run.orca_run and reply.run_id != run.orca_run:
+        return "worker-show가 다른 실행에 대해 답함"
+    return None
 
 
 def command_digest(args: list[str]) -> str:
@@ -435,7 +448,8 @@ class RunLedger:
 
         Questions are numbered as they are asked, so neither the clock nor the order in which
         answers arrive matters. Proof of the end wins over any other answer and is never
-        replaced. Nothing is asked about a run without a Dispatch ID.
+        replaced. Nothing is asked about a run without a Dispatch ID. A reply that does not name
+        the run's stored Dispatch and Orca Run (:func:`not_about`) is no reply: it is never proof.
         """
 
         run = self.get(run_id)
@@ -451,13 +465,13 @@ class RunLedger:
             reply, text = None, f"worker-show 조회 실패 ({exc.category})"
         except ValueError:
             reply, text = None, "worker-show 조회 불가"
+        why = None
         if reply is not None:
-            text = reply.text()
-            if reply.dispatch_id != run.dispatch_id or (run.orca_run and reply.run_id
-                                                        and reply.run_id != run.orca_run):
-                reply, text = None, "worker-show가 다른 실행에 대해 답함"
+            text, why = reply.text(), not_about(run, reply)
+            if why is not None:
+                reply, text = None, why
         state = _PHASES[reply.phase()] if reply is not None else "unknown"
-        return Seen(state, self._apply(run, number, state, reply, text), reply)
+        return Seen(state, self._apply(run, number, state, reply, text), reply, why)
 
     def _apply(self, asked: Run, number: int, state: str, reply: WorkerObservation | None, text: str | None) -> bool:
         with self.unit() as tx:
@@ -474,7 +488,8 @@ class RunLedger:
                 last = (old["state"], old["text"], old["observed_at"])
             proof = None
             if state == "exited":
-                proof = _dumps({"run": run.id, "dispatch_id": run.dispatch_id, "orca_run": run.orca_run,
+                proof = _dumps({"run": run.id, "dispatch_id": reply.dispatch_id,
+                                "orca_run": reply.run_id if run.orca_run else None,
                                 "settled": reply.state, "liveness": reply.verdict, "terminal": reply.terminal_state})
             tx.execute(
                 "UPDATE run_observations SET applied_seq = max(applied_seq, ?), state = ?, failed = ?, text = ?, "
@@ -510,11 +525,10 @@ class RunLedger:
             if run.state == "dispatching":
                 why = "worker-start 전송 결과가 기록되지 않음"
             elif why is None and run.state == "running":
-                reply = self.observe(run.id, show).reply
+                seen = self.observe(run.id, show)
+                reply = seen.reply
                 if reply is None:
-                    why = "Orca에서 이 Dispatch를 확인할 수 없음"
-                elif run.orca_run and reply.run_id != run.orca_run:
-                    why = "Orca의 답에 이 실행의 Run ID가 없음"
+                    why = seen.why or "Orca에서 이 Dispatch를 확인할 수 없음"
             if why is None:
                 out.confirmed, out.reply = run, reply
             else:

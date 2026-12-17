@@ -162,7 +162,7 @@ class FakeShow:
 def obs(state, liveness, terminal=None, dispatch="example-dispatch-01"):
     if terminal is None and state in ("succeeded", "failed", "stopped", "abandoned"):
         terminal = "released" if liveness and liveness.startswith("exited") else "reclaimable"
-    return WorkerObservation(dispatch, state, "working", liveness, terminal)
+    return WorkerObservation(dispatch, state, "working", liveness, terminal, run_id="run_0123456789ab")  # as READY
 
 
 def take(ws, task_id="T-1"):

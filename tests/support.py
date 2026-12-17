@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import atexit
+import hashlib
 import json
 import os
 import shutil
+import tempfile
 import unittest
 from pathlib import Path
 from typing import Callable, Sequence
@@ -35,6 +38,34 @@ def prefer_direct_git(test: unittest.TestCase) -> None:
         path = os.environ["PATH"]
         test.addCleanup(os.environ.__setitem__, "PATH", path)
         os.environ["PATH"] = str(direct) + os.pathsep + path
+
+
+_GIT_FOLDERS: dict[str, Path] = {}
+
+
+def first_commit(repo: Path, git: Callable[..., object], build: Callable[[], None]) -> None:
+    """``build()`` makes the first commit of ``repo``; later fixtures with the same files get a copy of its .git.
+
+    Saves the Git processes of one set-up per test. The key is the builder and every file, so another content is
+    built anew, and the refresh fails when the copied index does not match the files.
+    """
+    key = hashlib.sha256(build.__qualname__.encode())
+    for path in sorted(p for p in repo.rglob("*") if p.is_file()):
+        for part in (path.relative_to(repo).as_posix().encode(), path.read_bytes()):
+            key.update(len(part).to_bytes(8, "big") + part)
+    saved = _GIT_FOLDERS.get(key.hexdigest())
+    if saved is not None:
+        shutil.copytree(saved, repo / ".git")
+        git("update-index", "--refresh")
+        return
+    build()
+    if not _GIT_FOLDERS:
+        folder = tempfile.TemporaryDirectory(prefix="orca-git-")
+        atexit.register(folder.cleanup)  # unlike shutil.rmtree, it deletes Git's read-only files on Windows
+        _GIT_FOLDERS[""] = Path(folder.name)
+    saved = _GIT_FOLDERS[""] / key.hexdigest()
+    shutil.copytree(repo / ".git", saved, ignore=shutil.ignore_patterns("hooks"))  # only samples
+    _GIT_FOLDERS[key.hexdigest()] = saved
 
 
 def fixture_result(name: str) -> tuple[int, str, str]:

@@ -96,12 +96,31 @@ class ImportTestCase(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
 
+# What each scenario's folders must hold before anything is compared: a fixture that is missing
+# (``*.approval.json`` and others are ignored by Git) must fail here, not shrink the test.
+REQUIRED = {
+    "approval_pending": {"loop-state", "config", "confirmations", "plan", "results", "handoff", "approval", "flow"},
+    "blocked": {"loop-state", "config", "confirmations", "plan", "results", "handoff"},
+    "reconcile": {"loop-state", "config", "confirmations", "plan", "handoff"},
+}
+
+
 class RoundTripTest(ImportTestCase):
+    def test_approval_document_is_imported_and_exported_whole(self):
+        home, work = self.materialize("approval_pending")
+        original = json.loads((work / "results.approval.json").read_text(encoding="utf-8"))
+        import_home(home)
+        (row,) = self.query(home / "store.db", "SELECT body_json FROM documents WHERE kind = 'approval'")
+        self.assertEqual(json.loads(row["body_json"]), original)
+        export_store(home / "store.db", self.tmp / "out")
+        self.assertEqual(json.loads((self.tmp / "out" / "results.approval.json").read_text(encoding="utf-8")), original)
+
     def test_import_then_export_gives_back_every_file(self):
         for scenario in SCENARIOS:
             with self.subTest(scenario=scenario):
                 home, work = self.materialize(scenario)
                 files = self.source_files(home, work)
+                self.assertEqual(set(files), REQUIRED[scenario])
                 before = self.fingerprints(files)
 
                 result = import_home(home)
@@ -307,6 +326,12 @@ class RefusalTest(ImportTestCase):
         with self.assertRaises(ImportRefused) as caught:
             import_home(home)
         self.assertIn("T-9", str(caught.exception))
+        self.assertFalse((home / "store.db").exists())  # a new store is never published half made
+        self.assertEqual([p.name for p in home.glob("store*") if p.name != "store.db.writer.lock"], [])
+
+        open_store(home / "store.db").close()  # a store that was already there: rolled back, still empty
+        with self.assertRaises(ImportRefused):
+            import_home(home)
         counts = {table: self.query(home / "store.db", f"SELECT count(*) FROM {table}")[0][0] for table in TABLES}
         self.assertEqual(counts, {table: 0 for table in TABLES})
 

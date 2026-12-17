@@ -26,7 +26,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable
 
@@ -47,7 +47,7 @@ from ..tasks.paths import approval_path, flow_status_path, handoff_path
 from ..tasks.review import ApprovalFormatError, parse_approval
 from .errors import ReceiptConflictError, StoreError
 from .exporter import build_documents, canonical
-from .store import Store, Transaction, open_store
+from .store import Store, Transaction, new_store, open_store
 
 IMPORT_SCOPE = "import-store"
 IMPORT_KEY = "loop-home"
@@ -366,6 +366,10 @@ def import_sources(store: Store, home: Path, files: tuple[SourceFile, ...]) -> I
 def import_home(home: Path, store_path: Path | None = None) -> ImportResult:
     """Import ``home`` into ``store_path`` (default ``home/store.db``), holding ``loop.lock``.
 
+    ``home/store.db`` is what makes the loop leave loop-state.json, so a new store appears there
+    only after the whole import committed (``new_store``); a refused import leaves no file. A
+    store that already exists is changed in one transaction.
+
     Raises StateError when a loop process runs (loop.lock held), ImportRefused when the files
     cannot be imported, StoreError (WriterLockedError ...) when the store cannot be opened.
     """
@@ -376,5 +380,9 @@ def import_home(home: Path, store_path: Path | None = None) -> ImportResult:
     store_path = Path(store_path) if store_path is not None else home / STORE_FILE
     with single_writer(home):
         files = read_sources(home)
-        with open_store(store_path) as store:
-            return import_sources(store, home, files)
+        if store_path.exists():
+            with open_store(store_path) as store:
+                return import_sources(store, home, files)
+        with new_store(store_path) as store:
+            result = import_sources(store, home, files)
+        return replace(result, store_path=store_path.resolve())

@@ -81,6 +81,10 @@ def dispatch_of(run_id: str | None) -> str | None:
 Send = Callable[[list[str]], CommandResult]  # argv tail after the Orca executable
 
 
+class SendRefused(Exception):
+    """Raised by a ``Send`` that decided not to send: nothing reached Orca."""
+
+
 def record_worker_start(claim: Claim, request: WorkerStartRequest, send: Send) -> WorkerStartReceipt:
     """Sends one worker-start through ``send`` and records what happened. Never retries."""
 
@@ -92,6 +96,10 @@ def record_worker_start(claim: Claim, request: WorkerStartRequest, send: Send) -
         receipt = WorkerStartReceipt(StartDisposition.UNKNOWN, None, None, error="timeout")
         claim.run_ended(WORKER_CHECK, RunEnd.UNKNOWN,
                         message="worker-start 응답 시간 초과 · Worker 생성 여부 미확인 · 다시 보내지 않음")
+        return receipt
+    except SendRefused as exc:
+        receipt = WorkerStartReceipt(StartDisposition.NOT_STARTED, None, None, error=str(exc))
+        claim.run_ended(WORKER_CHECK, RunEnd.NOT_STARTED, message=receipt.text())
         return receipt
     except CommandLaunchError as exc:
         receipt = WorkerStartReceipt(StartDisposition.NOT_STARTED, None, None, error=str(exc))
@@ -139,7 +147,11 @@ class WorkerProbe:
             return Reading(ProbeState.UNKNOWN, f"worker-show 조회 실패 ({exc.category}) · {UNCONFIRMABLE}", True)
         except ValueError as exc:
             return Reading(ProbeState.UNKNOWN, f"worker-show 조회 불가 ({exc}) · {UNCONFIRMABLE}", True)
-        return Reading(PHASE_TO_PROBE[seen.phase()], seen.text())
+        state = PHASE_TO_PROBE[seen.phase()]
+        if state is ProbeState.EXITED and run.orca_run and seen.run_id != run.orca_run:
+            # an end has to name the Run, as in RunLedger.observe; "still running" without it blocks either way
+            return Reading(ProbeState.UNKNOWN, f"worker-show 응답의 Orca Run ID가 없거나 다름 · {UNCONFIRMABLE}", True)
+        return Reading(state, seen.text())
 
     def status(self, attempt: Attempt, run: CheckRun | None) -> ProbeState:
         if run is None or not is_worker_run(run.run_id):

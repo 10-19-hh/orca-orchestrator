@@ -121,7 +121,7 @@ class CrossReviewTest(unittest.TestCase):
     def test_approval_stale_after_edit(self):
         env, st = self.run_session()
         self.assertEqual(st.phase, Phase.APPROVAL_PENDING, st.message)
-        env.loop().approve("ok")
+        env.loop().approve("ok", "두 터미널의 모델 표시 확인")
         with open_store(env.home / "store.db", readonly=True) as store:
             self.assertEqual(store.query("SELECT decision FROM approvals")[0][0], "approved")
         (env.repo / "src/app.py").write_text("changed = True", encoding="utf-8")
@@ -145,5 +145,5 @@ class CrossReviewTest(unittest.TestCase):
         self.assertEqual(st.phase, Phase.APPROVAL_PENDING)
         with open_store(env.home / "store.db") as store, store.write() as tx:
             tx.execute("UPDATE reviews SET body='{}'")
-        with self.assertRaises(LoopRefused):
-            env.loop().approve("no")
+        with self.assertRaisesRegex(LoopRefused, "통과 기록 없음"):
+            env.loop().approve("no", "두 터미널의 모델 표시 확인")

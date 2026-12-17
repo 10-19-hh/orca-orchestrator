@@ -36,7 +36,7 @@ from orca_orchestrator.tasks.contract import PLAN_SCHEMA, parse_plan
 from orca_orchestrator.tasks.handoff import read_attempts
 from orca_orchestrator.tasks.verification import verify
 
-from support import BOUND_ENV, FAKE_CLI, fixture_result, prefer_direct_git
+from support import BOUND_ENV, FAKE_CLI, first_commit, fixture_result, prefer_direct_git
 from test_verify import FAIL_STDERR, OK_STDERR, PYTHON, FakeVerifyRunner
 
 T0 = datetime(2026, 12, 14, 7, 0, 0, tzinfo=timezone.utc)
@@ -179,9 +179,7 @@ class Env:
         (self.repo / "tests").mkdir()
         (self.repo / "src" / "app.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
         (self.repo / "tests" / "test_app.py").write_text("import unittest\n", encoding="utf-8")
-        git(self.repo, "init", "-q")
-        git(self.repo, "add", "-A")
-        git(self.repo, "commit", "-qm", "init")
+        first_commit(self.repo, lambda *args: git(self.repo, *args), self._commit)
         self.base = git(self.repo, "rev-parse", "HEAD")
         self.plan, self.results = files / "plan.json", files / "results.json"
         self.plan.write_text(json.dumps(plan_doc(self.base, protected)), encoding="utf-8")
@@ -197,6 +195,11 @@ class Env:
         if confirm:
             gate.record_confirmation(self.home, gate.BillingConfirmation("claude", True, True, True, iso(T0), "test"))
         self.max_tasks = max_tasks
+
+    def _commit(self):
+        git(self.repo, "init", "-q")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "init")
 
     def loop(self, **kw):
         defaults = dict(cwd=self.repo, environ=self.adapter.environ, now=self.clock.now, sleep=self.clock.sleep,

@@ -24,10 +24,11 @@ mode (``WorkDispatcher``, preflight) the gate stays closed.
 from __future__ import annotations
 
 import os
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Iterator, Mapping
 
 from ..orca.adapter import PINNED_ORCA_VERSIONS, OrcaCliAdapter, RuntimeStatus
 from ..orca.dispatch import (
@@ -40,6 +41,7 @@ from ..orca.dispatch import (
     Reason,
 )
 from ..orca.errors import OrcaAdapterError
+from ..tasks.locks import LockTimeout, exclusive
 from ..tasks.verification import write_json
 from .state import CONFIG_FILE, CONFIRMATIONS_FILE, Session, StateError, read_json_file
 
@@ -47,6 +49,7 @@ CONFIG_SCHEMA = "orca-orchestrator/loop-config@1"
 CONFIRMATIONS_SCHEMA = "orca-orchestrator/loop-confirmations@1"
 PROVIDERS = ("claude", "codex")  # Orca worker-start --agent values the loop may use
 REPLACED_REASONS = frozenset({Reason.WORKER_DISPATCH_CONTRACT_UNVERIFIED})
+SETTINGS_LOCK_SECONDS = 10.0
 
 
 @dataclass(frozen=True)
@@ -89,21 +92,35 @@ def write_config(home: Path, config: LoopConfig) -> None:
                                     "orca_versions": list(config.orca_versions)})
 
 
+@contextmanager
+def _changing(home: Path, name: str) -> Iterator[None]:
+    """Held from reading a settings file to replacing it, so two commands cannot undo each other."""
+
+    home.mkdir(parents=True, exist_ok=True)
+    try:
+        with exclusive(home / f"{name}.lock", SETTINGS_LOCK_SECONDS):
+            yield
+    except LockTimeout:
+        raise StateError(f"다른 명령이 {name}을(를) 바꾸는 중이어서 기록하지 않음") from None
+
+
 def allow_worktree(home: Path, path: Path) -> LoopConfig:
-    config = read_config(home)
-    resolved = str(Path(path).resolve())
-    if _norm(resolved) not in {_norm(p) for p in config.allowed_worktrees}:
-        config = LoopConfig((*config.allowed_worktrees, resolved), config.orca_versions)
-        write_config(home, config)
-    return config
+    with _changing(home, CONFIG_FILE):
+        config = read_config(home)
+        resolved = str(Path(path).resolve())
+        if _norm(resolved) not in {_norm(p) for p in config.allowed_worktrees}:
+            config = LoopConfig((*config.allowed_worktrees, resolved), config.orca_versions)
+            write_config(home, config)
+        return config
 
 
 def allow_orca_version(home: Path, version: str) -> LoopConfig:
-    config = read_config(home)
-    if version not in config.orca_versions:
-        config = LoopConfig(config.allowed_worktrees, (*config.orca_versions, version))
-        write_config(home, config)
-    return config
+    with _changing(home, CONFIG_FILE):
+        config = read_config(home)
+        if version not in config.orca_versions:
+            config = LoopConfig(config.allowed_worktrees, (*config.orca_versions, version))
+            write_config(home, config)
+        return config
 
 
 def read_confirmations(home: Path) -> dict[str, BillingConfirmation]:
@@ -122,13 +139,13 @@ def read_confirmations(home: Path) -> dict[str, BillingConfirmation]:
 
 
 def record_confirmation(home: Path, c: BillingConfirmation) -> None:
-    current = read_confirmations(home)
-    current[c.provider] = c
-    home.mkdir(parents=True, exist_ok=True)
-    write_json(home / CONFIRMATIONS_FILE, {"schema": CONFIRMATIONS_SCHEMA, "providers": {
-        k: {"subscription_login": v.subscription_login, "extra_usage_off": v.extra_usage_off,
-            "auto_recharge_off": v.auto_recharge_off, "confirmed_at": v.confirmed_at, "note": v.note}
-        for k, v in current.items()}})
+    with _changing(home, CONFIRMATIONS_FILE):
+        current = read_confirmations(home)
+        current[c.provider] = c
+        write_json(home / CONFIRMATIONS_FILE, {"schema": CONFIRMATIONS_SCHEMA, "providers": {
+            k: {"subscription_login": v.subscription_login, "extra_usage_off": v.extra_usage_off,
+                "auto_recharge_off": v.auto_recharge_off, "confirmed_at": v.confirmed_at, "note": v.note}
+            for k, v in current.items()}})
 
 
 def _parse_iso(text: str) -> datetime:

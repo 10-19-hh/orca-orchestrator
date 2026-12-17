@@ -99,6 +99,9 @@ def build_parser() -> argparse.ArgumentParser:
                      help="loop 상태(orca-orchestrator/loop-state@1; loop-state.json 또는 store.db)를 JSON 하나로 출력")
     ap = sub.add_parser("approve", help="승인 대기 작업을 승인하고 다음 작업으로")
     ap.add_argument("--note", default="")
+    ap.add_argument("--models-checked", default="", metavar="TEXT",
+                    help="교차 리뷰 세션에서 필수: 구현·리뷰 Worker의 실제 모델이 다름을 어떻게 확인했는지 "
+                         "(HANDOFF의 모델 ID는 자기 보고)")
     ap.add_argument("--no-run", action="store_true", help="승인만 기록하고 루프는 이어서 돌리지 않음")
     r = sub.add_parser("reset", help="blocked·reconcile 상태를 확인했다고 기록하고 대기 상태로")
     r.add_argument("--note", required=True, help="무엇을 확인했는지 (예: Orca에서 Worker 종료 확인)")
@@ -129,7 +132,8 @@ def finish(st) -> int:
     if st.message:
         print(st.message)
     if st.phase is Phase.APPROVAL_PENDING:
-        print("다음: 변경을 확인한 뒤 python -m orca_orchestrator.loop approve --note \"...\"")
+        models = " --models-checked \"...\"" if st.session and st.session.providers else ""
+        print(f"다음: 변경을 확인한 뒤 python -m orca_orchestrator.loop approve --note \"...\"{models}")
     elif st.phase in (Phase.BLOCKED, Phase.RECONCILE):
         print("다음: 원인을 확인한 뒤 python -m orca_orchestrator.loop reset --note \"...\" 후 run")
     return EXIT_OK if st.phase in (Phase.APPROVAL_PENDING, Phase.DONE) else EXIT_HUMAN
@@ -300,7 +304,8 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"검증 명령 목록을 쓸 수 없어 시작하지 않습니다: {exc.message}", file=sys.stderr)
                     return EXIT_REFUSED
             account = args.account
-            if (home / "store.db").is_file():
+            kind = select_backend(home).kind
+            if kind == "store":
                 if account is None:
                     account = "default"
             elif account is not None or args.providers:
@@ -344,12 +349,12 @@ def main(argv: list[str] | None = None) -> int:
                 if answer.strip().lower() != "yes":
                     print("승인하지 않아 시작하지 않습니다.")
                     return EXIT_REFUSED
-            loop.start(session)
+            loop.start(session, approved_on=kind)
             return finish(loop.run())
         if args.command == "run":
             return finish(loop.run())
         if args.command == "approve":
-            st = loop.approve(args.note)
+            st = loop.approve(args.note, args.models_checked)
             print("승인 기록함.")
             return finish(st) if args.no_run else finish(loop.run())
         if args.command == "reset":

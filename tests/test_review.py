@@ -37,7 +37,7 @@ from orca_orchestrator.tasks.review import (
 from orca_orchestrator.tasks.verification import VerificationNotCompleted, verify
 from orca_orchestrator.tui import render as r
 
-from support import prefer_direct_git
+from support import first_commit, prefer_direct_git
 from test_verify import FAIL_STDERR, NOW, OK_STDERR, PYTHON, FakeVerifyRunner, HookRunner
 
 GIT = shutil.which("git")
@@ -83,6 +83,9 @@ class Repo:
         outside = Path(self._tmp.name) / "out"
         outside.mkdir()
         self.results = (self.root if results_inside else outside) / "results.json"
+        first_commit(self.root, self.git, self._commit_base)
+
+    def _commit_base(self):
         self.git("init", "-q", "-b", "main")
         self.git("add", ".gitignore", "docs", "plan.json")
         self.commit("base")

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,7 +37,7 @@ from .errors import (
     StoreIdentityError,
     WriteOutsideTransactionError,
 )
-from .lock import WriterLock
+from .lock import WriterLock, lock_path_for
 from .schema import MIGRATIONS, REBUILDS, SCHEMA_VERSION
 
 DEFAULT_BUSY_TIMEOUT_MS = 5000
@@ -447,3 +448,43 @@ def open_store(
     store = Store(Path(path).resolve(), readonly=readonly, busy_timeout_ms=busy_timeout_ms)
     store._open()
     return store
+
+
+@contextmanager
+def new_store(path: str | Path) -> Iterator[Store]:
+    """A store that appears at ``path`` only when the block succeeds, complete and in one step.
+
+    It is built under another name in the same folder and renamed at the end; on any failure
+    nothing is left at ``path``. The writer lock of ``path`` is held throughout. Refused when
+    ``path`` exists, or when a WAL or journal of a store that was moved away is still there
+    (SQLite would apply it to the new file).
+    """
+
+    path = Path(path).resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _check_single_file(path)
+    lock = WriterLock(path)
+    lock.acquire()
+    draft = path.with_name(f"{path.stem}.new-{uuid.uuid4().hex[:12]}.db")
+    side = [Path(f"{draft}{suffix}") for suffix in ("-wal", "-journal", "-shm")]
+    try:
+        left = [p.name for p in (path, Path(f"{path}-wal"), Path(f"{path}-journal")) if p.exists()]
+        if left:
+            raise StoreError(f"{path}: 이미 있는 파일({', '.join(left)}) 때문에 새 store를 만들지 않음")
+        with open_store(draft) as store:
+            yield store
+        if any(p.exists() and p.stat().st_size for p in side[:2]):  # closing moves every change into the file
+            raise StoreError(f"{path}: 새 store를 파일 하나로 정리하지 못해 공개하지 않음")
+        try:
+            os.replace(draft, path)
+        except OSError as exc:
+            raise StoreError(f"{path}: 새 store를 공개하지 못함 ({type(exc).__name__})") from exc
+    finally:
+        try:
+            for leftover in (draft, *side, lock_path_for(draft)):
+                try:
+                    leftover.unlink(missing_ok=True)
+                except OSError:
+                    pass  # another name than the store's: never read
+        finally:
+            lock.release()

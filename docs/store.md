@@ -129,8 +129,16 @@ SQLite는 CHECK를 바꿀 수 없어 `runs`를 새로 만들어 옮긴다. 그�
 - 전송 한 번 = `command_receipts` 한 행(scope `dispatch`, key = run id, digest = 명령 인자). 의도를 커밋하고 다시 읽어 확인한 뒤에만 보낸다.
   같은 명령을 다시 보내면 저장된 답을 돌려주고, 답이 저장되지 않았으면 UNKNOWN을 돌려준다(어느 쪽도 다시 보내지 않음).
   다른 명령이면 `ReceiptConflictError`.
+- 의도를 커밋한 뒤 Orca를 부르기 직전에 루프가 세션 시간 상한과 사용량 관측을 그 시각으로 다시 검사한다(Review r1). 거부하면 보내지 않고
+  receipt에 `not_started`, run에 `dispatching → failed`(사유 포함), JSON 실행 기록에 `not_started`를 남긴다. 세션 상한이면 `stopped`,
+  관측 만료면 `RECHECK_REQUIRED`로 멈춘다.
 - 배정 전에 checkout 안의 다른 `*.handoff.json`(접미사 대소문자 무관)도 읽는다(`store/legacy.py`). 같은 task ID의 끝나지 않은 기록, 읽을 수 없는
   기록, 잠긴 기록이 있으면 거부한다. 계획은 구분하지 않는다(시험 데이터의 `T-1` 기록도 실제 `T-1`을 막는다). 파일은 고치지 않는다.
+
+**종료 증거** (`RunLedger.observe`, Review r1)
+
+- run에 저장된 Dispatch ID와 Orca Run ID가 응답에 모두 있고 같을 때만 그 응답을 쓴다(`not_about`). 하나라도 빠지거나 다르면
+  응답이 없는 것과 같다. 정상 폴링·재시작 복구·실행 기록 조회(`WorkerProbe`)의 종료 판정이 같으며, `exit_json`의 ID는 DB가 아니라 응답에서 가져온다.
 
 **재시작 복구** (`RunLedger.recover`, `loop run`이 시작할 때)
 
@@ -144,8 +152,19 @@ SQLite는 CHECK를 바꿀 수 없어 `runs`를 새로 만들어 옮긴다. 그�
 
 ### 한계
 
-- store 두 개(상태 폴더 두 개)가 같은 checkout을 쓰면 서로의 run을 모른다. checkout 안의 `*.handoff.json`만 서로 보인다.
+- store 두 개(상태 폴더 두 개)는 서로의 run을 모른다. 같은 worktree의 이중 배정은 store가 아니라 아래 worktree 배정 기록이 막는다(Review r1).
 - `store.db`를 지우면 run 이력도 사라진다. 그때는 JSON 실행 기록의 claim만 남아 막는다.
+
+### worktree 배정 기록 (Review r1)
+
+끝내지 않은 작업을 가진 상태 폴더는 worktree마다 하나다(`loop/worktree.py`). 두 상태 폴더가 공유하는 곳은 그 worktree의 Git 폴더
+(`git rev-parse --absolute-git-dir`)이므로 경로 철자·junction이 달라도 같은 기록을 보고, 커밋되지 않는다.
+
+- `orca-loop/holder.json`은 마지막으로 보낸 상태 폴더를 가리킨다. 다른 상태 폴더가 보내려 하면 그 폴더의 상태를 읽어, 단계가
+  `idle`·`stopped`·`done`이고 활성 run이 없을 때만 넘겨받는다. 작업 ID가 달라도 같다. 리뷰 대기처럼 활성 run이 없는 중간 단계도 막는다.
+- 상태를 읽을 수 없거나 폴더가 없어졌으면 `reconcile`로 멈춘다. 사람이 Orca에서 Worker 종료를 확인한 뒤 메시지에 나온 파일을 지운다.
+- `orca-loop/holder.lock`을 이 검사부터 worker-start 응답 저장까지 잡는다. JSON 백엔드와 SQLite 백엔드 모두에 적용한다.
+- 이 기록이 없던 버전의 루프가 보낸 작업은 보이지 않는다. 이전 버전에서 시작한 작업은 끝낸 뒤 새 상태 폴더를 쓴다.
 
 ### 시험
 
@@ -195,9 +214,11 @@ python -m orca_orchestrator.loop --home H export-store --out DIR [--store PATH]
 2. 모든 파일을 읽고 형식을 확인한다(각 모듈의 `parse_*`). 손상된 JSON이나 다른 schema면 `ImportRefused`이고
    store는 열지도 않는다.
 3. store를 writer로 열고(이전 버전이면 최신으로 올라감) **한 `BEGIN IMMEDIATE` 트랜잭션**에서 receipt와 모든 행을 넣는다.
+   store가 없었으면 같은 폴더의 다른 이름으로 만들고, 커밋해 닫은 뒤에만 `store.db`로 이름을 바꾼다(`store.new_store`, Review r1).
+   거부되거나 중단된 이관은 `store.db`를 남기지 않으므로 루프는 계속 `loop-state.json`을 쓴다. 옮긴 store의 `-wal`·`-journal`이 남아 있으면 거부한다.
 4. 커밋 전에 같은 트랜잭션에서 `exporter.build_documents`로 모든 문서를 행에서 다시 만들어 원래 파일의 JSON 값과
    비교한다(`exporter.canonical`: 키 순서·공백 무관, `true`와 `1`은 다름). 하나라도 다르거나 제약 위반(예: 계획에 없는
-   `depends_on`)이면 롤백해 store에 아무것도 남지 않는다.
+   `depends_on`)이면 롤백한다. 이미 있던 store는 그대로이고, 새 store는 생기지 않는다.
 
 원본 JSON 파일은 읽기만 한다(`loop.lock` 파일만 잡았다 놓는다).
 
@@ -222,7 +243,7 @@ store 하나는 상태 폴더 하나의 가져오기를 담는다.
 ### 시험
 
 `tests/test_store_import.py` — 고정 데이터 `tests/fixtures/store_import/`(공통 `plan.json`과 `approval_pending`·`blocked`·`reconcile`
-상태 폴더·결과·실행 기록; 시험이 임시 폴더로 복사하고 `@WORK@`를 그 경로로 바꿈): 세 경우 왕복 동일과 원본 무변경,
+상태 폴더·결과·실행 기록·승인 기록; 시나리오별 필수 파일 집합을 먼저 확인; 시험이 임시 폴더로 복사하고 `@WORK@`를 그 경로로 바꿈): 세 경우 왕복 동일과 원본 무변경,
 행 내용(순서·의존·run 상태·승인·증거), 두 번 가져오기 멱등, 바뀐 원본·새 파일·다른 상태 폴더 거부, 실행 중 `loop.lock` 거부(다른 프로세스),
 손상된 JSON·다른 schema·트랜잭션 안 실패의 롤백, 버전 1 DB가 버전 2로 올라간 뒤 가져오기, CLI 두 명령.
 
@@ -240,6 +261,8 @@ store 하나는 상태 폴더 하나의 가져오기를 담는다.
   `export-store`는 지금의 loop-state를 내보낸다(되돌리기에 씀). 다른 문서와 행(계획·결과·실행 기록·config …)은 가져올 때의 기록이다.
 - 루프 명령은 `loop.lock`을 잡은 뒤 store를 writer로 연다(명령이 끝날 때까지). 다른 writer가 있으면 `StateError`로 거부한다.
   `status`는 읽기 전용으로 연다.
+- 어느 백엔드인지는 `loop.lock`을 잡은 뒤에 정한다(`loop.state.locked_backend`, Review r1). store에 loop-state 행이 없는데
+  `loop-state.json`이 있으면 빈 세션으로 보지 않고 거부하며 `import-store`를 안내한다.
 
 절차와 되돌리기: `docs/loop-m3.md`.
 
@@ -261,6 +284,13 @@ used·limit(동일 단위)·reset_at(Unix 초)을 함께 저장한다. 같은 �
 등록한다. review-handoff@1은 task·round_id·head_sha·model·verdict·findings를 포함하며 모델 ID는
 두 Worker의 자기 보고다. 다른 Provider, 서로 다른 모델 ID, 정상 종료 및 현재 검증을 모두 요구한다.
 
+모델 ID가 같으면 거부하지만, 다르다고 실제 모델이 다르다는 증거는 아니다. Orca 응답에는 모델이 없어 확인할 수 없으므로 리뷰 pass는
+사람 확인 대기(`approval_pending`)일 뿐이다(Review r1). `loop approve`는 `--models-checked "확인 내용"`이 없으면 거부한다. 확인 내용은
+리뷰 run의 `models_checked` 이벤트에, 식별 수준은 reviews.body의 `model_identity`(`self-reported`)에 남는다.
+
+리뷰는 세션과 작업마다 2회다. 보낸 횟수를 loop-state의 `review_rounds`에 두며 `reset`으로 줄지 않는다. 다 쓰면 구현도 다시 보내지 않고
+`blocked`로 멈춘다. 더 리뷰하려면 `loop start`로 새 세션을 승인한다. Orca에 닿지 않은 전송은 세지 않는다.
+
 reviews.run_id는 리뷰 run을 가리키고 body의 implementation.execution은 구현 run을 가리킨다.
 각 evidence 행의 kind는 requirement:요구사항ID, location은 reviews.id, sha256은 body의 해시다.
 판정·지적·증거와 루프 상태는 같이 커밋한다. 승인 시에는 저장된 판정과 증거도 대조하며 approvals는 리뷰 run에 남긴다.
@@ -268,6 +298,9 @@ reviews.run_id는 리뷰 run을 가리키고 body의 implementation.execution은
 이전 작업 승인은 당시 버전의 이력이다. 이후 계획된 작업으로 소스가 바뀌면 선행 시험을 다시 실행한다.
 
 ## 시험
+
+`tests/test_review_r1.py` — 독립 리뷰 1차 지적의 재발 방지(전송 직전 재검사, 상태 폴더 두 개, 이관 전환, Run ID 누락, reset과 리뷰 상한,
+모델 확인, 설정 동시 변경). 승인 기록 왕복은 `tests/test_store_import.py`.
 
 `tests/test_store_schema.py` — 새 DB와 현재 버전, 버전 1 → 2 업그레이드, 재열기 시 마이그레이션 없음, 높은 버전 거부(파일 무변경),
 FK 위반, 활성 run 중복, receipt 멱등·충돌, 같은 프로세스·다른 프로세스 두 번째 writer 거부,

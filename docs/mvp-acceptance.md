@@ -17,7 +17,7 @@
 | FR-07 추적 | tasks/progress.py, tasks/review.py, loop/cross_review.py | test_review, test_loop_cross_review, test_mvp_acceptance | requirements → tasks → 결과, evidence.kind의 요구사항과 reviews.body의 구현 run·리뷰 지적 |
 | FR-08 승인 | loop/gate.py, loop/engine.py의 approve | test_loop, test_loop_cross_review | 승인 전 과금 확인 기록과 세션 게이트, approvals의 결정, 변경 후 STALE. 사람의 확인이 실제 과금 상태를 증명하지 않음 |
 | FR-09 복구 | store/runs.py, loop/state.py, loop/engine.py의 _recover | test_loop_runs, test_store_runs, test_store_x1a, test_loop_readers, test_mvp_acceptance | 실행 ID 대조, 활성 run 유일성, WAL 읽기, 강제 종료 뒤 동일 실행 복구 |
-| FR-10 독립 리뷰 | loop/cross_review.py, loop/engine.py의 _review_result | test_loop_cross_review | 다른 Provider와 모델 ID, 판정·지적·SHA, 변경 요청 2회 시 blocked, 손상 시 reconcile |
+| FR-10 독립 리뷰 | loop/cross_review.py, loop/engine.py의 _review_result | test_loop_cross_review | 다른 Provider와 모델 ID, 판정·지적·SHA, 변경 요청 2회 시 blocked(reset 후에도 유지), 손상 시 reconcile. 실제 모델의 독립성은 --models-checked로 사람이 확인 |
 | FR-11 라우팅 평가 (P1) | 사용량과 실행 이력만 수집 | 평가 시험 없음 | 예측·성과순 배정 보류. 이번 범위는 고정 순서 |
 
 ## 재현과 인수 기준
@@ -108,7 +108,7 @@ Get-Content -Raw -Encoding UTF8 $results
 
 ### 4. 승인과 종료
 
-각 단계에서 상태를 읽고 현재 HEAD와 변경, 시험, HANDOFF, 지적을 확인한다. 승인 대기일 때만 아래 블록을 작업별로 한 번씩 실행한다. approve는 기본적으로 다음 작업 전송까지 이어지므로 여기서는 --no-run으로 분리한다.
+각 단계에서 상태를 읽고 현재 HEAD와 변경, 시험, HANDOFF, 지적을 확인한다. 승인 대기일 때만 아래 블록을 작업별로 한 번씩 실행한다. HANDOFF의 모델 ID는 자기 보고이므로 구현·리뷰 Worker의 터미널 등에서 실제 모델을 직접 확인하고, 확인할 수 없으면 승인하지 않는다. approve는 기본적으로 다음 작업 전송까지 이어지므로 여기서는 --no-run으로 분리한다.
 
 ```powershell
 $state = python @loopArgs status --json | ConvertFrom-Json
@@ -116,19 +116,22 @@ if ($state.phase -ne 'approval_pending') { throw '승인 대기 상태가 아님
 Get-Content -Raw -Encoding UTF8 -LiteralPath $state.handoff_file
 git diff $draft.base HEAD
 if ((Read-Host "$($state.task) 검증과 교차 리뷰를 확인하고 승인하면 yes") -cne 'yes') { throw '승인 보류' }
-python @loopArgs approve --note "$($state.task) 변경 및 리뷰 확인" --no-run
+$models = Read-Host '두 Worker의 실제 모델이 다름을 어떻게 확인했는지 (확인 불가면 빈칸)'
+if (!$models.Trim()) { throw '모델 확인 전 승인 보류' }
+python @loopArgs approve --note "$($state.task) 변경 및 리뷰 확인" --models-checked $models --no-run
 if ($LASTEXITCODE -ne 0) { throw '승인 거부' }
 python @loopArgs run
 python @loopArgs status
 ```
 
 - WAITING_FOR_RESET은 리셋까지 기다린다. RECHECK_REQUIRED·UNKNOWN은 실제 관측과 과금 확인을 다시 대조하고 필요 시 `Add-M6Observation codex` 또는 claude를 실행한 뒤 `python @loopArgs run`으로 재시도한다. 확인 전 반복 호출하지 않는다. 대기 중에는 writer 잠금이 풀린다.
-- 예기치 않은 종료 후 같은 home의 status와 실제 Worker 상태를 확인하고 run으로 복구한다. reconcile·blocked는 원인과 종료를 사람이 확인할 때까지 보류한다. STALE은 재검증·재리뷰·재승인이 필요하다. `reset --note` 뒤 run은 구현부터 다시 전송할 수 있다. 불명확하면 reset하지 않는다.
+- 예기치 않은 종료 후 같은 home의 status와 실제 Worker 상태를 확인하고 run으로 복구한다. reconcile·blocked는 원인과 종료를 사람이 확인할 때까지 보류한다. STALE은 재검증·재리뷰·재승인이 필요하다. `reset --note` 뒤 run은 구현부터 다시 전송할 수 있다. 불명확하면 reset하지 않는다. reset은 리뷰 2회 상한을 되돌리지 않으며, 더 필요하면 새 세션을 승인한다.
+- 같은 worktree에서 상태 폴더를 새로 만들려면 이전 상태 폴더의 작업을 먼저 approve·reset·stop으로 정리한다. 정리 전에는 새 폴더에서 보내지 않는다.
 - done과 두 승인, 세 요구사항의 증거를 확인하고 실제 과제의 `python @loopArgs status --json --summary`도 검토한다. 최종 통합 승인은 별도다. 경로·계정·실행 ID가 들어 있는 원본 기록은 외부에 게시하지 않는다.
 
 ## 남은 한계와 보류 재평가
 
 - JSON과 구형 세션은 기존 절차다. 새 SQLite CLI 세션은 사용량을 검사한다. 단일 --provider는 기존 승인 절차를 유지하며 교차 리뷰 인수에는 반드시 --providers를 쓴다. 계정은 로그인 세션에 자동 연결되지 않는다. 측정값은 리셋까지 유효하며 작업별 차감과 자동 갱신은 없다.
-- Orca 요청은 --agent를 지정한다. 두 모델 ID는 HANDOFF 자기 보고다. 다른 Provider와 서로 다른 ID가 필요하며 런타임의 실제 모델, 에이전트 격리, 구독 경로를 인증하지 않는다. 리뷰 불가 시 대기한다. 리뷰 지시와 보호 경로 검사는 OS 수준 쓰기 차단을 제공하지 않는다.
+- Orca 요청은 --agent를 지정한다. 두 모델 ID는 HANDOFF 자기 보고다. 다른 Provider와 서로 다른 ID가 필요하며 런타임의 실제 모델, 에이전트 격리, 구독 경로를 인증하지 않는다. 그래서 리뷰 pass만으로는 승인되지 않고 사람의 모델 확인 기록이 필요하다. 리뷰 불가 시 대기한다. 리뷰 지시와 보호 경로 검사는 OS 수준 쓰기 차단을 제공하지 않는다.
 - 계획·결과·실행 기록은 여전히 외부 파일이다. 루프 상태와 run·리뷰 DB 갱신만 해당 트랜잭션으로 묶인다. 불명확한 전송은 reconcile이다. 전원 손실·네트워크 볼륨·다른 OS·[기존 X1-A 경계](m3-acceptance/x1a-tests.md)는 이 인수로 해소되지 않는다.
 - GUI는 CLI 시나리오의 필수 조건에서 제외했다. 후속으로 읽기 전용 상태와 STALE·대기 사유 표시를 우선 검토한다. Studio는 실제 Worker 수명과 topology 표시 일치에 대한 실측 이후 재평가한다. Graph는 요구사항 증거 조회를 재사용하되 계약과 독립 검수를 마친 뒤 연결한다. 기존 Stage A 요구나 검수 보류를 해제하지 않는다.

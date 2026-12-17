@@ -14,7 +14,7 @@ M3-2-1의 `import-store`로 상태 폴더를 store에 가져오면, 그다음 �
 | `loop status` | 지금과 글자 하나 다르지 않음 | 둘째 줄에 `상태 저장: store.db 사용 중 (경로)`. `loop-state.json`도 남아 있으면 `상태 저장: store.db 사용 중, loop-state.json은 가져오기 원본(읽지 않음) (경로)` |
 | `loop status --json` | `loop-state.json` 내용 | store의 loop-state 문서 (같은 loop-state@1 형식) |
 
-- 백엔드는 명령마다 고른다(`loop.state.select_backend`). 그래서 `import-store` 뒤 첫 `run`·`approve`·`reset`·`stop`·`start`부터 SQLite로 넘어간다.
+- 백엔드는 명령마다 고른다. 상태를 바꾸는 명령은 `loop.lock`을 잡은 뒤에 고른다(`loop.state.locked_backend`). 그래서 `import-store` 뒤 첫 `run`·`approve`·`reset`·`stop`·`start`부터 SQLite로 넘어간다.
 - `loop.lock`은 두 백엔드가 같이 쓴다. JSON 루프가 돌고 있는 동안에는 `import-store`도, SQLite 루프도 시작되지 않는다.
 - 다른 프로세스가 같은 `store.db`를 writer로 열고 있으면 상태를 바꾸는 루프 명령은 아무것도 바꾸지 않고 거부된다
   (`다른 프로세스가 store.db을(를) writer로 열고 있어 loop 명령을 실행하지 않습니다 …`, 종료 코드 2).

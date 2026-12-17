@@ -159,7 +159,7 @@ python -m orca_orchestrator.loop start --tasks C:\Users\lee\orca-loop\plan.json 
 
 | 단계 | 뜻 | 할 일 |
 |---|---|---|
-| `approval_pending` | 검증 통과 | 변경을 보고 `loop approve --note "..."` (승인 후 다음 작업을 이어서 실행, `--no-run`이면 기록만) |
+| `approval_pending` | 검증 통과 | 변경을 보고 `loop approve --note "..."` (승인 후 다음 작업을 이어서 실행, `--no-run`이면 기록만). `--providers` 세션은 `--models-checked "..."`도 필요 |
 | `blocked` | 두 번째 실패, `need-input`, HANDOFF 없음·형식 오류, 전송 조건 미충족 | 원인을 고친 뒤 `loop reset --note "..."` → `loop run` |
 | `reconcile` | 결과를 알 수 없음 (전송 응답 없음, 시간 초과, Worker 종료 미확인) | Orca에서 Worker를 확인하고 `loop reset --note "..."` (실행 기록에 종료 확인을 남김) |
 | `stopped` | 세션 상한 도달 또는 `loop stop` | 새 세션은 `loop start` |
@@ -202,6 +202,7 @@ python -m orca_orchestrator.loop start --provider codex --tasks ... --results ..
 - 루프는 자기가 실행되는 worktree(`--worktree current`)에만 보낸다. 병렬로 돌리려면 **worktree마다 루프를 하나씩**,
   각자 다른 상태 폴더(`--home`)와 다른 계획·결과 파일로 띄운다. 예: 루트에서 Claude, 두 번째 worktree에서 Codex.
   상태 폴더가 다르면 `allow`·`confirm-billing`도 그 폴더에 각각 기록한다.
+  한 worktree에서 끝내지 않은 작업이 있는 상태 폴더는 하나뿐이다. 다른 상태 폴더는 그 작업이 정리될 때까지 보내지 않는다(`docs/store.md`).
 - 같은 계획·결과 파일을 두 루프가 함께 쓰는 것은 아직 지원하지 않는다(다른 루프가 보낸 작업을 만나면 `reconcile`로 멈춘다).
   작업 배분은 M4 스케줄러에서 다룬다.
 - 활성 worktree는 루트 포함 3개 이하로 유지한다 (MVP_PLAN 운영 규칙 5).

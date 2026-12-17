@@ -118,10 +118,16 @@ class LoopState:
     review_hash: str | None = None
     review_round: int = 0
     implementation: dict[str, Any] | None = None
+    review_rounds: dict[str, int] = field(default_factory=dict)  # task -> reviews sent in this session; reset keeps it
 
     def event(self, at: str, kind: str, text: str) -> None:
         self.events.append({"at": at, "kind": kind, "task": self.task, "round": self.round, "text": text})
         del self.events[:-MAX_EVENTS]
+
+    def reviews_used(self) -> int:
+        """Reviews of the current task this session spent (a state saved before review_rounds has only review_round)."""
+
+        return max(self.review_rounds.get(self.task, 0), self.review_round)
 
     def clear_task(self) -> None:
         self.implementation = None
@@ -142,7 +148,7 @@ def state_document(st: LoopState) -> dict[str, Any]:
     doc = asdict(st)
     doc["phase"] = st.phase.value
     if not (st.session and st.session.providers):
-        for key in ("candidate", "last_approval", "review_hash", "review_round", "implementation"):
+        for key in ("candidate", "last_approval", "review_hash", "review_round", "implementation", "review_rounds"):
             del doc[key]
     if st.session and st.session.providers is None:
         del doc["session"]["providers"], doc["session"]["contract_digest"]
@@ -225,7 +231,9 @@ class StateBackend(Protocol):
 
     def save(self, st: LoopState, at: str) -> None: ...
 
-    def writer(self) -> Any: ...  # a context manager
+    def writer(self) -> Any: ...  # a context manager: loop.lock, then opened()
+
+    def opened(self) -> Any: ...  # the same without loop.lock, for a caller that holds it
 
     def describe(self) -> str | None: ...  # the line ``loop status`` prints; None: print nothing
 
@@ -248,6 +256,10 @@ class JsonStateBackend:
     def writer(self) -> Iterator[None]:
         with single_writer(self.home):
             yield
+
+    @contextmanager
+    def opened(self) -> Iterator[None]:
+        yield
 
     def describe(self) -> str | None:
         return None
@@ -284,29 +296,35 @@ class StoreStateBackend:
 
     @contextmanager
     def writer(self) -> Iterator[Any]:
+        if self._store is not None:
+            raise StateError("이 프로세스가 이미 loop 상태를 쓰는 중입니다 (store writer)")
+        with single_writer(self.home), self.opened() as runs:
+            yield runs
+
+    @contextmanager
+    def opened(self) -> Iterator[Any]:
         from ..store.errors import StoreError, WriterLockedError
         from ..store.runs import RunLedger
         from ..store.store import open_store
 
         if self._store is not None:
             raise StateError("이 프로세스가 이미 loop 상태를 쓰는 중입니다 (store writer)")
-        with single_writer(self.home):
-            try:
-                store = open_store(self.path)
-            except WriterLockedError:
-                raise StateError(
-                    f"다른 프로세스가 {self.path.name}을(를) writer로 열고 있어 loop 명령을 실행하지 않습니다 "
-                    f"({self.path}). 그 프로세스를 끝낸 뒤 다시 실행하세요.") from None
-            except StoreError as exc:
-                raise StateError(f"{self.path.name}을(를) 열 수 없음 ({exc})") from None
-            self._store, self._runs = store, RunLedger(store)
-            try:
-                yield self._runs
-            except StoreError as exc:  # a run operation the engine did not expect: nothing more is done
-                raise StateError(f"{self.path.name}: {exc}") from exc
-            finally:
-                self._store = self._runs = None
-                store.close()
+        try:
+            store = open_store(self.path)
+        except WriterLockedError:
+            raise StateError(
+                f"다른 프로세스가 {self.path.name}을(를) writer로 열고 있어 loop 명령을 실행하지 않습니다 "
+                f"({self.path}). 그 프로세스를 끝낸 뒤 다시 실행하세요.") from None
+        except StoreError as exc:
+            raise StateError(f"{self.path.name}을(를) 열 수 없음 ({exc})") from None
+        self._store, self._runs = store, RunLedger(store)
+        try:
+            yield self._runs
+        except StoreError as exc:  # a run operation the engine did not expect: nothing more is done
+            raise StateError(f"{self.path.name}: {exc}") from exc
+        finally:
+            self._store = self._runs = None
+            store.close()
 
     # -- reading -------------------------------------------------------------------------
 
@@ -315,7 +333,7 @@ class StoreStateBackend:
         from ..store.store import open_store
 
         if self._store is not None:
-            return _parse_stored(_stored_state(self._store))
+            return self._parse(_stored_state(self._store))
         if not self.path.is_file():
             return LoopState()
         try:
@@ -323,7 +341,15 @@ class StoreStateBackend:
                 body = _stored_state(store)
         except StoreError as exc:
             raise StateError(f"{self.path.name}을(를) 읽을 수 없음 ({exc})") from None
-        return _parse_stored(body)
+        return self._parse(body)
+
+    def _parse(self, body: Any) -> LoopState:
+        if body is not None:
+            return parse_state(body)
+        if (self.home / STATE_FILE).exists():  # e.g. left by an import that failed before Review r1
+            raise StateError(f"{self.path.name}에 loop 상태가 없는데 이관하지 않은 {STATE_FILE}이 있음 · "
+                             "loop import-store로 이관한 뒤 다시 실행하세요.")
+        return LoopState()
 
     # -- writing -------------------------------------------------------------------------
 
@@ -368,10 +394,6 @@ def _stored_state(reader: Any) -> Any:
         raise StateError(f"{STORE_FILE}: loop-state 행을 읽을 수 없음") from None
 
 
-def _parse_stored(body: Any) -> LoopState:
-    return LoopState() if body is None else parse_state(body)
-
-
 def _canonical(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
@@ -385,9 +407,24 @@ def check_saved_state(tx: Any, doc: dict[str, Any]) -> None:
 
 
 def select_backend(home: Path) -> JsonStateBackend | StoreStateBackend:
-    """``store.db`` in the state folder: the SQLite backend; otherwise ``loop-state.json`` (as before M3-2)."""
+    """``store.db`` in the state folder: the SQLite backend; otherwise ``loop-state.json`` (as before M3-2).
+
+    ``import-store`` can change the answer until loop.lock is held: a command that writes uses
+    :func:`locked_backend`.
+    """
 
     home = Path(home)
     if (home / STORE_FILE).is_file():
         return StoreStateBackend(home)
     return JsonStateBackend(home)
+
+
+@contextmanager
+def locked_backend(home: Path) -> Iterator[tuple[StateBackend, Any]]:
+    """Takes loop.lock, then chooses the backend and opens it: (backend, its run ledger or None)."""
+
+    home = Path(home)
+    with single_writer(home):
+        backend = select_backend(home)
+        with backend.opened() as runs:
+            yield backend, runs
