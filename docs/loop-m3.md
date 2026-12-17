@@ -41,29 +41,38 @@ M3-2-1의 `import-store`로 상태 폴더를 store에 가져오면, 그다음 �
 ```powershell
 $h = "C:\Users\lee\orca-loop\m3\claude-home"
 
-# 1. 루프가 멈춰 있는지 확인: 돌고 있는 loop 프로세스가 없어야 한다.
-#    단계가 approval_pending·blocked·reconcile·stopped·done이면 사람 지점에서 멈춘 것이다.
-#    dispatching·waiting_handoff·verifying이면 Worker가 끝나 사람 지점에 올 때까지 기다리거나,
-#    세션을 끝내려면 stop을 쓴다(진행 중이던 작업은 reconcile로 남는다).
+# 1. 같은 home을 쓰는 loop 명령이 끝났는지 터미널에서 확인한다.
+#    status는 저장된 단계만 보여 준다. Orca에서 Worker도 종료됐는지 따로 확인한다.
+#    run이 잠금을 잡고 있으면 stop도 거부된다. 이관을 위해 stop을 실행할 필요는 없다.
 python -m orca_orchestrator.loop --home $h status
+#    세션 자체를 끝낼 때만 아래 명령을 쓴다. Worker를 종료하지는 않는다.
 # python -m orca_orchestrator.loop --home $h stop --reason "SQLite로 옮기기 전 중지"
+#    stop 후에는 status를 다시 확인한다. dispatching·waiting_handoff·verifying에서
+#    stop하면 reconcile이 남는다. stopped와 reconcile 모두 종료 코드 1이다.
 
 # 2. 되돌릴 때를 위해 상태 폴더를 통째로 복사해 둔다.
-Copy-Item $h "$h-backup-json" -Recurse
+if (Test-Path "$h-backup-json") { throw "새 백업 경로를 지정하세요" }
+Copy-Item -LiteralPath $h -Destination "$h-backup-json" -Recurse -Force -ErrorAction Stop
 
 # 3. 가져오기 (loop.lock을 잡으므로 루프가 돌고 있으면 거부된다; 원본 JSON은 바꾸지 않는다)
 python -m orca_orchestrator.loop --home $h import-store
+if ($LASTEXITCODE -ne 0) { throw "가져오기 실패" }
 #    "가져옴: ...\store.db" 와 가져온 파일 목록이 나와야 한다.
 
-# 4. 확인: 둘째 줄이 "상태 저장: store.db 사용 중, loop-state.json은 가져오기 원본(읽지 않음) (...)"
+# 4. loop-state.json이 있으면 둘째 줄이 "상태 저장: store.db 사용 중, loop-state.json은 가져오기 원본(읽지 않음) (...)"
 #    이고 단계·작업·최근 기록이 1단계에서 본 것과 같아야 한다.
 python -m orca_orchestrator.loop --home $h status
 python -m orca_orchestrator.loop --home $h status --json
 
-# 5. 이어서 돌린다. 이제부터 상태는 store.db에 저장된다.
-python -m orca_orchestrator.loop --home $h run
-#    approval_pending에서 멈춰 있었으면 run 대신 approve, stop으로 세션을 끝냈으면 start로 새 세션을 연다.
+# 5. 승인된 세션이 idle 등에서 중단됐고 재개할 때만 실행한다. Worker가 시작될 수 있다.
+# python -m orca_orchestrator.loop --home $h run
 ```
+
+`run`은 사람의 조치가 필요한 단계에서는 상태를 그대로 둔다.
+
+- `approval_pending`에서는 변경을 검토하고 승인할 때만 `approve`를 쓴다. 기본적으로 다음 작업까지 이어진다.
+- `blocked`·`reconcile`에서는 원인을 해결하고 Worker 종료를 확인한 뒤 `reset --note "확인 내용"`으로 기록한다. 세션이 끝났으면 새 승인이 필요하다.
+- `stopped`에서 `run`을 실행하면 종료 코드 1이고 세션은 재개되지 않는다. 새 세션을 승인하려면 `start --tasks <계획 경로> --results <결과 경로>`에 필요한 기존 옵션을 함께 지정한다. `done`이면 최종 결과를 검토한다.
 
 옮긴 뒤 `loop-state.json`은 지우지 않아도 된다(읽지 않음). 헷갈리면 백업 폴더에만 두고 상태 폴더에서는 지워도 된다.
 
@@ -75,19 +84,26 @@ store의 loop-state를 `loop-state.json`으로 내보내고 `store.db`를 상태
 $h = "C:\Users\lee\orca-loop\m3\claude-home"
 $b = "$h-store-moved"
 
-# 1. 돌고 있는 loop 프로세스가 없는지 확인 (위 1단계와 같음)
+# 1. 위 1단계처럼 확인하고 복원이 끝날 때까지 다른 loop 명령과 store 접근을 중단한다.
 python -m orca_orchestrator.loop --home $h status
+if ($LASTEXITCODE -ne 0 -or !(Test-Path "$h\store.db")) { throw "SQLite 상태 확인 실패" }
+if ((Test-Path "$h-export") -or (Test-Path $b)) { throw "새 내보내기 및 보관 경로를 지정하세요" }
 
 # 2. 내보내기 (새 폴더에; 이미 있는 파일은 덮어쓰지 않으므로 없는 폴더 이름을 쓴다)
 python -m orca_orchestrator.loop --home $h export-store --out "$h-export"
+if ($LASTEXITCODE -ne 0 -or !(Test-Path "$h-export\loop-state.json" -PathType Leaf)) {
+    throw "내보낸 loop-state.json을 확인할 수 없어 복원을 중단합니다"
+}
 
 # 3. store.db를 옮긴다 (-wal·-shm·writer.lock이 있으면 같이)
-New-Item -ItemType Directory -Force $b | Out-Null
-Get-ChildItem $h -Filter "store.db*" | Move-Item -Destination $b
+New-Item -ItemType Directory -Path $b -ErrorAction Stop | Out-Null
+foreach ($name in 'store.db-wal','store.db-shm','store.db-journal','store.db.writer.lock','store.db') {
+    if (Test-Path -LiteralPath "$h\$name") { Move-Item -LiteralPath "$h\$name" -Destination $b -ErrorAction Stop }
+}
 
 # 4. loop-state.json만 되돌린다. 가져오기 원본이 남아 있으면 먼저 옮겨 둔다.
-if (Test-Path "$h\loop-state.json") { Move-Item "$h\loop-state.json" "$b\loop-state.import-source.json" }
-Copy-Item "$h-export\loop-state.json" "$h\loop-state.json"
+if (Test-Path "$h\loop-state.json") { Move-Item "$h\loop-state.json" "$b\loop-state.import-source.json" -ErrorAction Stop }
+Copy-Item "$h-export\loop-state.json" "$h\loop-state.json" -ErrorAction Stop
 
 # 5. 확인: "상태 저장" 줄이 없고 단계·작업이 SQLite에서 마지막으로 본 것과 같아야 한다.
 python -m orca_orchestrator.loop --home $h status

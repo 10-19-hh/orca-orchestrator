@@ -37,6 +37,7 @@ from orca_orchestrator.tasks.review import (
 from orca_orchestrator.tasks.verification import VerificationNotCompleted, verify
 from orca_orchestrator.tui import render as r
 
+from support import prefer_direct_git
 from test_verify import FAIL_STDERR, NOW, OK_STDERR, PYTHON, FakeVerifyRunner, HookRunner
 
 GIT = shutil.which("git")
@@ -64,6 +65,7 @@ class Repo:
     """A throwaway Git repository: the base commit has the plan and spec; code and tests are new."""
 
     def __init__(self, test, plan=None, results_inside=True):
+        prefer_direct_git(test)
         self._tmp = tempfile.TemporaryDirectory()
         test.addCleanup(self._tmp.cleanup)
         self.test = test
