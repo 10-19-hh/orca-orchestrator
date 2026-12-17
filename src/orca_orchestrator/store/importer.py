@@ -42,7 +42,7 @@ from ..loop.state import (
 )
 from ..tasks.contract import PlanFormatError, parse_plan, parse_results
 from ..tasks.flow import FlowStatusError, parse_flow_status
-from ..tasks.handoff import HandoffFormatError, parse_handoff
+from ..tasks.handoff import WORKER_RUN_PREFIX, HandoffFormatError, is_worker_run, parse_handoff
 from ..tasks.paths import approval_path, flow_status_path, handoff_path
 from ..tasks.review import ApprovalFormatError, parse_approval
 from .errors import ReceiptConflictError, StoreError
@@ -252,9 +252,12 @@ class _Writer:
             state = _run_state(a)
             if current and current[0] == a["attempt"] and current[1] == task:
                 state = current[2]
+            sent = next((r for r in reversed(a.get("runs") or []) if is_worker_run(r.get("run_id"))), {})
             self.insert("runs", {"id": a["attempt"], "task_id": task, "attempt": number, "state": state,
                                  "worker": a.get("executor"), "base_sha": a.get("base_sha"), "head_sha": None,
-                                 "started_at": a["started_at"], "ended_at": a.get("ended_at"), "position": i})
+                                 "started_at": a["started_at"], "ended_at": a.get("ended_at"), "position": i,
+                                 "dispatch_id": sent["run_id"][len(WORKER_RUN_PREFIX):] if sent else None,
+                                 "orca_run": sent.get("orca_run")})
             self.insert("run_events", {"run_id": a["attempt"], "seq": 1, "kind": "attempt",
                                        "payload_json": _dumps(_without(a, "runs")), "created_at": a["started_at"]})
             for j, r in enumerate(a.get("runs") or []):

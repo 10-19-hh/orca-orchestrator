@@ -1,9 +1,9 @@
-# SQLite 저장소 (M3-1, M3-2)
+# SQLite 저장소 (M3-1, M3-2, M3-3)
 
 `src/orca_orchestrator/store/` — 표준 라이브러리 `sqlite3`만 쓰는 저장소다.
 M3-1은 스키마·마이그레이션·단일 writer 규칙을 만들었고, M3-2-1은 JSON 상태 폴더를 가져오고 다시 내보내는
-기능과 스키마 버전 2를 더한다([가져오기·내보내기](#가져오기와-내보내기-m3-2-1)). 루프 자체는 아직
-JSON 파일로만 동작한다(store에서 읽고 쓰는 것은 M3-2-2).
+기능과 스키마 버전 2를 더한다([가져오기·내보내기](#가져오기와-내보내기-m3-2-1)). M3-2-2부터 상태 폴더에
+`store.db`가 있으면 루프가 상태를 store에 두고, M3-3은 [run 상태 기계와 재시작 복구](#run-상태-기계-m3-3)를 더한다.
 
 ```python
 from orca_orchestrator.store import open_store
@@ -21,8 +21,8 @@ reader = open_store("state/store.db", readonly=True)  # 잠금 없음, 쓰기 �
 - `PRAGMA user_version`이 스키마 버전이다. `schema.MIGRATIONS[n-1]`이 버전 n-1 → n이고,
   버전마다 문장들과 `PRAGMA user_version = n`을 한 `BEGIN IMMEDIATE` 트랜잭션으로 적용한다
   (버전이 반만 적용되는 일이 없다). 이미 최신이면 아무것도 실행하지 않는다(`store.migrations_applied == ()`).
-- 현재 버전은 2 (`SCHEMA_VERSION`). 버전 1 DB를 writer로 열면 버전 2 마이그레이션만 실행된다
-  (`migrations_applied == (2,)`, 기존 행은 그대로). DB 버전이 이보다 높으면 `SchemaVersionError`로 거부한다.
+- 현재 버전은 3 (`SCHEMA_VERSION`). 이전 버전 DB를 writer로 열면 빠진 마이그레이션만 차례로 실행된다
+  (버전 1이면 `migrations_applied == (2, 3)`, 기존 행은 그대로). DB 버전이 이보다 높으면 `SchemaVersionError`로 거부한다.
   이 검사는 `journal_mode` 변경이나 마이그레이션보다 먼저 하므로 모르는 DB에는 아무것도 쓰지 않는다.
   읽기 전용 열기도 같은 경우 거부한다(이 코드가 그 스키마를 해석할 수 없으므로).
 - 이미 나간 마이그레이션은 고치지 않고 다음 버전을 추가한다.
@@ -50,6 +50,10 @@ SQLite authorizer가 막고 `WriteOutsideTransactionError`가 난다(authorizer�
   잠금 파일은 지우지 않는다(지우면 다음 writer와 경합).
 - `readonly=True`는 잠금을 잡지 않고 `mode=ro`로 열어 writer와 함께 열 수 있다. 쓰기는 `ReadOnlyStoreError`.
 
+- **파일 하나 = store 하나** (M3-3): hard link가 여럿인 DB, `.DB`처럼 다른 철자로 새로 만들기, Windows에서 대소문자만 다른
+  이웃 파일은 `StoreIdentityError`로 거부한다. writer는 열 때 폴더·DB·잠금 파일의 파일 ID를 기억하고 `write()`마다 비교해,
+  경로가 다른 파일을 가리키게 되면 쓰지 않는다. 손상된 DB는 `StoreError`로 거부하고 그대로 둔다.
+
 ### WAL 결정
 
 design/core-reliability `STORAGE.md`는 `journal_mode=DELETE`를 권했다. MVP_PLAN M3-1이 WAL로 정했으므로 WAL을 쓴다.
@@ -73,8 +77,8 @@ WAL은 `-wal`·`-shm` 파일을 DB 옆에 만들며, 네트워크 드라이브�
 | `evidence` | `id` | `run_id` → `runs` | (`run_id`, `kind`, `location`); `sha256` 64자 또는 NULL |
 | `command_receipts` | `id` | — | (`scope`, `command_key`); `scope`·`command_key`·`payload_digest` 변경 금지 트리거 |
 
-- run 상태: 활성 `dispatching`, `running`, `verifying`, `approval_pending`, `reconcile` /
-  종료 `succeeded`, `failed`, `blocked`, `cancelled` (`schema.ACTIVE_RUN_STATES`, `TERMINAL_RUN_STATES`).
+- run 상태(버전 1·2): 활성 `dispatching`, `running`, `verifying`, `approval_pending`, `reconcile` /
+  종료 `succeeded`, `failed`, `blocked`, `cancelled`. 지금 값은 버전 3 참조.
 - `command_receipts`: `store.record_command(scope, key, digest)`는 같은 키·같은 digest면 기존 receipt를 돌려주고(`created=False`),
   다른 digest면 `ReceiptConflictError`로 거부하고 아무것도 바꾸지 않는다. DB 수준에서도 UNIQUE와 트리거가 같은 규칙을 지킨다.
 - 요구사항↔작업 연결 표는 없다(작업의 `requirements`는 `spec_json` 안).
@@ -88,6 +92,65 @@ WAL은 `-wal`·`-shm` 파일을 DB 옆에 만들며, 네트워크 드라이브�
 | `documents` (새 테이블) | 가져온 JSON 파일 하나당 한 행. `kind`(UNIQUE; `loop-state`·`config`·`confirmations`·`plan`·`results`·`handoff`·`approval`·`flow`), `path`(가져온 경로), `sha256`(파일 바이트), `raw`(원문 그대로), `body_json`(행으로 옮긴 부분을 뺀 나머지 문서 — 아래 표), `imported_at` |
 | `check_results` (새 테이블) | verification-results@1의 `results` 항목을 파일 순서(`position`, UNIQUE)대로: `task_id`, `check_id`, `outcome`(passed·failed), `run_id`(그 결과를 기록한 시도, 실행 기록에 남아 있을 때만; `runs` FK, SET NULL), `entry_json`(항목 원문). `task_id`는 FK가 아니다(계획에서 빠진 작업의 결과도 남을 수 있음) |
 | `requirements.position`, `tasks.position`, `runs.position` (칸 추가) | 원래 파일의 배열 순서. NULL 허용(가져오지 않은 행), NULL이 아닌 값은 부분 UNIQUE 인덱스 |
+
+## 스키마 버전 3 (M3-3)
+
+| 바뀐 것 | 내용 |
+|---|---|
+| `runs.state` | 활성 상태에 `prepared`, `timeout`, `lost`, `stop_unknown` 추가. 부분 UNIQUE 인덱스도 이 활성 목록을 쓴다 |
+| `runs.dispatch_id`, `runs.orca_run` (칸 추가) | Orca의 실행 ID. 이미 가져온 Worker 시도는 `check_run` 이벤트에서 채운다 |
+| `run_observations` (새 테이블) | run마다 마지막 worker-show 결과: 질문 번호(`requested_seq`)와 반영된 번호(`applied_seq`), 직전 관측, 종료 증거(`exit_json`) |
+
+SQLite는 CHECK를 바꿀 수 없어 `runs`를 새로 만들어 옮긴다. 그동안만 외래키를 끄고, 커밋 전에 `foreign_key_check`로 확인한다
+(어긋나면 롤백, 버전 2 그대로). 버전 3 DB는 M3-2 코드로 열 수 없다(`SchemaVersionError`).
+
+## run 상태 기계 (M3-3)
+
+`store/runs.py`의 `TRANSITIONS`가 유일한 전이 표다. 표에 없는 전이는 `TransitionRefused`이고 아무것도 기록하지 않는다.
+전이마다 같은 트랜잭션에서 `run_events`에 `transition` 한 행(`from`, `to`, `reason`, 있으면 `person`·실행 ID·`head_sha`)을 남긴다.
+
+| 상태 | 다음 상태 |
+|---|---|
+| `prepared` (배정, 보낸 것 없음) | `dispatching`, `verifying`, `cancelled` |
+| `dispatching` (전송 의도 기록) | `running`, `failed`, `timeout`, `lost`, `stop_unknown`, `reconcile` |
+| `running` | `verifying`※, `blocked`※, `cancelled`※, `timeout`, `lost`, `stop_unknown`, `reconcile` |
+| `verifying` | `approval_pending`, `failed`, `blocked`, `cancelled`(사람), `timeout`, `stop_unknown`, `reconcile` |
+| `approval_pending` | `succeeded`, `cancelled`, `reconcile` |
+| `timeout`, `lost`, `stop_unknown` | `cancelled`(사람), `failed`(사람) |
+| `reconcile` | `cancelled`※, `failed`※ |
+| `succeeded`, `failed`, `blocked`, `cancelled` | 없음 (종료) |
+
+(사람) = 확인한 내용(`person`)이 있어야 한다. ※ = 그 run의 Dispatch·Orca Run에 묶인 종료 증거나 사람 확인이 있어야 한다.
+`timeout`·`lost`·`stop_unknown`은 종료가 아니다. 사람이 확인하기 전까지 활성 run이며 같은 task에 새 run을 배정하지 않는다.
+
+**배정과 전송** (`RunLedger.claim`, `dispatch`)
+
+- task당 활성 run은 하나다. 코드 검사와 별개로 부분 UNIQUE 인덱스가 막는다.
+- 전송 한 번 = `command_receipts` 한 행(scope `dispatch`, key = run id, digest = 명령 인자). 의도를 커밋하고 다시 읽어 확인한 뒤에만 보낸다.
+  같은 명령을 다시 보내면 저장된 답을 돌려주고, 답이 저장되지 않았으면 UNKNOWN을 돌려준다(어느 쪽도 다시 보내지 않음).
+  다른 명령이면 `ReceiptConflictError`.
+- 배정 전에 checkout 안의 다른 `*.handoff.json`(접미사 대소문자 무관)도 읽는다(`store/legacy.py`). 같은 task ID의 끝나지 않은 기록, 읽을 수 없는
+  기록, 잠긴 기록이 있으면 거부한다. 계획은 구분하지 않는다(시험 데이터의 `T-1` 기록도 실제 `T-1`을 막는다). 파일은 고치지 않는다.
+
+**재시작 복구** (`RunLedger.recover`, `loop run`이 시작할 때)
+
+| 활성 run | 하는 일 |
+|---|---|
+| `prepared` | 보낸 적이 없으므로 `cancelled` |
+| `dispatching` | 전송 여부를 모르므로 `reconcile` |
+| loop 상태에 없거나 단계·실행 ID가 다름 | `reconcile` |
+| `running` | Orca에 한 번 물어 Dispatch ID와 Run ID가 모두 같으면 계속, 아니면(응답 없음 포함) `reconcile` |
+| `timeout`, `lost`, `stop_unknown`, `reconcile` | 그대로 두고 사람에게 알림 |
+
+### 한계
+
+- store 두 개(상태 폴더 두 개)가 같은 checkout을 쓰면 서로의 run을 모른다. checkout 안의 `*.handoff.json`만 서로 보인다.
+- `store.db`를 지우면 run 이력도 사라진다. 그때는 JSON 실행 기록의 claim만 남아 막는다.
+
+### 시험
+
+`tests/test_store_runs.py`(전이 전부, 커밋 전 강제 종료, 동시 배정, 멱등 전송, 실행 ID 대조, 버전 2 → 3), `tests/test_loop_runs.py`(루프 수준
+재시작), `tests/test_store_x1a.py`(X1-A 이관, `docs/m3-acceptance/x1a-tests.md`).
 
 ## 가져오기와 내보내기 (M3-2-1)
 
@@ -113,7 +176,7 @@ python -m orca_orchestrator.loop --home H export-store --out DIR [--store PATH]
 `notifications.log`(JSON 아님)와 `--checks` 검증 명령 목록·승인 파일은 가져오지 않는다.
 
 - **실행 시도**: 시도 하나 = `runs` 한 행(`id` = `attempt`, `attempt` = 그 작업의 몇 번째 시도, `worker` = `executor`,
-  `base_sha`, `started_at`, `ended_at`; `head_sha`는 실행 기록에 없어 NULL). `run_events` seq 1은 `attempt`
+  `base_sha`, `started_at`, `ended_at`; `head_sha`는 실행 기록에 없어 NULL; `dispatch_id`·`orca_run`은 마지막 Worker 실행의 ID). `run_events` seq 1은 `attempt`
   (시도 객체에서 `runs`를 뺀 원문), seq 2부터는 `check_run`(각 실행 원문).
   `runs.state`: 사람이 종료를 확인한(`resolved`) 시도 `cancelled`, `running` → `running`, `unknown` → `reconcile`,
   `ended` → 실패한 실행이 있으면 `failed` 아니면 `succeeded`. 단, loop-state의 `attempt`가 가리키는 시도는 루프 단계를 따른다
@@ -131,7 +194,7 @@ python -m orca_orchestrator.loop --home H export-store --out DIR [--store PATH]
    store를 만들지도 않는다(CLI 종료 코드 2).
 2. 모든 파일을 읽고 형식을 확인한다(각 모듈의 `parse_*`). 손상된 JSON이나 다른 schema면 `ImportRefused`이고
    store는 열지도 않는다.
-3. store를 writer로 열고(버전 1이면 버전 2로 올라감) **한 `BEGIN IMMEDIATE` 트랜잭션**에서 receipt와 모든 행을 넣는다.
+3. store를 writer로 열고(이전 버전이면 최신으로 올라감) **한 `BEGIN IMMEDIATE` 트랜잭션**에서 receipt와 모든 행을 넣는다.
 4. 커밋 전에 같은 트랜잭션에서 `exporter.build_documents`로 모든 문서를 행에서 다시 만들어 원래 파일의 JSON 값과
    비교한다(`exporter.canonical`: 키 순서·공백 무관, `true`와 `1`은 다름). 하나라도 다르거나 제약 위반(예: 계획에 없는
    `depends_on`)이면 롤백해 store에 아무것도 남지 않는다.

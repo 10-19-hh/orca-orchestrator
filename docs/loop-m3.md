@@ -25,6 +25,13 @@ M3-2-1의 `import-store`로 상태 폴더를 store에 가져오면, 그다음 �
   제자리에서 갱신). store 안의 이 파일들 복사본(`documents`와 행)은 가져올 때의 기록이며 루프가 갱신하지 않는다.
 - 가져온 뒤 루프가 store에서 돌면 원본(결과·실행 기록)이 바뀌므로 같은 상태 폴더를 다시 `import-store`하면 거부된다
   (덮어쓰지 않음; 메시지는 처음 가져올 때의 파일 목록과 비교). `loop-state.json` 자체는 루프가 더 이상 쓰지 않는다.
+- M3-3부터 worker-start마다 store의 `runs`에도 한 행이 생기고, 단계가 바뀔 때 loop-state와 **같은 트랜잭션**에서 바뀐다
+  (`docs/store.md`의 run 상태 기계). JSON 실행 기록(`.handoff.json`)도 지금처럼 같이 쓴다.
+- `run`은 시작할 때 활성 run과 Orca의 실행 ID를 대조한다. 확인되지 않으면(이때 Orca가 답하지 않은 경우 포함) 다시 보내지 않고
+  `reconcile`로 멈춘다. JSON 백엔드는 이 대조를 하지 않고 다음 조회를 기다린다.
+- 1회차 검사 실패를 기록한 뒤 보완 지시를 보내기 전에 프로세스가 끝나면 JSON 백엔드는 검사부터 다시 하지만 SQLite 백엔드는
+  `reconcile`로 멈춘다(중복 전송은 없음).
+- `reconcile`에서 `reset --note`는 메시지에 나온 활성 run 전부를 사람이 확인한 것으로 기록한다.
 - `import-store --store 다른경로`로 만든 store는 루프가 쓰지 않는다. 루프가 쓰는 것은 상태 폴더의 `store.db`뿐이다.
 
 ## 실제 상태 폴더를 SQLite로 옮기기 (PowerShell)

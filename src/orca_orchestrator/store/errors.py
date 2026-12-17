@@ -34,6 +34,10 @@ class WriterLockedError(StoreError):
         )
 
 
+class StoreIdentityError(StoreError):
+    """The path does not name exactly one store file, or no longer names the one that was opened."""
+
+
 class PragmaCheckError(StoreError):
     """A connection setting did not take effect when read back."""
 

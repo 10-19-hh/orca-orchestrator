@@ -182,7 +182,10 @@ def read_json_file(path: Path, default: Any) -> Any:
 
 
 class StateBackend(Protocol):
-    """Where the loop keeps loop-state@1. ``writer()`` is held around every command that writes."""
+    """Where the loop keeps loop-state@1. ``writer()`` is held around every command that writes.
+
+    It yields the store's run ledger (``store.runs.RunLedger``), or None for loop-state.json.
+    """
 
     kind: str  # "json" or "store"
     home: Path
@@ -233,6 +236,8 @@ class StoreStateBackend:
     reads the row back and rolls back unless it equals the document. ``path`` keeps the file
     the state was imported from. ``writer()`` holds loop.lock and then the store's writer lock
     for the whole command; a store another process has open as writer is refused (StateError).
+    It yields the run ledger (M3-3); run changes given to ``RunLedger.with_next_save`` are made
+    in the transaction of the next save.
     Reads outside ``writer()`` open the store read-only (no lock).
     """
 
@@ -242,12 +247,14 @@ class StoreStateBackend:
         self.home = Path(home)
         self.path = Path(store_path) if store_path is not None else self.home / STORE_FILE
         self._store = None  # the writer Store while writer() is held
+        self._runs = None  # and its RunLedger
 
     # -- the lock ------------------------------------------------------------------------
 
     @contextmanager
-    def writer(self) -> Iterator[None]:
+    def writer(self) -> Iterator[Any]:
         from ..store.errors import StoreError, WriterLockedError
+        from ..store.runs import RunLedger
         from ..store.store import open_store
 
         if self._store is not None:
@@ -261,11 +268,13 @@ class StoreStateBackend:
                     f"({self.path}). 그 프로세스를 끝낸 뒤 다시 실행하세요.") from None
             except StoreError as exc:
                 raise StateError(f"{self.path.name}을(를) 열 수 없음 ({exc})") from None
-            self._store = store
+            self._store, self._runs = store, RunLedger(store)
             try:
-                yield
+                yield self._runs
+            except StoreError as exc:  # a run operation the engine did not expect: nothing more is done
+                raise StateError(f"{self.path.name}: {exc}") from exc
             finally:
-                self._store = None
+                self._store = self._runs = None
                 store.close()
 
     # -- reading -------------------------------------------------------------------------
@@ -298,6 +307,7 @@ class StoreStateBackend:
         body = json.dumps(doc, ensure_ascii=False, allow_nan=False)
         sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
         with self._store.write() as tx:
+            self._runs.run_saved_steps()
             cur = tx.execute("UPDATE documents SET raw = ?, sha256 = ?, body_json = ? WHERE kind = ?",
                              (text, sha, body, STATE_DOCUMENT_KIND))
             if cur.rowcount == 0:

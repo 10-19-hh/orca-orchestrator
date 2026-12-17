@@ -21,7 +21,7 @@ from orca_orchestrator.loop.state import StateError
 from orca_orchestrator.store import TABLES, open_store
 from orca_orchestrator.store.exporter import ExportRefused, build_documents, canonical, export_store
 from orca_orchestrator.store.importer import IMPORT_KEY, IMPORT_SCOPE, ImportRefused, import_home
-from orca_orchestrator.store.schema import MIGRATIONS
+from orca_orchestrator.store.schema import MIGRATIONS, SCHEMA_VERSION
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "store_import"
@@ -342,8 +342,8 @@ class SchemaUpgradeTest(ImportTestCase):
         db = home / "store.db"
         self.make_v1_store(db)
         with open_store(db) as store:
-            self.assertEqual(store.migrations_applied, (2,))
-            self.assertEqual(store.schema_version, 2)
+            self.assertEqual(store.migrations_applied, tuple(range(2, SCHEMA_VERSION + 1)))
+            self.assertEqual(store.schema_version, SCHEMA_VERSION)
             columns = {c["name"] for c in store.query("PRAGMA table_info(tasks)")}
             self.assertIn("position", columns)
             self.assertEqual(store.query("SELECT command_key FROM command_receipts")[0][0], "k")  # kept

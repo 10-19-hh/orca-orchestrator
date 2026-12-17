@@ -13,10 +13,14 @@ Rules this module enforces:
   stores take no lock and may be open alongside the writer.
 * ``PRAGMA user_version`` is the schema version. A database newer than SCHEMA_VERSION is
   refused before anything is written to it.
+* One file is one store: the path is resolved once (links, junctions, spelling), a file
+  with more than one hard link is refused, and every write checks that the path still
+  names the file that was opened and locked (``_FileIdentity``).
 """
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -29,10 +33,11 @@ from .errors import (
     ReceiptConflictError,
     SchemaVersionError,
     StoreError,
+    StoreIdentityError,
     WriteOutsideTransactionError,
 )
 from .lock import WriterLock
-from .schema import MIGRATIONS, SCHEMA_VERSION
+from .schema import MIGRATIONS, REBUILDS, SCHEMA_VERSION
 
 DEFAULT_BUSY_TIMEOUT_MS = 5000
 
@@ -85,6 +90,29 @@ _READING_PRAGMAS = frozenset(
 )
 
 
+def _file_id(path: Path) -> tuple[int, int]:
+    info = os.stat(path)
+    return info.st_dev, info.st_ino
+
+
+def _check_single_file(path: Path) -> None:
+    """Refuses a store file that another name could open under another lock."""
+
+    if not path.exists():
+        if path.suffix != ".db" and path.suffix.lower() == ".db":
+            raise StoreIdentityError(f"{path}: a new store is created only with the plain '.db' spelling")
+        if path.suffix != ".db" and path.with_name(path.name + ".db").exists():
+            raise StoreIdentityError(f"{path}: {path.name}.db is the store here; refusing to create another one")
+        return
+    if os.stat(path).st_nlink != 1:
+        raise StoreIdentityError(f"{path}: the store file has several hard links; refusing to open it")
+    if os.name == "nt":  # the writer lock folds case, as Windows does outside case-sensitive folders
+        for name in os.listdir(path.parent):
+            if name != path.name and name.casefold() == path.name.casefold() and \
+                    not os.path.samefile(path.parent / name, path):
+                raise StoreIdentityError(f"{path}: {name} differs only in case and is another file")
+
+
 @dataclass(frozen=True)
 class CommandReceipt:
     scope: str
@@ -130,12 +158,16 @@ class Store:
         self._writing = False  # inside Store.write(): data and DDL statements allowed
         self._txn_control = False  # the helper itself is issuing BEGIN/COMMIT/ROLLBACK
         self._denied: int | None = None
+        self._tx: Transaction | None = None  # the open write() transaction
+        self._identity: tuple[tuple[int, int], ...] | None = None  # folder, database, lock file
 
     # -- opening -------------------------------------------------------------------------
 
     def _open(self) -> None:
         if self._lock is not None:
             self.path.parent.mkdir(parents=True, exist_ok=True)
+            _check_single_file(self.path)
+            folder = _file_id(self.path.parent)
             self._lock.acquire()
         try:
             self._connect()
@@ -149,11 +181,30 @@ class Store:
                 self._check_journal_mode(set_wal=False)
             else:
                 self._check_journal_mode(set_wal=True)
+                if _file_id(self.path.parent) != folder:
+                    raise StoreIdentityError(f"{self.path}: the folder was replaced while the store was opened")
+                self._identity = (folder, _file_id(self.path), self._lock.file_id())
+                self.check_identity()
                 self._migrate(version)
             self._conn.set_authorizer(self._authorize)
+        except sqlite3.DatabaseError as exc:
+            self.close()
+            raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
         except BaseException:
             self.close()
             raise
+
+    def check_identity(self) -> None:
+        """The path still names the folder, database and lock file this writer opened."""
+
+        if self._identity is None:
+            return
+        try:
+            now = (_file_id(self.path.parent), _file_id(self.path), _file_id(self._lock.path))
+        except OSError as exc:
+            raise StoreIdentityError(f"{self.path}: the store file is no longer there ({type(exc).__name__})") from None
+        if now != self._identity:
+            raise StoreIdentityError(f"{self.path}: the path names another file than the one this writer opened")
 
     def _connect(self) -> None:
         if self.readonly:
@@ -200,13 +251,23 @@ class Store:
     def _migrate(self, version: int) -> None:
         applied = []
         for target in range(version + 1, SCHEMA_VERSION + 1):
-            with self.write() as tx:
-                found = int(tx.query("PRAGMA user_version")[0][0])
-                if found != target - 1:
-                    raise StoreError(f"{self.path}: schema version changed to {found} during migration")
-                for statement in MIGRATIONS[target - 1]:
-                    tx.execute(statement)
-                tx.execute(f"PRAGMA user_version = {target}")
+            if target in REBUILDS:  # dropping the old table must not cascade into its children
+                self._conn.execute("PRAGMA foreign_keys = OFF")
+            try:
+                with self.write() as tx:
+                    found = int(tx.query("PRAGMA user_version")[0][0])
+                    if found != target - 1:
+                        raise StoreError(f"{self.path}: schema version changed to {found} during migration")
+                    for statement in MIGRATIONS[target - 1]:
+                        tx.execute(statement)
+                    if target in REBUILDS and tx.query("PRAGMA foreign_key_check"):
+                        raise StoreError(f"{self.path}: version {target} would break foreign keys; not migrated")
+                    tx.execute(f"PRAGMA user_version = {target}")
+            finally:
+                if target in REBUILDS:
+                    self._conn.execute("PRAGMA foreign_keys = ON")
+                    if self._pragma("foreign_keys") != 1:
+                        raise PragmaCheckError("foreign_keys did not come back on after the migration")
             applied.append(target)
         final = self._user_version()
         if final != SCHEMA_VERSION:
@@ -244,17 +305,19 @@ class Store:
             raise ReadOnlyStoreError(f"{self.path}: opened read-only")
         if self._writing:
             raise StoreError("Store.write() does not nest")
+        self.check_identity()
         self._txn_control = True
         try:
             conn.execute("BEGIN IMMEDIATE")
         finally:
             self._txn_control = False
         self._writing = True
-        tx = Transaction(conn)
+        tx = self._tx = Transaction(conn)
         try:
             yield tx
         except BaseException:
-            self._end(conn, "ROLLBACK")
+            if conn.in_transaction:  # a full disk, among others, makes SQLite roll back by itself
+                self._end(conn, "ROLLBACK")
             raise
         else:
             try:
@@ -265,7 +328,22 @@ class Store:
                 raise
         finally:
             tx._conn = None
+            self._tx = None
             self._writing = False
+
+    @property
+    def writing(self) -> bool:
+        return self._writing
+
+    @contextmanager
+    def joined(self) -> Iterator[Transaction]:
+        """The open ``write()`` transaction, or a new one: for steps that may be part of a larger one."""
+
+        if self._tx is not None:
+            yield self._tx
+            return
+        with self.write() as tx:
+            yield tx
 
     def _end(self, conn: sqlite3.Connection, statement: str) -> None:
         self._txn_control = True
@@ -303,7 +381,7 @@ class Store:
         """Record a command once. The same key and digest again is a no-op that returns the
         stored receipt (created=False); the same key with another digest raises
         ReceiptConflictError and changes nothing."""
-        with self.write() as tx:
+        with self.joined() as tx:
             return self._record_command(tx, scope, command_key, payload_digest, result_json)
 
     @staticmethod
