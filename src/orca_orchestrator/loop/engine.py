@@ -33,10 +33,11 @@ from __future__ import annotations
 
 import time
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, Mapping
+from typing import Callable, Iterator, Mapping
 
 from ..orca.adapter import OrcaCliAdapter
 from ..orca.errors import OrcaAdapterError
@@ -66,10 +67,9 @@ from .state import (
     LoopState,
     Phase,
     Session,
+    StateBackend,
     StateError,
-    read_state,
-    save_state,
-    single_writer,
+    select_backend,
 )
 from .worker_handoff import HANDOFF_DIR, HandoffInvalid, HandoffStatus, handoff_relpath, read_worker_handoff
 
@@ -110,6 +110,27 @@ class Loop:
     worker_timeout: timedelta = timedelta(minutes=DEFAULT_WORKER_TIMEOUT_MINUTES)
     exit_grace: timedelta = timedelta(minutes=DEFAULT_EXIT_GRACE_MINUTES)
     log: Callable[[str], None] = lambda line: print(line, flush=True)
+    backend: StateBackend | None = None  # None: chosen per command from the state folder (select_backend)
+    _active: StateBackend | None = field(default=None, init=False, repr=False)
+
+    # --- the state backend ---------------------------------------------------------------
+
+    def state_backend(self) -> StateBackend:
+        """Where this command keeps the state: ``store.db`` in the state folder, else loop-state.json."""
+
+        return self.backend if self.backend is not None else select_backend(self.home)
+
+    @contextmanager
+    def _writing(self) -> Iterator[StateBackend]:
+        """Holds the backend's writer lock (loop.lock, and the store's for SQLite) for one command."""
+
+        backend = self.state_backend()
+        with backend.writer():
+            self._active = backend
+            try:
+                yield backend
+            finally:
+                self._active = None
 
     # --- paths from the session ---------------------------------------------------------
 
@@ -165,7 +186,7 @@ class Loop:
     # --- recording ------------------------------------------------------------------------
 
     def _save(self, st: LoopState) -> None:
-        save_state(self.home, st, iso(self.now()))
+        (self._active or self.state_backend()).save(st, iso(self.now()))
 
     def _human(self, st: LoopState, phase: Phase, text: str) -> None:
         st.phase, st.message = phase, text
@@ -188,8 +209,8 @@ class Loop:
     def run(self, max_steps: int | None = None) -> LoopState:
         """Advance until a human point (or ``max_steps`` steps, for tests). Holds the writer lock."""
 
-        with single_writer(self.home):
-            st = read_state(self.home)
+        with self._writing() as backend:
+            st = backend.read()
             if st.phase is Phase.DISPATCHING:
                 self._human(st, Phase.RECONCILE,
                             "worker-start를 보내는 중에 이전 프로세스가 끝나 전송 여부를 알 수 없음 · 다시 보내지 않음. "
@@ -516,8 +537,8 @@ class Loop:
         self._human(st, Phase.STOPPED, f"loop 세션 종료 · {reason}")
 
     def start(self, session: Session) -> LoopState:
-        with single_writer(self.home):
-            st = read_state(self.home)
+        with self._writing() as backend:
+            st = backend.read()
             if st.phase not in (Phase.IDLE, Phase.STOPPED, Phase.DONE):
                 raise LoopRefused(f"이전 loop가 {st.phase.value} 단계에 있음 ({st.task or '-'}) · "
                                   "loop status로 확인하고 loop approve 또는 loop reset으로 정리")
@@ -528,8 +549,8 @@ class Loop:
             return st
 
     def approve(self, note: str) -> LoopState:
-        with single_writer(self.home):
-            st = read_state(self.home)
+        with self._writing() as backend:
+            st = backend.read()
             if st.phase is not Phase.APPROVAL_PENDING:
                 raise LoopRefused(f"승인 대기 중인 작업이 없음 (현재 {st.phase.value})")
             plan_path, results_path, repo = self._paths(st)
@@ -555,8 +576,8 @@ class Loop:
     def reset(self, note: str) -> LoopState:
         if not note.strip():
             raise LoopRefused("무엇을 확인했는지 --note로 남겨야 합니다")
-        with single_writer(self.home):
-            st = read_state(self.home)
+        with self._writing() as backend:
+            st = backend.read()
             if st.phase not in (Phase.BLOCKED, Phase.RECONCILE, Phase.APPROVAL_PENDING):
                 raise LoopRefused(f"reset은 blocked·reconcile·approval_pending에서만 씁니다 (현재 {st.phase.value})")
             if st.task and st.session:
@@ -575,8 +596,8 @@ class Loop:
             return st
 
     def stop(self, reason: str) -> LoopState:
-        with single_writer(self.home):
-            st = read_state(self.home)
+        with self._writing() as backend:
+            st = backend.read()
             reason = reason or "사람이 중지"
             if st.phase in (Phase.WAITING, Phase.DISPATCHING, Phase.VERIFYING):
                 if st.session and not st.session.ended_at:

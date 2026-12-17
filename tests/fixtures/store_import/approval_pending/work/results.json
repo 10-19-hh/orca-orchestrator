@@ -1,0 +1,27 @@
+{
+  "schema": "orca-orchestrator/verification-results@1",
+  "results": [
+    {
+      "task": "T-1",
+      "check": "unit-tests",
+      "outcome": "passed",
+      "exit_code": 0,
+      "evidence": "Ran 12 tests · OK",
+      "check_digest": "9f8e7d6c5b4a3921",
+      "source_digest": "0c234e6c4f289307",
+      "git_head": "1f0c2a9d8e7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d",
+      "git_dirty": false
+    },
+    {
+      "task": "T-2",
+      "check": "unit-tests",
+      "outcome": "passed",
+      "exit_code": 0,
+      "evidence": "Ran 14 tests · OK",
+      "check_digest": "9f8e7d6c5b4a3921",
+      "source_digest": "1d345e7f5a39a418",
+      "git_head": "3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d",
+      "git_dirty": false
+    }
+  ]
+}

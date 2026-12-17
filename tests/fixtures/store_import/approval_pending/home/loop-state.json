@@ -1,0 +1,105 @@
+{
+  "schema": "orca-orchestrator/loop-state@1",
+  "session": {
+    "session_id": "ls-aa000001",
+    "approved_at": "2026-12-15T09:00:00Z",
+    "note": "",
+    "provider": "claude",
+    "plan": "@WORK@/plan.json",
+    "results": "@WORK@/results.json",
+    "repo": "@WORK@/repo",
+    "max_tasks": 3,
+    "max_minutes": 240,
+    "ended_at": null,
+    "end_reason": null,
+    "checks": "@WORK@/checks.json"
+  },
+  "phase": "approval_pending",
+  "task": "T-2",
+  "round": 2,
+  "round_id": "r-2b2b2b2b",
+  "attempt": "a-20261215T095000Z-0a0005",
+  "dispatch_id": "ctx_0003",
+  "orca_run": "run_0003",
+  "dispatched_at": "2026-12-15T09:50:00Z",
+  "base_sha": "2a1b0c9d8e7f6a5b4c3d1f0c2a9d8e7b6c5d4e3f",
+  "handoff_file": ".orca-loop/handoff/T-2-r-2b2b2b2b.json",
+  "handoff_seen_at": "2026-12-15T10:05:00Z",
+  "failures": [
+    "unit-tests: FAILED (failures=1) test_divide_by_zero"
+  ],
+  "tasks_started": [
+    "T-1",
+    "T-2"
+  ],
+  "approved": [
+    "T-1"
+  ],
+  "message": "T-2 검증 통과 · 사람 확인 대기",
+  "updated_at": "2026-12-15T10:06:01Z",
+  "events": [
+    {
+      "at": "2026-12-15T09:00:00Z",
+      "kind": "session",
+      "task": null,
+      "round": 0,
+      "text": "세션 승인 · 작업 3개 · 240분 · "
+    },
+    {
+      "at": "2026-12-15T09:00:10Z",
+      "kind": "dispatch",
+      "task": "T-1",
+      "round": 1,
+      "text": "worker-start 전송 (작업 지시)"
+    },
+    {
+      "at": "2026-12-15T09:20:00Z",
+      "kind": "handoff",
+      "task": "T-1",
+      "round": 1,
+      "text": "HANDOFF done · 1f0c2a9"
+    },
+    {
+      "at": "2026-12-15T09:21:00Z",
+      "kind": "approval_pending",
+      "task": "T-1",
+      "round": 1,
+      "text": "T-1 검증 통과 · 사람 확인 대기"
+    },
+    {
+      "at": "2026-12-15T09:25:00Z",
+      "kind": "approved",
+      "task": "T-1",
+      "round": 1,
+      "text": "변경 확인함"
+    },
+    {
+      "at": "2026-12-15T09:30:00Z",
+      "kind": "dispatch",
+      "task": "T-2",
+      "round": 1,
+      "text": "worker-start 전송 (작업 지시)"
+    },
+    {
+      "at": "2026-12-15T09:46:00Z",
+      "kind": "failed",
+      "task": "T-2",
+      "round": 1,
+      "text": "unit-tests: FAILED (failures=1)\ntest_divide_by_zero"
+    },
+    {
+      "at": "2026-12-15T09:50:00Z",
+      "kind": "dispatch",
+      "task": "T-2",
+      "round": 2,
+      "text": "worker-start 전송 (보완 지시)"
+    },
+    {
+      "at": "2026-12-15T10:06:01Z",
+      "kind": "approval_pending",
+      "task": "T-2",
+      "round": 2,
+      "text": "T-2 검증 통과 · 사람 확인 대기"
+    }
+  ]
+}

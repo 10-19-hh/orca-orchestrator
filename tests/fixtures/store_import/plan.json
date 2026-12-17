@@ -1,0 +1,76 @@
+{
+  "schema": "orca-orchestrator/task-plan@1",
+  "base": "5b6a26123e153cfd776ca6fd8908a8d77798e301",
+  "requirements": [
+    {
+      "id": "R-1",
+      "title": "계산기 덧셈",
+      "acceptance": "add(2, 3) == 5, 음수도 처리"
+    },
+    {
+      "id": "R-2",
+      "title": "계산기 나눗셈",
+      "acceptance": "0으로 나누면 ValueError"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T-1",
+      "title": "덧셈 구현",
+      "requirements": [
+        "R-1"
+      ],
+      "checks": [
+        {
+          "id": "unit-tests",
+          "description": "단위 테스트 전체 통과",
+          "command": "python -m unittest discover -s tests"
+        }
+      ],
+      "paths": [
+        "src/calc/ops.py",
+        "tests/test_ops.py"
+      ],
+      "protected_paths": [
+        "docs/"
+      ]
+    },
+    {
+      "id": "T-2",
+      "title": "나눗셈 구현",
+      "requirements": [
+        "R-2"
+      ],
+      "depends_on": [
+        "T-1"
+      ],
+      "checks": [
+        {
+          "id": "unit-tests",
+          "description": "단위 테스트 전체 통과"
+        }
+      ],
+      "paths": [
+        "src/calc/ops.py"
+      ]
+    },
+    {
+      "id": "T-3",
+      "title": "문서 정리",
+      "requirements": [
+        "R-1",
+        "R-2"
+      ],
+      "depends_on": [
+        "T-1",
+        "T-2"
+      ],
+      "checks": [
+        {
+          "id": "unit-tests",
+          "description": "단위 테스트 전체 통과"
+        }
+      ]
+    }
+  ]
+}

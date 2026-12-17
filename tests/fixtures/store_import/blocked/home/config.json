@@ -1,0 +1,9 @@
+{
+  "schema": "orca-orchestrator/loop-config@1",
+  "allowed_worktrees": [
+    "@WORK@/repo"
+  ],
+  "orca_versions": [
+    "1.4.283"
+  ]
+}

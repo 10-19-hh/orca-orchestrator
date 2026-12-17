@@ -14,6 +14,13 @@ allowlist checks a person approved with ``python -m orca_orchestrator.checks
 --approve``; a task whose checks are not all runnable and approved stops in
 ``blocked`` before anything is sent. Without it nothing differs.
 
+``import-store [--store PATH]`` copies the state folder and the session's JSON records into
+the SQLite store (default ``<home>/store.db``; refused while a loop process holds loop.lock);
+``export-store --out DIR`` writes them back out. From the first command after the import the
+loop keeps its state in ``<home>/store.db`` (one transaction per change) instead of
+``loop-state.json``, which stays as the import source and is no longer read; ``status`` says
+so. Without ``store.db`` nothing differs. See docs/loop-m3.md.
+
 Exit codes: 0 stopped at approval or all done, 1 stopped for the person
 (blocked, reconcile, session end), 2 refused before changing anything.
 """
@@ -36,7 +43,7 @@ from ..tasks.progress import TaskState
 from ..tasks.verification import SUPPORTED_CHECKS, VerificationSetupError
 from . import gate
 from .engine import Loop, LoopRefused, iso
-from .state import Phase, Session, StateError, default_home, read_state, state_document
+from .state import Phase, Session, StateError, default_home, select_backend, state_document
 
 EXIT_OK, EXIT_HUMAN, EXIT_REFUSED = 0, 1, 2
 WORKER_START_TIMEOUT_SECONDS = 120.0
@@ -81,7 +88,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("run", help="중단된 루프를 이어서 실행")
     sts = sub.add_parser("status", help="현재 단계와 최근 기록")
     sts.add_argument("--json", action="store_true",
-                     help="loop-state.json 내용(orca-orchestrator/loop-state@1)을 JSON 하나로 출력")
+                     help="loop 상태(orca-orchestrator/loop-state@1; loop-state.json 또는 store.db)를 JSON 하나로 출력")
     ap = sub.add_parser("approve", help="승인 대기 작업을 승인하고 다음 작업으로")
     ap.add_argument("--note", default="")
     ap.add_argument("--no-run", action="store_true", help="승인만 기록하고 루프는 이어서 돌리지 않음")
@@ -89,6 +96,11 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--note", required=True, help="무엇을 확인했는지 (예: Orca에서 Worker 종료 확인)")
     st = sub.add_parser("stop", help="세션 종료")
     st.add_argument("--reason", default="")
+    imp = sub.add_parser("import-store", help="상태 폴더와 세션의 JSON 기록을 SQLite store로 가져오기 (원본은 그대로 둠)")
+    imp.add_argument("--store", metavar="PATH", help="store 파일 (기본: 상태 폴더/store.db)")
+    exp = sub.add_parser("export-store", help="store에서 가져온 JSON 문서들을 다시 만들어 폴더에 쓰기")
+    exp.add_argument("--out", required=True, metavar="DIR", help="쓸 폴더 (이미 있는 파일은 덮어쓰지 않음)")
+    exp.add_argument("--store", metavar="PATH", help="store 파일 (기본: 상태 폴더/store.db)")
     for name in ("start", "run", "approve"):
         sub.choices[name].add_argument("--poll", type=float, default=15.0, help="HANDOFF 확인 간격 초 (기본 15)")
     return p
@@ -118,13 +130,17 @@ def finish(st) -> int:
 def print_status_json(home: Path) -> int:
     """Prints the loop state as one loop-state@1 JSON document; the default state when no file exists yet."""
 
-    print(json.dumps(state_document(read_state(home)), indent=2))
+    print(json.dumps(state_document(select_backend(home).read()), indent=2))
     return EXIT_OK
 
 
 def print_status(home: Path) -> int:
-    st = read_state(home)
+    backend = select_backend(home)
+    st = backend.read()
     print(f"상태 폴더: {home}")
+    where = backend.describe()  # None for loop-state.json: the output is as before M3-2
+    if where:
+        print(where)
     s = st.session
     if s:
         end = f" · 종료 {s.ended_at} ({s.end_reason})" if s.ended_at else ""
@@ -177,6 +193,45 @@ def check_plan(plan: Path, results: Path, repo: Path) -> int:
     return EXIT_OK
 
 
+def import_store(home: Path, store: Path | None) -> int:
+    from ..store.errors import StoreError
+    from ..store.importer import import_home
+
+    try:
+        result = import_home(home, store)
+    except StoreError as exc:
+        print(f"가져오지 않음: {exc}", file=sys.stderr)
+        return EXIT_REFUSED
+    present = [f for f in result.files if f.present]
+    if not result.created:
+        print(f"이미 같은 내용을 가져왔음 · 바꾼 것 없음 ({result.store_path})")
+        return EXIT_OK
+    print(f"가져옴: {result.store_path}")
+    for f in present:
+        print(f"  {f.kind}: {f.path} (sha256 {f.sha256[:12]})")
+    rows = ", ".join(f"{table} {n}" for table, n in result.counts.items() if table != "documents")
+    if rows:
+        print(f"  행: {rows}")
+    print("원본 JSON 파일은 바꾸지 않았습니다.")
+    return EXIT_OK
+
+
+def export_store(home: Path, store: Path | None, out: Path) -> int:
+    from ..store.errors import StoreError
+    from ..store.exporter import export_store as export
+    from ..store.importer import STORE_FILE
+
+    try:
+        written = export(store if store is not None else home / STORE_FILE, out)
+    except StoreError as exc:
+        print(f"내보내지 않음: {exc}", file=sys.stderr)
+        return EXIT_REFUSED
+    print(f"내보냄: {out}")
+    for f in written:
+        print(f"  {f.kind}: {f.written} (원래 {f.source})")
+    return EXIT_OK
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "check-plan":
@@ -201,6 +256,10 @@ def main(argv: list[str] | None = None) -> int:
             return EXIT_OK
         if args.command == "status":
             return print_status_json(home) if args.json else print_status(home)
+        if args.command == "import-store":
+            return import_store(home, Path(args.store) if args.store else None)
+        if args.command == "export-store":
+            return export_store(home, Path(args.store) if args.store else None, Path(args.out))
         loop = make_loop(home, getattr(args, "poll", 15.0))
         if args.command == "start":
             if args.max_tasks < 1 or args.max_minutes < 1:

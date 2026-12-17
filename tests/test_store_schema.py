@@ -21,6 +21,7 @@ from orca_orchestrator.store import (
     lock_path_for,
     open_store,
 )
+from orca_orchestrator.store.schema import MIGRATIONS
 
 ROOT = Path(__file__).resolve().parents[1]
 CHILD_TIMEOUT = 60
@@ -96,16 +97,46 @@ class StoreTestCase(unittest.TestCase):
         return store
 
 
+ALL_VERSIONS = tuple(range(1, SCHEMA_VERSION + 1))
+V1_TABLES = TABLES[:10]
+
+
 class CreateAndMigrateTest(StoreTestCase):
-    def test_new_store_is_created_at_version_1(self):
+    def test_new_store_is_created_at_the_current_version(self):
         store = self.open()
         self.assertTrue(self.path.is_file())
-        self.assertEqual(SCHEMA_VERSION, 1)
-        self.assertEqual(store.schema_version, 1)
-        self.assertEqual(store.migrations_applied, (1,))
+        self.assertEqual(SCHEMA_VERSION, len(MIGRATIONS))
+        self.assertEqual(store.schema_version, SCHEMA_VERSION)
+        self.assertEqual(store.migrations_applied, ALL_VERSIONS)
         names = {row["name"] for row in store.query("SELECT name FROM sqlite_master WHERE type = 'table'")}
         self.assertTrue(set(TABLES) <= names, set(TABLES) - names)
-        self.assertEqual(len(TABLES), 10)
+        self.assertEqual(len(TABLES), len(set(TABLES)))
+        self.assertEqual(V1_TABLES, ("requirements", "tasks", "task_deps", "runs", "run_events",
+                                     "usage_observations", "reviews", "approvals", "evidence", "command_receipts"))
+
+    def test_version_1_store_is_upgraded_to_version_2(self):
+        self.path.parent.mkdir(parents=True)
+        raw = sqlite3.connect(self.path, isolation_level=None)
+        raw.execute("BEGIN")
+        for statement in MIGRATIONS[0]:
+            raw.execute(statement)
+        raw.execute("PRAGMA user_version = 1")
+        add_task(raw, "T-1")
+        raw.execute("COMMIT")
+        raw.close()
+
+        store = self.open()
+        self.assertEqual(store.migrations_applied, tuple(range(2, SCHEMA_VERSION + 1)))
+        self.assertEqual(store.schema_version, SCHEMA_VERSION)
+        names = {row["name"] for row in store.query("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        self.assertTrue({"documents", "check_results"} <= names)
+        self.assertEqual([tuple(r) for r in store.query("SELECT id, title, position FROM tasks")],
+                         [("T-1", "task T-1", None)])
+        with store.write() as tx:  # the v1 constraints still hold after the upgrade
+            with self.assertRaises(sqlite3.IntegrityError):
+                add_run(tx, "R-1", "T-missing", 1, "running")
+        store.close()
+        self.assertEqual(self.open().migrations_applied, ())
 
     def test_every_table_has_a_primary_key(self):
         store = self.open()
@@ -122,7 +153,7 @@ class CreateAndMigrateTest(StoreTestCase):
 
         again = self.open()
         self.assertEqual(again.migrations_applied, ())
-        self.assertEqual(again.schema_version, 1)
+        self.assertEqual(again.schema_version, SCHEMA_VERSION)
         self.assertEqual(
             [tuple(r) for r in again.query("SELECT type, name, sql FROM sqlite_master ORDER BY name")],
             [tuple(r) for r in schema],
@@ -131,26 +162,27 @@ class CreateAndMigrateTest(StoreTestCase):
 
     def test_newer_version_is_refused_and_left_untouched(self):
         self.path.parent.mkdir(parents=True)
+        newer = SCHEMA_VERSION + 1
         raw = sqlite3.connect(self.path)
-        raw.execute("PRAGMA user_version = 2")
+        raw.execute(f"PRAGMA user_version = {newer}")
         raw.close()
 
         with self.assertRaises(SchemaVersionError) as caught:
             open_store(self.path)
-        self.assertEqual((caught.exception.found, caught.exception.supported), (2, SCHEMA_VERSION))
+        self.assertEqual((caught.exception.found, caught.exception.supported), (newer, SCHEMA_VERSION))
         with self.assertRaises(SchemaVersionError):
             open_store(self.path, readonly=True)
 
         raw = sqlite3.connect(self.path)
         try:
-            self.assertEqual(raw.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(raw.execute("PRAGMA user_version").fetchone()[0], newer)
             self.assertEqual(raw.execute("PRAGMA journal_mode").fetchone()[0], "delete")  # not switched to WAL
             self.assertEqual(raw.execute("SELECT count(*) FROM sqlite_master").fetchone()[0], 0)
             raw.execute("PRAGMA user_version = 0")
         finally:
             raw.close()
         # the refused writer gave the lock back; at version 0 the store migrates normally
-        self.assertEqual(self.open().migrations_applied, (1,))
+        self.assertEqual(self.open().migrations_applied, ALL_VERSIONS)
 
     def test_newer_version_of_an_existing_store_is_refused(self):
         self.open().close()
@@ -362,7 +394,7 @@ class SingleWriterTest(StoreTestCase):
             with self.assertRaises(WriterLockedError):
                 open_store(self.path)
             reader = self.open(readonly=True)  # reading is allowed meanwhile
-            self.assertEqual(reader.schema_version, 1)
+            self.assertEqual(reader.schema_version, SCHEMA_VERSION)
             out, err = child.communicate("\n", timeout=CHILD_TIMEOUT)
             self.assertEqual(out.strip(), "closed", err)
         finally:
@@ -413,7 +445,7 @@ class SingleWriterTest(StoreTestCase):
             reader.query("INSERT INTO tasks (id, title) VALUES ('T-1', 't')")
         with self.assertRaises(ReadOnlyStoreError):
             reader.record_command("loop", "k", "sha256:aaa")
-        self.assertEqual(other_reader.schema_version, 1)
+        self.assertEqual(other_reader.schema_version, SCHEMA_VERSION)
         writer.close()
         self.assertEqual(try_open_in_child(self.path), "opened")  # readers do not hold the writer lock
 

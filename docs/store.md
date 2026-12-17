@@ -1,8 +1,9 @@
-# SQLite 저장소 (M3-1)
+# SQLite 저장소 (M3-1, M3-2)
 
-`src/orca_orchestrator/store/` — 표준 라이브러리 `sqlite3`만 쓰는 저장소 골격이다.
-M3-1에서는 스키마·마이그레이션·단일 writer 규칙만 만든다. 아직 아무 모듈도 이 저장소를 쓰지 않는다
-(loop 연결은 M3-2).
+`src/orca_orchestrator/store/` — 표준 라이브러리 `sqlite3`만 쓰는 저장소다.
+M3-1은 스키마·마이그레이션·단일 writer 규칙을 만들었고, M3-2-1은 JSON 상태 폴더를 가져오고 다시 내보내는
+기능과 스키마 버전 2를 더한다([가져오기·내보내기](#가져오기와-내보내기-m3-2-1)). 루프 자체는 아직
+JSON 파일로만 동작한다(store에서 읽고 쓰는 것은 M3-2-2).
 
 ```python
 from orca_orchestrator.store import open_store
@@ -20,7 +21,8 @@ reader = open_store("state/store.db", readonly=True)  # 잠금 없음, 쓰기 �
 - `PRAGMA user_version`이 스키마 버전이다. `schema.MIGRATIONS[n-1]`이 버전 n-1 → n이고,
   버전마다 문장들과 `PRAGMA user_version = n`을 한 `BEGIN IMMEDIATE` 트랜잭션으로 적용한다
   (버전이 반만 적용되는 일이 없다). 이미 최신이면 아무것도 실행하지 않는다(`store.migrations_applied == ()`).
-- 현재 버전은 1 (`SCHEMA_VERSION`). DB 버전이 이보다 높으면 `SchemaVersionError`로 거부한다.
+- 현재 버전은 2 (`SCHEMA_VERSION`). 버전 1 DB를 writer로 열면 버전 2 마이그레이션만 실행된다
+  (`migrations_applied == (2,)`, 기존 행은 그대로). DB 버전이 이보다 높으면 `SchemaVersionError`로 거부한다.
   이 검사는 `journal_mode` 변경이나 마이그레이션보다 먼저 하므로 모르는 DB에는 아무것도 쓰지 않는다.
   읽기 전용 열기도 같은 경우 거부한다(이 코드가 그 스키마를 해석할 수 없으므로).
 - 이미 나간 마이그레이션은 고치지 않고 다음 버전을 추가한다.
@@ -54,7 +56,7 @@ design/core-reliability `STORAGE.md`는 `journal_mode=DELETE`를 권했다. MVP_
 writer는 하나로 고정되어 있어 WAL의 장점(쓰는 동안 reader가 막히지 않음)만 얻고, 여러 writer 경합은 잠금 파일이 먼저 막는다.
 WAL은 `-wal`·`-shm` 파일을 DB 옆에 만들며, 네트워크 드라이브에서는 쓰지 않는다(같은 머신의 로컬 디스크 전제).
 
-## 스키마 (버전 1)
+## 스키마 버전 1
 
 모든 시각은 UTC ISO-8601 텍스트(`strftime('%Y-%m-%dT%H:%M:%fZ','now')` 기본값). JSON 칸은 `json_valid` CHECK.
 
@@ -75,10 +77,111 @@ WAL은 `-wal`·`-shm` 파일을 DB 옆에 만들며, 네트워크 드라이브�
   종료 `succeeded`, `failed`, `blocked`, `cancelled` (`schema.ACTIVE_RUN_STATES`, `TERMINAL_RUN_STATES`).
 - `command_receipts`: `store.record_command(scope, key, digest)`는 같은 키·같은 digest면 기존 receipt를 돌려주고(`created=False`),
   다른 digest면 `ReceiptConflictError`로 거부하고 아무것도 바꾸지 않는다. DB 수준에서도 UNIQUE와 트리거가 같은 규칙을 지킨다.
-- 요구사항↔작업 연결 표는 아직 없다(작업의 `requirements`는 `spec_json` 안). 필요하면 M3-2에서 버전 2 마이그레이션으로 추가한다.
+- 요구사항↔작업 연결 표는 없다(작업의 `requirements`는 `spec_json` 안).
+
+## 스키마 버전 2 (M3-2-1)
+
+버전 1은 고치지 않고 `schema.MIGRATIONS[1]`로 더한다. `TABLES`는 12개(버전 1의 10개 + 아래 2개).
+
+| 바뀐 것 | 내용 |
+|---|---|
+| `documents` (새 테이블) | 가져온 JSON 파일 하나당 한 행. `kind`(UNIQUE; `loop-state`·`config`·`confirmations`·`plan`·`results`·`handoff`·`approval`·`flow`), `path`(가져온 경로), `sha256`(파일 바이트), `raw`(원문 그대로), `body_json`(행으로 옮긴 부분을 뺀 나머지 문서 — 아래 표), `imported_at` |
+| `check_results` (새 테이블) | verification-results@1의 `results` 항목을 파일 순서(`position`, UNIQUE)대로: `task_id`, `check_id`, `outcome`(passed·failed), `run_id`(그 결과를 기록한 시도, 실행 기록에 남아 있을 때만; `runs` FK, SET NULL), `entry_json`(항목 원문). `task_id`는 FK가 아니다(계획에서 빠진 작업의 결과도 남을 수 있음) |
+| `requirements.position`, `tasks.position`, `runs.position` (칸 추가) | 원래 파일의 배열 순서. NULL 허용(가져오지 않은 행), NULL이 아닌 값은 부분 UNIQUE 인덱스 |
+
+## 가져오기와 내보내기 (M3-2-1)
+
+```powershell
+python -m orca_orchestrator.loop --home H import-store [--store PATH]   # 기본 H\store.db
+python -m orca_orchestrator.loop --home H export-store --out DIR [--store PATH]
+```
+
+### 무엇을 가져오나
+
+| 파일 | 형식 | 행 | `documents.body_json`에 남는 것 |
+|---|---|---|---|
+| `H/loop-state.json` | loop-state@1 | `approvals` (아래) · 현재 시도의 `runs.state` | 문서 전체 |
+| `H/config.json` | loop-config@1 | — | 문서 전체 |
+| `H/confirmations.json` | loop-confirmations@1 | — | 문서 전체 |
+| 세션 `plan` | task-plan@1 (필수) | `requirements`(id·title·acceptance), `tasks`(`spec_json` = 작업 객체 원문), `task_deps`(`depends_on`) | `requirements`·`tasks`를 뺀 나머지(`schema`, `base`) |
+| 세션 `results` | verification-results@1 | `check_results`, `evidence` | `results`를 뺀 나머지 |
+| `<results>.handoff.json` | handoff@1 | `runs`, `run_events` | `attempts`를 뺀 나머지 |
+| `<results>.approval.json` | approval@1 | — | 문서 전체 |
+| `<results>.flow.json` | flow-status@1 | — | 문서 전체 |
+
+없는 파일은 없는 대로 둔다(세션이 없으면 상태 폴더의 세 파일만, 세션이 있으면 계획은 반드시 있어야 함).
+`notifications.log`(JSON 아님)와 `--checks` 검증 명령 목록·승인 파일은 가져오지 않는다.
+
+- **실행 시도**: 시도 하나 = `runs` 한 행(`id` = `attempt`, `attempt` = 그 작업의 몇 번째 시도, `worker` = `executor`,
+  `base_sha`, `started_at`, `ended_at`; `head_sha`는 실행 기록에 없어 NULL). `run_events` seq 1은 `attempt`
+  (시도 객체에서 `runs`를 뺀 원문), seq 2부터는 `check_run`(각 실행 원문).
+  `runs.state`: 사람이 종료를 확인한(`resolved`) 시도 `cancelled`, `running` → `running`, `unknown` → `reconcile`,
+  `ended` → 실패한 실행이 있으면 `failed` 아니면 `succeeded`. 단, loop-state의 `attempt`가 가리키는 시도는 루프 단계를 따른다
+  (`dispatching`·`waiting_handoff`→`running`·`verifying`·`approval_pending`·`reconcile`·`blocked`).
+  계획에 없는 작업의 시도는 `position`이 NULL인 자리표시 `tasks` 행에 붙인다(계획으로 내보내지 않음).
+- **승인**: loop-state `approved`의 작업마다 그 작업의 마지막 시도에 `approvals` 한 행
+  (`kind` = `loop-approve`, `decision` = `approved`, `decided_by` = `loop approve`, `note`·`decided_at`은 그 작업의 마지막
+  `approved` 이벤트). 붙일 시도가 없으면 행은 만들지 않는다(loop-state 문서에는 그대로 남음).
+- **검사 증거**: 결과 항목의 `<results 파일 이름>#<task>/<check>`를 `result_ref`로 가진 실행이 있으면 그 시도에
+  `check_results.run_id`와 `evidence` 한 행(`kind` = `check:<check>`, `location` = 항목의 `evidence` 문구 또는 그 참조).
+
+### 한 트랜잭션, 왕복 확인
+
+1. `loop.lock`을 잡는다(`loop.state.single_writer`). 실행 중인 루프가 있으면 `StateError`로 거부하고
+   store를 만들지도 않는다(CLI 종료 코드 2).
+2. 모든 파일을 읽고 형식을 확인한다(각 모듈의 `parse_*`). 손상된 JSON이나 다른 schema면 `ImportRefused`이고
+   store는 열지도 않는다.
+3. store를 writer로 열고(버전 1이면 버전 2로 올라감) **한 `BEGIN IMMEDIATE` 트랜잭션**에서 receipt와 모든 행을 넣는다.
+4. 커밋 전에 같은 트랜잭션에서 `exporter.build_documents`로 모든 문서를 행에서 다시 만들어 원래 파일의 JSON 값과
+   비교한다(`exporter.canonical`: 키 순서·공백 무관, `true`와 `1`은 다름). 하나라도 다르거나 제약 위반(예: 계획에 없는
+   `depends_on`)이면 롤백해 store에 아무것도 남지 않는다.
+
+원본 JSON 파일은 읽기만 한다(`loop.lock` 파일만 잡았다 놓는다).
+
+### 멱등과 바뀐 원본
+
+`command_receipts`의 한 receipt(scope `import-store`, key `loop-home`)가 가져온 파일 목록(종류·경로·sha256, 없는 파일 포함)의
+digest를 가진다. 같은 상태 폴더를 다시 가져오면:
+
+- 파일이 모두 같으면 receipt만 확인하고 아무것도 바꾸지 않는다(`ImportResult.created == False`, CLI "바꾼 것 없음").
+- 하나라도 바뀌었거나(내용, 새로 생긴 파일, 없어진 파일) 다른 상태 폴더면 `ImportRefused`로 거부한다. 메시지에
+  처음 가져온 곳과 바뀐 파일이 나오고, store는 그대로다(덮어쓰지 않음). 다시 가져오려면 새 store 경로를 쓴다.
+
+store 하나는 상태 폴더 하나의 가져오기를 담는다.
+
+### 내보내기
+
+`export-store`는 store를 읽기 전용으로 열어 문서마다 `build_documents`로 다시 만들어 `--out` 폴더에 쓴다.
+상태 폴더 파일은 `loop-state.json`·`config.json`·`confirmations.json`, 세션 파일은 원래 파일 이름으로 쓴다
+(문서 안의 경로, 예: 세션의 `plan`은 원래 값 그대로). 폴더에 같은 이름의 파일이 이미 있거나 두 문서가 같은 이름이 되면
+아무것도 쓰지 않고 거부한다. 왕복 규칙: 내보낸 각 파일은 가져온 원래 파일과 JSON 값으로 같다.
+
+### 시험
+
+`tests/test_store_import.py` — 고정 데이터 `tests/fixtures/store_import/`(공통 `plan.json`과 `approval_pending`·`blocked`·`reconcile`
+상태 폴더·결과·실행 기록; 시험이 임시 폴더로 복사하고 `@WORK@`를 그 경로로 바꿈): 세 경우 왕복 동일과 원본 무변경,
+행 내용(순서·의존·run 상태·승인·증거), 두 번 가져오기 멱등, 바뀐 원본·새 파일·다른 상태 폴더 거부, 실행 중 `loop.lock` 거부(다른 프로세스),
+손상된 JSON·다른 schema·트랜잭션 안 실패의 롤백, 버전 1 DB가 버전 2로 올라간 뒤 가져오기, CLI 두 명령.
+
+## 루프 상태 백엔드 (M3-2-2)
+
+상태 폴더에 `store.db`가 있으면 루프는 loop-state@1을 그 store에 둔다(`loop.state.StoreStateBackend`; 없으면
+`JsonStateBackend`, 지금까지와 같음). 스키마는 바꾸지 않고 버전 2의 `documents` 표를 쓴다.
+
+- loop-state는 `documents`의 `kind = 'loop-state'` 한 행이다. 저장 한 번 = `Store.write()` 한 트랜잭션: `body_json`(문서),
+  `raw`(`loop-state.json`이었다면 들어갔을 글자, `write_json`과 같은 형식), `sha256`(그 `raw`)을 바꾸고, 같은 트랜잭션에서 다시 읽어
+  문서와 다르면 롤백한다. 행이 없으면(가져온 상태 폴더에 `loop-state.json`이 없었거나 빈 store) 새로 넣는다(`path` = 상태 폴더의
+  `loop-state.json`). `path`·`imported_at`은 바꾸지 않는다.
+- 그래서 루프가 store에서 돈 뒤에는 loop-state 행이 가져온 원본과 다르다. 가져온 원본의 경로·sha256은 import receipt
+  (`command_receipts` scope `import-store`의 `result_json.files`)에 남고, 다시 가져오기 거부 메시지는 그 목록과 비교한다.
+  `export-store`는 지금의 loop-state를 내보낸다(되돌리기에 씀). 다른 문서와 행(계획·결과·실행 기록·config …)은 가져올 때의 기록이다.
+- 루프 명령은 `loop.lock`을 잡은 뒤 store를 writer로 연다(명령이 끝날 때까지). 다른 writer가 있으면 `StateError`로 거부한다.
+  `status`는 읽기 전용으로 연다.
+
+절차와 되돌리기: `docs/loop-m3.md`.
 
 ## 시험
 
-`tests/test_store_schema.py` — 새 DB와 버전 1, 재열기 시 마이그레이션 없음, 높은 버전 거부(파일 무변경),
+`tests/test_store_schema.py` — 새 DB와 현재 버전, 버전 1 → 2 업그레이드, 재열기 시 마이그레이션 없음, 높은 버전 거부(파일 무변경),
 FK 위반, 활성 run 중복, receipt 멱등·충돌, 같은 프로세스·다른 프로세스 두 번째 writer 거부,
 close·프로세스 종료 후 재획득, 읽기 전용 동시 열기, 예외·제약 위반 시 롤백.

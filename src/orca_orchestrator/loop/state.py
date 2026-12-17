@@ -1,10 +1,18 @@
-"""``loop-state@1``: where the automatic loop stands, kept in one JSON file (M1-1).
+"""``loop-state@1``: where the automatic loop stands (M1-1), kept by a state backend (M3-2).
 
-The file lives in the loop's state folder, outside the worktree the Worker
-edits (default ``~/.orca-orchestrator/loop``, or ``ORCA_LOOP_HOME``). It is
-replaced in one step (temporary file + rename, ``write_json``) and only one
-process may change it: every command that writes holds ``loop.lock`` for its
-whole run (:func:`single_writer`). Because each phase is stored before the
+The state lives in the loop's state folder, outside the worktree the Worker
+edits (default ``~/.orca-orchestrator/loop``, or ``ORCA_LOOP_HOME``). Two
+backends hold it (:func:`select_backend`):
+
+* :class:`JsonStateBackend` (default): ``loop-state.json``, replaced in one step
+  (temporary file + rename, ``write_json``).
+* :class:`StoreStateBackend`, used when the folder has ``store.db`` (after
+  ``loop import-store``): the ``loop-state`` row of the store's ``documents``
+  table, changed in one ``BEGIN IMMEDIATE`` transaction (``Store.write``).
+
+Only one process may change the state: every command that writes holds
+``loop.lock`` for its whole run (:func:`single_writer`), and the SQLite backend
+also holds the store's writer lock. Because each phase is stored before the
 work it describes starts, a restarted process resumes from the stored phase;
 a phase whose outcome cannot be known after a restart (a send that may or may
 not have reached Orca) becomes ``reconcile`` instead of being repeated.
@@ -12,19 +20,22 @@ not have reached Orca) becomes ``reconcile`` instead of being repeated.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, Protocol
 
 from ..tasks.locks import hold
 from ..tasks.verification import write_json
 
 STATE_SCHEMA = "orca-orchestrator/loop-state@1"
 STATE_FILE = "loop-state.json"
+STORE_FILE = "store.db"
+STATE_DOCUMENT_KIND = "loop-state"
 LOCK_FILE = "loop.lock"
 CONFIG_FILE = "config.json"
 CONFIRMATIONS_FILE = "confirmations.json"
@@ -165,3 +176,177 @@ def read_json_file(path: Path, default: Any) -> Any:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise StateError(f"{path.name}을(를) 읽을 수 없음 ({type(exc).__name__})") from None
+
+
+# --- state backends (M3-2) ---------------------------------------------------------------
+
+
+class StateBackend(Protocol):
+    """Where the loop keeps loop-state@1. ``writer()`` is held around every command that writes."""
+
+    kind: str  # "json" or "store"
+    home: Path
+
+    def read(self) -> LoopState: ...
+
+    def save(self, st: LoopState, at: str) -> None: ...
+
+    def writer(self) -> Any: ...  # a context manager
+
+    def describe(self) -> str | None: ...  # the line ``loop status`` prints; None: print nothing
+
+
+class JsonStateBackend:
+    """``loop-state.json`` in the state folder (the default; every command behaves as before M3-2)."""
+
+    kind = "json"
+
+    def __init__(self, home: Path):
+        self.home = Path(home)
+
+    def read(self) -> LoopState:
+        return read_state(self.home)
+
+    def save(self, st: LoopState, at: str) -> None:
+        save_state(self.home, st, at)
+
+    @contextmanager
+    def writer(self) -> Iterator[None]:
+        with single_writer(self.home):
+            yield
+
+    def describe(self) -> str | None:
+        return None
+
+
+def state_text(doc: dict[str, Any]) -> str:
+    """The text ``loop-state.json`` would hold for ``doc`` (``write_json``'s format)."""
+
+    return json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
+
+
+class StoreStateBackend:
+    """The ``loop-state`` row of ``documents`` in the SQLite store (``<home>/store.db``).
+
+    Each save is one ``Store.write()`` transaction (BEGIN IMMEDIATE) that replaces the row's
+    ``body_json`` (the document), ``raw`` (the text loop-state.json would hold) and ``sha256``,
+    reads the row back and rolls back unless it equals the document. ``path`` keeps the file
+    the state was imported from. ``writer()`` holds loop.lock and then the store's writer lock
+    for the whole command; a store another process has open as writer is refused (StateError).
+    Reads outside ``writer()`` open the store read-only (no lock).
+    """
+
+    kind = "store"
+
+    def __init__(self, home: Path, store_path: Path | None = None):
+        self.home = Path(home)
+        self.path = Path(store_path) if store_path is not None else self.home / STORE_FILE
+        self._store = None  # the writer Store while writer() is held
+
+    # -- the lock ------------------------------------------------------------------------
+
+    @contextmanager
+    def writer(self) -> Iterator[None]:
+        from ..store.errors import StoreError, WriterLockedError
+        from ..store.store import open_store
+
+        if self._store is not None:
+            raise StateError("이 프로세스가 이미 loop 상태를 쓰는 중입니다 (store writer)")
+        with single_writer(self.home):
+            try:
+                store = open_store(self.path)
+            except WriterLockedError:
+                raise StateError(
+                    f"다른 프로세스가 {self.path.name}을(를) writer로 열고 있어 loop 명령을 실행하지 않습니다 "
+                    f"({self.path}). 그 프로세스를 끝낸 뒤 다시 실행하세요.") from None
+            except StoreError as exc:
+                raise StateError(f"{self.path.name}을(를) 열 수 없음 ({exc})") from None
+            self._store = store
+            try:
+                yield
+            finally:
+                self._store = None
+                store.close()
+
+    # -- reading -------------------------------------------------------------------------
+
+    def read(self) -> LoopState:
+        from ..store.errors import StoreError
+        from ..store.store import open_store
+
+        if self._store is not None:
+            return _parse_stored(_stored_state(self._store))
+        if not self.path.is_file():
+            return LoopState()
+        try:
+            with open_store(self.path, readonly=True) as store:
+                body = _stored_state(store)
+        except StoreError as exc:
+            raise StateError(f"{self.path.name}을(를) 읽을 수 없음 ({exc})") from None
+        return _parse_stored(body)
+
+    # -- writing -------------------------------------------------------------------------
+
+    def save(self, st: LoopState, at: str) -> None:
+        if self._store is None:
+            with self.writer():
+                self.save(st, at)
+            return
+        st.updated_at = at
+        doc = state_document(st)
+        text = state_text(doc)
+        body = json.dumps(doc, ensure_ascii=False, allow_nan=False)
+        sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        with self._store.write() as tx:
+            cur = tx.execute("UPDATE documents SET raw = ?, sha256 = ?, body_json = ? WHERE kind = ?",
+                             (text, sha, body, STATE_DOCUMENT_KIND))
+            if cur.rowcount == 0:
+                tx.execute("INSERT INTO documents (kind, path, sha256, raw, body_json) VALUES (?, ?, ?, ?, ?)",
+                           (STATE_DOCUMENT_KIND, str((self.home / STATE_FILE).resolve()), sha, text, body))
+            check_saved_state(tx, doc)
+
+    def describe(self) -> str | None:
+        line = "상태 저장: store.db 사용 중"
+        if (self.home / STATE_FILE).exists():
+            line += ", loop-state.json은 가져오기 원본(읽지 않음)"
+        return f"{line} ({self.path})"
+
+
+def _stored_state(reader: Any) -> Any:
+    """The stored loop-state document (parsed body_json), or None when the store has none."""
+
+    has_table = reader.query("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'documents'")
+    if not has_table[0][0]:
+        return None
+    rows = reader.query("SELECT body_json FROM documents WHERE kind = ?", (STATE_DOCUMENT_KIND,))
+    if not rows:
+        return None
+    try:
+        return json.loads(rows[0]["body_json"])
+    except ValueError:
+        raise StateError(f"{STORE_FILE}: loop-state 행을 읽을 수 없음") from None
+
+
+def _parse_stored(body: Any) -> LoopState:
+    return LoopState() if body is None else parse_state(body)
+
+
+def _canonical(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def check_saved_state(tx: Any, doc: dict[str, Any]) -> None:
+    """Inside the save transaction: the row reads back as ``doc``, or StateError (and the save rolls back)."""
+
+    got = _stored_state(tx)
+    if got is None or _canonical(got) != _canonical(doc):
+        raise StateError(f"{STORE_FILE}: 저장한 loop-state를 다시 읽은 값이 다름 (롤백)")
+
+
+def select_backend(home: Path) -> JsonStateBackend | StoreStateBackend:
+    """``store.db`` in the state folder: the SQLite backend; otherwise ``loop-state.json`` (as before M3-2)."""
+
+    home = Path(home)
+    if (home / STORE_FILE).is_file():
+        return StoreStateBackend(home)
+    return JsonStateBackend(home)

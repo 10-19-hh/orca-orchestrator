@@ -1,0 +1,12 @@
+{
+  "schema": "orca-orchestrator/loop-confirmations@1",
+  "providers": {
+    "claude": {
+      "subscription_login": true,
+      "extra_usage_off": true,
+      "auto_recharge_off": true,
+      "confirmed_at": "2026-12-14T15:07:00Z",
+      "note": "직접 확인"
+    }
+  }
+}
