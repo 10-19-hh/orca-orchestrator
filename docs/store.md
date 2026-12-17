@@ -243,6 +243,17 @@ store 하나는 상태 폴더 하나의 가져오기를 담는다.
 
 절차와 되돌리기: `docs/loop-m3.md`.
 
+## 사용량 관측 (M4-1)
+
+`loop usage add --provider claude --account work --used 3 --limit 10 --unit requests --observed-at 2026-12-16T12:00:00Z --reset-at 2026-12-16T14:00:00Z --source manual`
+처럼 로컬 별칭과 수치를 기록한다. 공식 CLI에서 읽은 수치를 옮길 때만 `cli-observed`를 지정한다.
+측정 시각 기본값은 현재다. 조회는 `loop usage show --provider claude --account work`.
+누락·만료는 UNKNOWN이다. 빈 home에서 기록하면 store가 생성된다. 기존 JSON 세션은 먼저 import-store가 필요하다.
+
+버전 3의 usage_observations에 scope = JSON [provider, account], UTC 측정 시각별로
+used·limit(동일 단위)·reset_at(Unix 초)을 함께 저장한다. 같은 시각의 중복 입력은 무시하고 충돌은 거부한다.
+사용량은 loop-state 내보내기 대상에 포함되지 않는다.
+
 ## 시험
 
 `tests/test_store_schema.py` — 새 DB와 현재 버전, 버전 1 → 2 업그레이드, 재열기 시 마이그레이션 없음, 높은 버전 거부(파일 무변경),

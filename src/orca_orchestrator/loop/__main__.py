@@ -41,7 +41,8 @@ from ..tasks.checks import CheckConfigError, load_registry
 from ..tasks.flow import inspect
 from ..tasks.progress import TaskState
 from ..tasks.verification import SUPPORTED_CHECKS, VerificationSetupError
-from . import gate
+from ..store import StoreError
+from . import gate, usage
 from .engine import Loop, LoopRefused, iso
 from .state import Phase, Session, StateError, default_home, select_backend, state_document
 
@@ -54,6 +55,7 @@ def build_parser() -> argparse.ArgumentParser:
                                 description="감독 모드 자동 루프: 작업 지시 → HANDOFF 감지 → 로컬 검증 → 승인 또는 보완 1회")
     p.add_argument("--home", metavar="DIR", help="루프 상태 폴더 (기본: ORCA_LOOP_HOME 또는 ~/.orca-orchestrator/loop)")
     sub = p.add_subparsers(dest="command", required=True)
+    usage.configure(sub)
 
     a = sub.add_parser("allow", help="worktree를 전송 허용 목록에 추가")
     a.add_argument("path", nargs="?", default=".")
@@ -239,6 +241,8 @@ def main(argv: list[str] | None = None) -> int:
         return check_plan(Path(args.tasks), Path(args.results), Path(args.repo))
     home = Path(args.home) if args.home else default_home()
     try:
+        if args.command == "usage":
+            return usage.command(home, args, datetime.now(timezone.utc))
         if args.command == "allow":
             config = gate.allow_worktree(home, Path(args.path))
             if args.orca_version:
@@ -312,7 +316,7 @@ def main(argv: list[str] | None = None) -> int:
     except LoopRefused as exc:
         print(str(exc), file=sys.stderr)
         return EXIT_REFUSED
-    except StateError as exc:
+    except (StateError, StoreError) as exc:
         print(str(exc), file=sys.stderr)
         return EXIT_REFUSED
     except KeyboardInterrupt:
