@@ -45,6 +45,9 @@ MAX_EVENTS = 200
 
 
 class Phase(str, Enum):
+    WAITING_FOR_RESET = "WAITING_FOR_RESET"
+    RECHECK_REQUIRED = "RECHECK_REQUIRED"
+    NEED_USAGE = "UNKNOWN"
     IDLE = "idle"  # pick the next task
     DISPATCHING = "dispatching"  # intent recorded; worker-start may be in flight
     WAITING = "waiting_handoff"  # Worker started; waiting for its HANDOFF file and for it to exit
@@ -56,7 +59,8 @@ class Phase(str, Enum):
     DONE = "done"  # every task in the plan is verified
 
 
-HUMAN_PHASES = frozenset({Phase.APPROVAL_PENDING, Phase.BLOCKED, Phase.RECONCILE, Phase.STOPPED, Phase.DONE})
+WAIT_PHASES = frozenset({Phase.WAITING_FOR_RESET, Phase.RECHECK_REQUIRED, Phase.NEED_USAGE})
+HUMAN_PHASES = WAIT_PHASES | {Phase.APPROVAL_PENDING, Phase.BLOCKED, Phase.RECONCILE, Phase.STOPPED, Phase.DONE}
 
 
 class StateError(Exception):
@@ -77,6 +81,9 @@ class Session:
     ended_at: str | None = None
     end_reason: str | None = None
     checks: str | None = None  # absolute path of the check-allowlist@1 file (loop start --checks); None: built-in only
+    account_alias: str | None = None
+    max_retries: int = 3
+    max_wait_minutes: int = 60
 
 
 @dataclass
@@ -99,6 +106,8 @@ class LoopState:
     message: str | None = None  # why the loop stopped at a human point
     updated_at: str | None = None
     events: list[dict[str, Any]] = field(default_factory=list)
+    waiting_since: str | None = None
+    retries: int = 0
 
     def event(self, at: str, kind: str, text: str) -> None:
         self.events.append({"at": at, "kind": kind, "task": self.task, "round": self.round, "text": text})
@@ -120,6 +129,11 @@ def default_home(environ: dict[str, str] | None = None) -> Path:
 def state_document(st: LoopState) -> dict[str, Any]:
     doc = asdict(st)
     doc["phase"] = st.phase.value
+    if st.waiting_since is None:
+        del doc["waiting_since"], doc["retries"]
+    if st.session and st.session.account_alias is None:
+        for key in ("account_alias", "max_retries", "max_wait_minutes"):
+            del doc["session"][key]
     if doc["session"] is not None and doc["session"].get("checks") is None:
         del doc["session"]["checks"]  # a session without --checks is stored exactly as before
     return {"schema": STATE_SCHEMA, **doc}

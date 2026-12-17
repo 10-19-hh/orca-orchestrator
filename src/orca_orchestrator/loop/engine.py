@@ -70,10 +70,11 @@ from ..tasks.verification import (
     verify,
 )
 from ..tasks.worker_runs import WORKER_CHECK, Send, WorkerProbe, record_worker_start, worker_executor
-from . import gate
+from . import gate, scheduler
 from .instructions import build_instruction
 from .state import (
     HUMAN_PHASES,
+    WAIT_PHASES,
     NOTIFICATIONS_FILE,
     LoopState,
     Phase,
@@ -256,6 +257,10 @@ class Loop:
 
         with self._writing() as backend:
             st = backend.read()
+            if st.session:
+                scheduler.validate(st.session)
+            if st.phase in WAIT_PHASES:
+                st.phase = Phase.IDLE
             if self._runs is not None and st.phase not in HUMAN_PHASES:
                 self._recover(st)
             if st.phase is Phase.DISPATCHING:
@@ -302,6 +307,9 @@ class Loop:
             self._human(st, Phase.STOPPED, "승인된 loop 세션이 없음 · loop start로 시작")
             return True
         if st.phase is Phase.IDLE:
+            if st.waiting_since and st.round == 2:
+                self._dispatch(st, 2, failure=st.failures[-1])
+                return True
             self._pick(st)
             return True
         if st.phase is Phase.WAITING:
@@ -380,6 +388,27 @@ class Loop:
 
     # --- dispatching ----------------------------------------------------------------------------
 
+    def _schedule(self, st, round_no, now):
+        session = st.session
+        if self._runs is None:
+            raise StateError("사용량 스케줄링에는 store.db가 필요합니다.")
+        if st.waiting_since:
+            elapsed = (now - parse_iso(st.waiting_since)).total_seconds()
+            if elapsed < 0 or elapsed >= session.max_wait_minutes * 60 or st.retries >= session.max_retries:
+                self._end_session(st, "Provider 대기 또는 재시도 상한 도달")
+                return False
+            st.retries += 1
+        statuses = scheduler.states(self._runs.store, session, now)
+        if statuses[session.provider].state != "AVAILABLE":
+            st.waiting_since = st.waiting_since or iso(now)
+            st.round = round_no
+            self._human(st, scheduler.waiting_phase(statuses),
+                        scheduler.describe(statuses) + " · 관측 확인 후 loop run")
+            return False
+        st.waiting_since, st.retries = None, 0
+        st.message = None
+        return True
+
     def _dispatch(self, st: LoopState, round_no: int, failure: str | None = None,
                   registry: CheckRegistry | None = None, context=None) -> None:
         """``registry`` and ``context`` come from the pick (round 1); a remediation reads the allowlist again."""
@@ -387,6 +416,13 @@ class Loop:
         plan_path, results_path, repo = self._paths(st)
         task_id = st.task
         now = self.now()
+        if st.session.account_alias is not None:
+            caps = gate.session_problems(st.session, len(st.tasks_started), task_id not in st.tasks_started, now)
+            if caps:
+                self._end_session(st, "; ".join(caps))
+                return
+            if not self._schedule(st, round_no, now):
+                return
         result = gate.evaluate(self.home, st.session, repo=repo, cwd=self.cwd, adapter=self.adapter,
                                tasks_started=len(st.tasks_started),
                                starting_new_task=task_id not in st.tasks_started, now=now,
@@ -418,6 +454,14 @@ class Loop:
             if context is None:
                 context = check_context(registry, plan, plan_path, results_path, repo)
             if self._blocked_by_checks(st, task, registry, context):
+                return
+        # The runtime probe and repository checks can cross the reset boundary.
+        if st.session.account_alias is not None:
+            checked_at = self.now()
+            quota = scheduler.availability(self._runs.store, st.session.provider, st.session.account_alias, checked_at)
+            if quota.state != "AVAILABLE":
+                st.waiting_since, st.round = iso(checked_at), round_no
+                self._human(st, Phase.RECHECK_REQUIRED, "전송 준비 중 관측 만료 · 다시 확인 후 loop run")
                 return
         round_id = f"r-{uuid.uuid4().hex[:8]}"
         handoff_file = handoff_relpath(task_id, round_id)
@@ -677,7 +721,10 @@ class Loop:
                     run="cancelled" if st.phase is Phase.APPROVAL_PENDING else None)
 
     def start(self, session: Session) -> LoopState:
+        scheduler.validate(session)
         with self._writing() as backend:
+            if session.account_alias is not None and self._runs is None:
+                raise LoopRefused("사용량 스케줄링에는 store.db가 필요합니다.")
             st = backend.read()
             if st.phase not in (Phase.IDLE, Phase.STOPPED, Phase.DONE):
                 raise LoopRefused(f"이전 loop가 {st.phase.value} 단계에 있음 ({st.task or '-'}) · "

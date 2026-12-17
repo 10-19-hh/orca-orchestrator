@@ -42,7 +42,7 @@ from ..tasks.flow import inspect
 from ..tasks.progress import TaskState
 from ..tasks.verification import SUPPORTED_CHECKS, VerificationSetupError
 from ..store import StoreError
-from . import gate, usage
+from . import gate, scheduler, usage
 from .engine import Loop, LoopRefused, iso
 from .state import Phase, Session, StateError, default_home, select_backend, state_document
 
@@ -74,6 +74,9 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--repo", default=".", metavar="DIR")
 
     s = sub.add_parser("start", help="세션을 승인하고 루프 시작")
+    s.add_argument("--account", help="Provider별 로컬 계정 별칭 (SQLite 기본 default)")
+    s.add_argument("--max-retries", type=int, default=3)
+    s.add_argument("--max-wait-minutes", type=int, default=60)
     s.add_argument("--tasks", required=True, metavar="PLAN_JSON")
     s.add_argument("--results", required=True, metavar="RESULTS_JSON")
     s.add_argument("--repo", default=".", metavar="DIR", help="대상 worktree 루트 (기본: 현재 폴더)")
@@ -152,6 +155,12 @@ def print_status(home: Path, *, portable: bool = False) -> int:
         print(f"  계획 {s.plan} · 결과 {s.results} · 저장소 {s.repo}")
         if s.checks:
             print(f"  검증 명령 목록 {s.checks}")
+        if s.account_alias is not None:
+            from ..store import open_store
+            with open_store(home / "store.db", readonly=True) as store:
+                print("  " + scheduler.describe(scheduler.states(store, s, datetime.now(timezone.utc))))
+            if st.waiting_since:
+                print(f"  대기 시작 {st.waiting_since} · 재시도 {st.retries}/{s.max_retries} · 최대 {s.max_wait_minutes}분")
     else:
         print("세션 없음")
     print(f"단계: {st.phase.value}" + (f" · {st.task} (시도 {st.round})" if st.task else ""))
@@ -278,11 +287,19 @@ def main(argv: list[str] | None = None) -> int:
                 except CheckConfigError as exc:
                     print(f"검증 명령 목록을 쓸 수 없어 시작하지 않습니다: {exc.message}", file=sys.stderr)
                     return EXIT_REFUSED
+            account = args.account
+            if (home / "store.db").is_file():
+                if account is None:
+                    account = "default"
+            elif account is not None:
+                raise StateError("사용량 스케줄링에는 store.db가 필요합니다.")
             now = datetime.now(timezone.utc)
             session = Session(f"ls-{uuid.uuid4().hex[:8]}", iso(now), args.note, args.provider,
                               str(Path(args.tasks).resolve()), str(Path(args.results).resolve()), str(repo),
                               args.max_tasks, args.max_minutes,
+                              account_alias=account, max_retries=args.max_retries, max_wait_minutes=args.max_wait_minutes,
                               checks=str(registry.path) if registry is not None else None)
+            scheduler.validate(session)
             preview = gate.evaluate(home, session, repo=repo, cwd=Path.cwd(), adapter=loop.adapter, tasks_started=0,
                                     starting_new_task=True, now=now)
             if not preview.open:
