@@ -116,6 +116,12 @@ python -m orca_orchestrator.loop --home $h status
 
 ## 시험
 
+M3-4부터 `python -m orca_orchestrator --home $h --once`와 같은 명령의 `--json`(snapshot@1)은
+매번 세션을 다시 읽어 현재 계획·결과로 화면을 만든다. 대화형 `--home`은 읽기 전용이다.
+세션은 store가 있으면 읽기 전용 연결로 읽는다. 작업 파일은 기존처럼 세션이 지정한 원본을 쓴다.
+`loop status --portable`은 백엔드 안내 줄을 생략한다. 기본 출력은 유지한다.
+동일 출력과 WAL 동시 읽기는 `tests/test_loop_readers.py`에서 검사한다.
+
 `tests/test_loop_store.py` (가짜 send·verify, 실제 Git 저장소, `test_loop`의 시나리오 도구):
 
 - 같은 시나리오를 두 백엔드로: dispatch → handoff → verify → 검사 실패 → 2회차 보완 → approval_pending → approve → 다음 작업 →

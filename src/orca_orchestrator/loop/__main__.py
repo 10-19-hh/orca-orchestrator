@@ -87,6 +87,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("run", help="중단된 루프를 이어서 실행")
     sts = sub.add_parser("status", help="현재 단계와 최근 기록")
+    sts.add_argument("--portable", action="store_true", help="저장소 종류 안내 줄 생략")
     sts.add_argument("--json", action="store_true",
                      help="loop 상태(orca-orchestrator/loop-state@1; loop-state.json 또는 store.db)를 JSON 하나로 출력")
     ap = sub.add_parser("approve", help="승인 대기 작업을 승인하고 다음 작업으로")
@@ -134,12 +135,12 @@ def print_status_json(home: Path) -> int:
     return EXIT_OK
 
 
-def print_status(home: Path) -> int:
+def print_status(home: Path, *, portable: bool = False) -> int:
     backend = select_backend(home)
     st = backend.read()
     print(f"상태 폴더: {home}")
     where = backend.describe()  # None for loop-state.json: the output is as before M3-2
-    if where:
+    if where and not portable:
         print(where)
     s = st.session
     if s:
@@ -255,7 +256,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{args.provider}: 구독 로그인·추가 사용량 꺼짐·자동 충전 꺼짐 확인 기록 ({at})")
             return EXIT_OK
         if args.command == "status":
-            return print_status_json(home) if args.json else print_status(home)
+            return print_status_json(home) if args.json else print_status(home, portable=args.portable)
         if args.command == "import-store":
             return import_store(home, Path(args.store) if args.store else None)
         if args.command == "export-store":

@@ -99,6 +99,20 @@ def _run_view(adapter: OrcaCliAdapter, runtime: RuntimeView, bound: bool) -> Run
     return RunView(RUN_NONE) if run is None else RunView(RUN_OK, run=run)
 
 
+def loop_board(home):
+    """Re-resolve the session each refresh. Imported task files are historical copies."""
+    from ..loop.state import StateError, select_backend
+    from ..tasks.source import BoardState, FileTaskSource, TaskBoard
+
+    try:
+        session = select_backend(home).read().session
+    except StateError:
+        return TaskBoard(BoardState.UNREADABLE, "loop", error="루프 상태를 읽을 수 없음")
+    if not session:
+        return NOT_CONFIGURED
+    return FileTaskSource(session.plan, session.results, session.repo, session.checks).load()
+
+
 def collect_snapshot(
     adapter: OrcaCliAdapter,
     guard: DispatchGuard,
@@ -106,12 +120,15 @@ def collect_snapshot(
     demo: str | None = None,
     now: datetime | None = None,
     tasks: TaskSource | None = None,
+    home=None,
 ) -> Snapshot:
     """Runs at most ``status --json`` and, when bound and connected, ``run-current``.
 
     ``tasks`` only reads local files (or bundled demo data); it runs nothing.
     """
 
+    if home is not None and (tasks is not None or demo):
+        raise ValueError("choose one task source")
     now = now or datetime.now(timezone.utc)
     runtime = _runtime_view(adapter)
     bound = adapter.binding.terminal_handle_present
@@ -142,5 +159,5 @@ def collect_snapshot(
         experiment_4a_status=guard.policy.experiment_4a_status,
         decisions=decisions,
         auth_env_present=auth_env,
-        tasks=tasks.load() if tasks is not None else NOT_CONFIGURED,
+        tasks=loop_board(home) if home is not None else tasks.load() if tasks is not None else NOT_CONFIGURED,
     )
