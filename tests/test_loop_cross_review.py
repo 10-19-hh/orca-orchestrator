@@ -12,7 +12,7 @@ from test_loop_scheduler import observe
 from test_loop_store import run_cli, use_store
 
 
-def enable_agents(env, verdicts, *, same=False, corrupt=False, log=None):
+def enable_agents(env, verdicts, *, same=False, corrupt=False, log=None, implement=None):
     """Run the existing scripted implementation Worker. The reviewer only writes its report."""
     original = env.worker.send
     env.agents = []
@@ -27,7 +27,9 @@ def enable_agents(env, verdicts, *, same=False, corrupt=False, log=None):
         if log is not None:
             with log.open("a", encoding="utf-8") as file:
                 print(agent, "review" if review else "implement", file=file)
-        env.worker.behaviours.append({"shows": [EXITED], "commit": not review,
+        if not review and implement:
+            implement(env, spec)
+        env.worker.behaviours.append({"shows": [EXITED], "commit": not review and not implement,
                                       "handoff": None if review else "done"})
         receipt = original(args)
         if review:

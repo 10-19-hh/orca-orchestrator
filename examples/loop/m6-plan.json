@@ -1,0 +1,67 @@
+{
+  "schema": "orca-orchestrator/task-plan@1",
+  "requirements": [
+    {
+      "id": "M6-R1",
+      "title": "공유용 상태 요약",
+      "acceptance": "src/orca_orchestrator/loop/summary.py의 summary_document(st)로 schema(orca-orchestrator/loop-summary@1), phase(현재 단계), started_count(시작한 작업 수), approved_count(승인한 작업 수) 네 키만 반환한다. 세션이 없으면 idle과 정수 0 두 개다. 순수 함수와 tests/test_loop_summary.py의 회귀 시험을 작성한다."
+    },
+    {
+      "id": "M6-R2",
+      "title": "필드 제한과 개인정보 보호",
+      "acceptance": "저장 경로·계정·모델·작업 ID·실행 ID·이벤트·메모·지적 본문을 출력하지 않는다. 비밀 표식이 든 가짜 상태를 넣고 키 집합과 직렬화 결과를 검사한다. 입력 상태를 바꾸지 않는다."
+    },
+    {
+      "id": "M6-R3",
+      "title": "읽기 전용 CLI와 호환성",
+      "acceptance": "loop status --json --summary에서 기존 visible_state를 summary_document에 전달해 UTF-8 JSON 한 개를 출력한다. --summary 단독은 종료 코드 2로 거부한다. 기존 status와 status --json 출력을 보존한다. JSON과 SQLite 양쪽에 같은 고정 상태를 넣고 요약 결과 일치와 쓰기·실제 Provider 호출 0건을 tests/test_loop_summary_cli.py로 검증한다."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "M6-1",
+      "title": "상태 요약 함수와 비공개 필드 회귀 시험",
+      "requirements": [
+        "M6-R1",
+        "M6-R2"
+      ],
+      "checks": [
+        {
+          "id": "unit-tests",
+          "description": "저장소 단위 테스트"
+        }
+      ],
+      "paths": [
+        "src/orca_orchestrator/loop/summary.py",
+        "tests/test_loop_summary.py"
+      ],
+      "protected_paths": [
+        "docs/"
+      ]
+    },
+    {
+      "id": "M6-2",
+      "title": "status --json --summary 연결 및 백엔드 호환 시험",
+      "requirements": [
+        "M6-R3"
+      ],
+      "checks": [
+        {
+          "id": "unit-tests",
+          "description": "저장소 단위 테스트"
+        }
+      ],
+      "depends_on": [
+        "M6-1"
+      ],
+      "paths": [
+        "src/orca_orchestrator/loop/__main__.py",
+        "tests/test_loop_summary_cli.py"
+      ],
+      "protected_paths": [
+        "docs/"
+      ]
+    }
+  ],
+  "base": "3004b62a2c4e741370b0cf2c93aa70835f2cbe5e"
+}
