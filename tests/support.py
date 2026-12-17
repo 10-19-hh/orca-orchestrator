@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import unittest
 from pathlib import Path
 from typing import Callable, Sequence
 
@@ -16,6 +19,22 @@ EXAMPLE_RUN_ID = "run_0123456789ab"  # example value used in the fixture
 FAKE_CLI = r"C:\fake\orca.exe"
 BOUND_ENV = {"ORCA_TERMINAL_HANDLE": "term_fake_handle"}
 UNBOUND_ENV: dict[str, str] = {}
+
+
+def prefer_direct_git(test: unittest.TestCase) -> None:
+    """Avoid Git for Windows' extra launcher process in Git-heavy fixtures."""
+    if os.name != "nt":
+        return
+    git = shutil.which("git")
+    if not git or Path(git).parent.name.lower() != "cmd":
+        return
+    # Only use the real binary from the same Git for Windows installation.
+    direct = Path(git).parent.parent / "mingw64" / "bin"
+    if (direct / "git.exe").is_file() and (direct.parent / "libexec" / "git-core").is_dir():
+        # Windows resolves bare executable names using the parent's PATH.
+        path = os.environ["PATH"]
+        test.addCleanup(os.environ.__setitem__, "PATH", path)
+        os.environ["PATH"] = str(direct) + os.pathsep + path
 
 
 def fixture_result(name: str) -> tuple[int, str, str]:

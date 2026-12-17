@@ -61,6 +61,8 @@ from orca_orchestrator.tasks.verification import (
     verify,
 )
 
+from support import prefer_direct_git
+
 GIT = shutil.which("git")
 CANARY_NAME = "ORCA_D6_CANARY_TOKEN"
 CANARY = "canary-d6-7f3a9c1e5b"
@@ -122,6 +124,7 @@ class Repo:
     """A Git repository with two independent subtrees, a shared folder and a Python test suite."""
 
     def __init__(self, test: unittest.TestCase, entries=None, plan=None, required=("integration",)):
+        prefer_direct_git(test)
         self.test = test
         self.tmp = Path(tempfile.mkdtemp(prefix="orca-d6-"))
         test.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
