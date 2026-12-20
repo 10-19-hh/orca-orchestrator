@@ -4,13 +4,13 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 ![Status: early development preview](https://img.shields.io/badge/status-early%20development%20preview-orange.svg)
 
-**Evidence-driven orchestration for AI coding agents, with a human approving every final change.**
+**Did the tests pass on the code you’re about to approve?**
 
-Plan tasks. Verify results. Review the evidence. Keep humans in control.
+A coding agent finishes a task in one Git worktree. The checks pass. Then another edit lands. Orca Orchestrator ties each result to the code it checked, flags work that needs to be verified again, and leaves final approval to a person.
 
-Orca Orchestrator is a local-first Python control plane for coding agents such as Claude Code and Codex. It runs alongside Orca, a desktop app that runs coding agents in Git worktrees and terminal tabs. It checks a task plan's dependencies and verifies each task with deterministic local checks. Every result is tied to the exact code it ran against. A final change counts as approved only after a person approves it.
+This local Python tool checks task dependencies and runs verification commands. It works alongside Orca, a desktop app for running Claude Code and Codex in separate terminal tabs and worktrees. **Orca Studio** is an early preview of a pixel-art view of those sessions.
 
-**Orca Studio** is the project's visual side: a pixel-art workspace for watching coding sessions across repositories, worktrees and agent terminals. It is at an early preview stage.
+[Install](#getting-started) · [Try the offline demo](#demo-mode) · [Walk through a review](#workflow) · [Review logic](src/orca_orchestrator/tasks/review.py)
 
 > [!IMPORTANT]
 > **Early-stage development preview.** Worker dispatch is off everywhere except the supervised loop (`python -m orca_orchestrator.loop`, [docs/loop-m1.md](docs/loop-m1.md)), which sends one task at a time to a Claude Worker only after you record your subscription and billing checks, allow-list the worktree and approve the session. It has not yet been run against a real Orca. See [Limitations](#limitations).
