@@ -172,11 +172,12 @@ Step 0의 실행 계약, 보고서, 기능별 판정과 원본 증거는 로컬 
 | Experiment 4-A | `CONDITIONAL`. 예정 Worker의 구독 인증과 구독 외 과금 배제가 미확인이다. 자동 PTY 작업 전달의 정책 적합성은 실험 계정에 대한 개별 답변만 있어, 다른 사용자에게 적용되는 공개 근거로는 미확인이다. |
 | Experiment 4-B (Claude) | `PARTIAL`. 승인된 1회 실행에서 Worker 시작(`ready`, `mode` `terminal`), 작업 정산(`succeeded`), 터미널 반환(`released`)과 프로세스 종료(`exited`)를 확인했다(`VERIFIED`). 실제 구독 인증은 `UNVERIFIED`, 과금은 `INCONCLUSIVE`다. |
 | Experiment 4-C (Codex) | 보류. |
+| 감독 모드 관측 (판정 아님) | 감독 모드 루프 게이트([Decision Register D9](DECISION_REGISTER.md#d9--supervised-loop-gate-decided-2026-12-20--integrated-in-main))로 보낸 실제 Worker 기록이 있다: M1-9 Claude(2026-12-14, Windows, Orca 1.4.283, [loop-m1](loop-m1.md)), M2 1차 Claude·Codex(2026-12-14, Codex 첫 실사용, [loop-m2](loop-m2.md)). 구독 인증과 구독 외 과금 배제는 사람의 확인 기록(`loop confirm-billing`)이고 측정 격리·사용량 변화 측정이 없어 위 판정을 바꾸지 않는다. |
 | Feasibility Gate, Experiment 3·5 | Gate는 보류다. 이후 수명 주기와 오케스트레이션 경계 검증은 기존 승인 순서를 따른다. |
 
 **개발 착수**는 확정했다. 별도 오프라인 PoC를 생략하고 실제 프로젝트의 Orca 연동 코드와 로컬 계약 테스트를 작성한다. 개발 중 계정 화면을 반복 점검할 필요는 없다.
 
-**제품의 실제 Worker 호출**은 승인되지 않았다. Claude 4-B는 그 실험에만 적용된 승인으로 Step 0 측정 스크립트가 한 번 실행했고, 제품 빌드에는 여전히 전송 경로가 없다. 다음 실제 호출 직전에 유효 실행 경로의 구독 인증과 계정 일치, 자동화 정책, 구독 외 과금 배제를 확인한다. 4-A 통과, 해당 실행의 별도 사용자 승인 및 측정 격리가 확보되면 다음 최소 실행(Claude 재시험 또는 Codex 4-C)을 검증할 수 있다. 사용량 변화가 뚜렷하지 않으면 `INCONCLUSIVE`, 계측 오염은 `CONTAMINATED`로 기록한다.
+**제품의 실제 Worker 호출**은 감독 모드 루프 밖에서는 승인되지 않았다. Claude 4-B는 그 실험에만 적용된 승인으로 Step 0 측정 스크립트가 한 번 실행했다. 제품 빌드의 비감독 경로(`preflight`, `WorkDispatcher`)에는 전송 경로가 없다. 감독 모드 루프만 사람이 승인한 세션 안에서 `worker-start`를 보낼 수 있으며, 이 경로는 Step 0 판정과 별개다(D9). 다음 실제 호출 직전에 유효 실행 경로의 구독 인증과 계정 일치, 자동화 정책, 구독 외 과금 배제를 확인한다. 4-A 통과, 해당 실행의 별도 사용자 승인 및 측정 격리가 확보되면 다음 최소 실행(Claude 재시험 또는 Codex 4-C)을 검증할 수 있다. 사용량 변화가 뚜렷하지 않으면 `INCONCLUSIVE`, 계측 오염은 `CONTAMINATED`로 기록한다.
 
 | Gate 판정 | 정의 |
 | --- | --- |

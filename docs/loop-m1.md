@@ -213,9 +213,9 @@ python -m orca_orchestrator.loop start --provider codex --tasks ... --results ..
 - 결과: `worker-start` ready(terminal) → HANDOFF done → Worker 종료 확인 → `unit-tests` 625개 통과 → `approval_pending`
   (HEAD `b218a1a`). **사람의 프롬프트 중계 0회.** 사람 개입은 세션 승인(`yes`)과 최종 승인뿐.
 - 첫 시도는 계획 파일 경로 오류로 `blocked`(전송 0건), `reset` 후 재시작.
-- 여러 줄 `--spec`은 Windows에서 그대로 전달됐다. Codex Worker는 아직 실제로 돌려 보지 않았다.
+- 여러 줄 `--spec`은 Windows에서 그대로 전달됐다. Codex Worker는 아직 실제로 돌려 보지 않았다(M1-9 기록 시점. Codex는 이후 M2 1차에서 처음 실제로 돌렸다 — [loop-m2](loop-m2.md)).
 
 ## 아직 확인하지 않은 것
 
-- Codex Worker가 지시문대로 HANDOFF 파일을 쓰고 종료·터미널 반환까지 보고되는지 (Step 0 4-C 미실행).
+- Codex Worker가 지시문대로 HANDOFF 파일을 쓰고 종료·터미널 반환까지 보고되는지 (Step 0 4-C 미실행). 2026-12-20 기록: M2 1차에서 Codex를 실제로 돌렸고(사람의 중계 0회) 그 결과가 `main` `1951e39d`에 통합됐다([loop-m2](loop-m2.md)). 종료·터미널 반환의 세부 관측은 이 문서에 없고, Step 0 4-C 판정은 그대로 보류다([Decision Register D9](DECISION_REGISTER.md#d9--supervised-loop-gate-decided-2026-12-20--integrated-in-main)).
 - 보완 지시(2차)와 `reconcile` 경로의 실제 동작.

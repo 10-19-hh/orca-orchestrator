@@ -2,10 +2,10 @@
 
 이 문서는 Orca Orchestrator의 제품 방향, UX, 실행 안전성, 검증, 저장소 및 Provider 정책에 대한 **단일 권위 의사결정 기록**이다.
 
-- **기준 제품 `main` SHA:** `41a50d6b9145ec820e59d7bbd81f10c7b2ae8fce`
-- **정합화 기준일:** 2026-12-12
+- **기준 제품 `main` SHA:** `450de414f7061523e889f736d44ce13ccbdd974c` (PR #16, 2026-12-20. `src/`·`tests/`는 `d162b9f9`와 같다). 직전 기준선은 `41a50d6b9145ec820e59d7bbd81f10c7b2ae8fce`
+- **정합화 기준일:** 2026-12-20 (직전 2026-12-12)
 - **관계 문서:** 제품 목표·요구사항은 [PRD](PRD.md), 단계별 목표·종료 기준은 [Roadmap](ROADMAP.md), 후보별 최신 SHA·검증·Blocker 현황은 [Integration Board](INTEGRATION_BOARD.md), 공개 계약은 [Snapshot v1](snapshot-v1.md) 및 [Workspace Topology v1](workspace-topology-v1.md)을 따른다.
-- **원칙:** 정책 채택(`DECIDED`)은 구현 완료(`IMPLEMENTED`)나 제품 통합(`INTEGRATED`)을 의미하지 않는다. 사용자 승인이 확인되지 않은 항목은 `PROPOSED` 또는 `PENDING APPROVAL`로 기록하며, 이번 문서 정합화는 기존 Gate·승인 정책·공개 계약·제품 코드를 변경하거나 Worker 실행을 승인하지 않는다.
+- **원칙:** 정책 채택(`DECIDED`)은 구현 완료(`IMPLEMENTED`)나 제품 통합(`INTEGRATED`)을 의미하지 않는다. 사용자 승인이 확인되지 않은 항목은 `PROPOSED` 또는 `PENDING APPROVAL`로 기록하며, 이번 문서 정합화는 기존 Gate·승인 정책·공개 계약·제품 코드를 변경하거나 Worker 실행을 승인하지 않는다. 2026-12-20의 D9~D11도 제품 코드와 Step 0 판정을 바꾸지 않으며, D9는 개별 Worker 실행을 승인하지 않는다(전송마다 사람의 세션 승인이 필요하다).
 
 ---
 
@@ -43,16 +43,16 @@ Orca의 장기 제품 방향은 단순한 Multi-Agent Terminal Manager 또는 Ag
 
 | 논리적 그래프 | 책임 범위 | 현재 구현·저장 관계 (과장 금지) |
 |---|---|---|
-| **1. Goal / Requirement Graph** | 사용자 목표, 요구사항 ID, 수락 기준 및 충족 추적 | `main`(`41a50d6b`): 수기 `task-plan@1` JSON의 요구사항–작업 매핑만 존재. 자동 Goal Decomposition은 장기 목표(`Stage C`). |
-| **2. Task / Execution Graph** | Task 의존 DAG, 준비/대기/실패 상태, 실행 시도·잠금·종료 근거 | `main`: 정적 DAG 검증·순차 로컬 검증·`handoff@1` 실행 기록·`orchestrator-graph@1` 읽기 전용 투영. 병렬 Worker 실행은 `BLOCKED` (`Worker Dispatch Gate CLOSED`). |
+| **1. Goal / Requirement Graph** | 사용자 목표, 요구사항 ID, 수락 기준 및 충족 추적 | `main`(`450de414`): `task-plan@1` JSON의 요구사항–작업 매핑과 Plan Bootstrap의 `task-plan@1` 호환 초안 생성(`b6508c83`). 자동 Goal Decomposition은 장기 목표(`Stage C`). |
+| **2. Task / Execution Graph** | Task 의존 DAG, 준비/대기/실패 상태, 실행 시도·잠금·종료 근거 | `main`: 정적 DAG 검증·순차 로컬 검증·`handoff@1` 실행 기록·`orchestrator-graph@1` 읽기 전용 투영, 감독 모드 루프의 사람 승인 세션 안 Worker 전송(D9). 비감독 경로(`preflight`·`WorkDispatcher`)의 Worker 실행과 Stage C Multi-Agent 실행은 `BLOCKED` (`Worker Dispatch Gate CLOSED`). |
 | **3. Artifact / Lineage Graph** | 변경 파일, `base` 대비 diff, 보호 경로, 향후 Candidate/Artifact 입력·산출 계보 | `main`: Git `base` 대비 변경 파일·`Task.paths` 매핑 및 도달성(`DEPENDENCY_IMPACT`) 표시만 존재. 정밀 Artifact Lineage·Early Cutoff는 `Stage B/C`. |
-| **4. Evidence / Approval Graph** | 검증 체크 결과, digest 적용성, 독립 리뷰, 사용자 `ReviewBasis` CAS 승인 | `main`: 최신 1슬롯 `verification-results@1` + `approval@1` CAS. 불변 이력 원장(`E1`) 및 독립 교차 리뷰는 `Stage B/C`. |
+| **4. Evidence / Approval Graph** | 검증 체크 결과, digest 적용성, 독립 리뷰, 사용자 `ReviewBasis` CAS 승인 | `main`: 최신 1슬롯 `verification-results@1` + `approval@1` CAS, D6 Multi-Check(`b5a6f28c`). 루프 store의 `reviews`·`approvals`·`evidence` 표는 루프 운영 기록이며 권위가 아니다(D11). 불변 이력 원장(`E1`) 및 독립 교차 리뷰는 `Stage B/C` (M5 교차 리뷰는 감독 모드 한정 선행 구현, D11). |
 
-> **저장소 경계 명시:** 위 4가지 그래프는 **논리적 관계 및 책임 구분**이며, 4개의 독립 Graph DB나 별도 저장 시스템을 구축하라는 의미가 아니다. 현재는 로컬 JSON 파일 + 순수 읽기 Projection(`snapshot@1`, `topology@1/@2`, `orchestrator-graph@1`)으로 동작하며, 향후 `Stage B`의 `EX1` 단일 SQLite 권위 저장소와 읽기 Projection으로 통합하는 방향을 따른다(`ADR-001`, `CR-001`).
+> **저장소 경계 명시:** 위 4가지 그래프는 **논리적 관계 및 책임 구분**이며, 4개의 독립 Graph DB나 별도 저장 시스템을 구축하라는 의미가 아니다. 현재는 로컬 JSON 파일 + 순수 읽기 Projection(`snapshot@1`, `topology@1/@2`, `orchestrator-graph@1`)으로 동작하며(감독 모드 루프의 운영 상태만 루프 전용 비권위 SQLite store에 둔다 — D11), 향후 `Stage B`의 `EX1` 단일 SQLite 권위 저장소와 읽기 Projection으로 통합하는 방향을 따른다(`ADR-001`, `CR-001`).
 
 ---
 
-## 3. D1~D8 공식 의사결정 대장
+## 3. D1~D11 공식 의사결정 대장
 
 ### D1 — Goal-Anchored Graph-First (`DECIDED` · 일부 `IMPLEMENTED` in `G3-R2a Part 1`)
 - **결정:** 제품의 기본 진입점을 `Goal-Anchored Graph-First`로 채택한다.
@@ -129,6 +129,7 @@ GUI 통합은 아래 4단계로 엄격히 분리하며 각 단계는 별도 승�
   - 단일 Command Service: 복합 상태 전이 및 정책
   - Evidence Ledger (`E1`): 검증·승인·실행 기록의 적용성
 - **금지 경계:** 기존 JSON 임시 계층에 EX1 전체 책임을 선행 구현하지 않는다. 검증 정책 변경, 임의 Mutation 수 축소, Gate 완화, EX1 구현 착수는 별도 승인 전 금지한다.
+- **루프 store와의 관계 (2026-12-20):** 감독 모드 루프의 SQLite store는 EX1 착수가 아니며 이 금지 경계를 바꾸지 않는다(D11).
 
 ### D6 — Multi-Check & Verification Applicability (`DECIDED` 대안 B · `IMPLEMENTED` / 일부 실측 확인 in `6173b243`, 독립 검수 `NOT RUN`)
 - **채택 정책 (대안 B — 사용자 승인 Allowlist + 보수적 Scoped/Global Digest):**
@@ -146,10 +147,11 @@ GUI 통합은 아래 4단계로 엄격히 분리하며 각 단계는 별도 승�
   6. `orchestrator-graph@1`의 `GLOBAL_DIGEST_STALE` 의미 충돌 (per-check scoped digest와 기존 전역 stale 라벨)
   7. `verification-results@1`의 per-check `source_digest`/`check_digest` 의미 변화
   8. `approval@1.source_digest`의 기존 Python 범위 유지 (전역 비-Python 파일은 `changes_digest`·`evidence_digest`에 의존)
+- **통합 (2026-12-20 기록):** `main` `b5a6f28c`(루프 M2-2-1 경유)로 `INTEGRATED`. Preflight 순서 밖 통합은 D10으로 사후 승인했으며, 위 제한사항과 아래 인수 분리 조건, Board C-3은 그대로 남는다.
 - **인수 분리 및 비목표:** D6 자체 CLI/TUI 인수, 기존 공개 계약 호환, Graph 통합 인수를 분리한다. 별도 계약 승인 전 공개 스키마·의미를 임의 변경하지 않는다. 범용 자동 Invalidation, Artifact Lineage 기반 부분 무효화, Early Cutoff 및 자동 Replanning은 `Stage B/C`로 유지한다.
 
 ### D7 — Subscription-First Execution (`DECIDED` NFR-01 유지 / `DEFERRED` BYOK)
-- 기존 `NFR-01`과 `Worker Dispatch Gate CLOSED`를 유지한다.
+- 기존 `NFR-01`과 `Worker Dispatch Gate CLOSED`를 유지한다. `Worker Dispatch Gate CLOSED`가 적용되는 경로와 감독 모드 루프 게이트의 범위는 D9를 따른다.
 - 구독 기반 실행을 기본값으로 하며, 자동 API Key fallback, 자동 종량제 과금, 자동 Credit fallback을 금지한다.
 - BYOK 및 명시적 API 실행 모드는 향후 별도 opt-in 설계와 사용자 승인 대상으로만 유지한다.
 - 모델·Provider 추가가 새로운 과금 방식의 자동 승인을 의미하지 않는다.
@@ -159,6 +161,54 @@ GUI 통합은 아래 4단계로 엄격히 분리하며 각 단계는 별도 승�
 - `Provider`, `Model`, `Session`, `Execution` identity를 명확히 구분하고 원본 Provider 식별 정보를 보존한다.
 - GUI 렌더링 지원은 실제 Runtime 연동이나 Worker Dispatch 지원과 별개이며 혼동 표현을 금지한다.
 - 기존 Walnut 및 캐릭터 에셋 보존을 유지한다.
+
+### D9 — Supervised Loop Gate (`DECIDED` 2026-12-20 · `INTEGRATED` in `main`)
+- **결정 (선택지 8-A):** 감독 모드 루프 게이트(`src/orca_orchestrator/loop/gate.py`)를 `Worker Dispatch Gate`와 **별개의 실행 경로**로 공식화한다. Step 0 판정은 바꾸지 않는다.
+- **게이트 범위:** 아래를 모두 충족할 때만 `worker-start`를 보낸다([loop-m1 전송 조건](loop-m1.md#전송-조건-감독-모드-게이트), `tests/test_loop.py` GateTest).
+  1. 사람이 승인한 루프 세션(`loop start`)과 그 상한(작업 수·시간) 이내
+  2. 허용 목록(`loop allow`)의 worktree 안에서 실행
+  3. Provider별 과금 확인 기록(`loop confirm-billing`)
+  4. 기존 `DispatchGuard` 조건: Orca 터미널 바인딩, Runtime 연결, 확인한 Orca 버전, 이 프로세스에 API 키 변수 없음, 구독 인증만, 자동 재시도 없음, 사용량 대기 없음
+  5. 첫 지시 전 작업 트리에 커밋하지 않은 변경 없음
+  - 항상 금지: API 키 전환, 추가 크레딧 구매, 승인 없는 병합·push·배포, 허용 목록 밖 전송.
+- **`Worker Dispatch Gate CLOSED`의 뜻:** 비감독 경로(`preflight`, `WorkDispatcher`)가 닫혀 있다는 뜻이다. 코드에서도 `DispatchPolicy.real_dispatch_enabled` 기본값은 `False`이고 `WorkDispatcher.dispatch`는 전송하지 않는다(`src/orca_orchestrator/orca/dispatch.py`).
+- **Step 0 판정 불변:** [PRD §07](PRD.md#07--step-0-기술-타당성-게이트)의 4-A `CONDITIONAL`, 4-B `PARTIAL`, 4-C 보류를 그대로 둔다.
+  - 루프는 과금 확인 기록이 완전하면 `DispatchGuard`에 `experiment_4a_status="PASSED"`를 넘긴다(`loop/gate.py`의 정책 구성). 이것은 루프 범위의 자기 확인 대입이며 **Step 0 4-A PASS가 아니다.**
+  - 루프의 실제 전송 기록(M1-9 Claude 2026-12-14, M2 1차 Codex)은 PRD §07에 "감독 모드 관측"으로만 기록하고 Step 0 판정 근거로 쓰지 않는다. 측정 격리와 사용량 변화 측정이 없기 때문이다.
+- **한계:** 구독 외 과금 배제는 루프가 관측하지 못한다. 과금 확인 기록은 사람의 진술이며 기록 시각과 함께 보인다(`loop/gate.py` 머리말 "Nothing here can observe billing").
+- **Stage 관계:** Roadmap Stage A 종료 조건 7과 Stage C 안전 경계의 `Worker Dispatch Gate CLOSED`는 감독 모드 게이트 밖의 경로에 적용한다. Stage C Multi-Agent 실행(`X1-B`)의 선행 조건(Step 0 통과, 별도 사용자 실행 승인)은 바뀌지 않는다.
+- **근거:** 사용자 결정 2026-12-20, [C-8 선택지](integration/C8_C10_OPTIONS.md#c-8--감독-모드-루프의-실제-전송-vs-worker-dispatch-gate-closed).
+
+### D10 — Post-hoc Approval of Direct `main` Merges (`DECIDED` 2026-12-20)
+- **결정 (선택지 9-B · 범위 M-2):** PR 없이 `main`에 반영된 first-parent 커밋 9개를 묶음별로 사후 승인한다. 각 묶음의 남은 인수 조건은 그대로 둔다. 9개는 `git log --first-parent 41a50d6b..450de414` 중 GitHub에 연결된 PR이 없는 커밋 전부다.
+
+| 묶음 | `main` 커밋 (날짜) | 병합 주체 | 남은 조건 (그대로 유지) |
+|---|---|---|---|
+| 0A·0B | `ba77961d` · `76b4b5f6` · `02e8dd00` (2026-12-12) | 커미터 `edgar-1019`, 직접 push | `YARD-01 R2` 실제 터미널·macOS/Linux `NOT RUN`, Studio R4와의 조합 |
+| 루프 M1-9 | `34024ef2` (2026-12-14) | 커미터 `edgar-1019` | 루프 MVP 독립 인수·M6 실제 인수 `NOT RUN` |
+| Plan Bootstrap | `b6508c83` (2026-12-14) | 커미터 `edgar-1019` | Windows W4 결과 저장소 보존, Linux 플랫폼 인수 `NOT RUN` |
+| M2-C-1 `loop check-plan` | `1951e39d` (2026-12-14) | 커미터 `edgar-1019` | 루프 MVP 독립 인수 `NOT RUN` |
+| D6 | `b5a6f28c` (2026-12-15) | 커미터 `Claude` (사용자 지시, 2026-12-20 사용자 확인) | Board C-3, `REAPPROVE`, Windows 프로세스 귀속, GUI·POSIX 실측, 공식 HANDOFF, 독립 검수 |
+| X1-A 시험 목록 | `ec25c5c1` (2026-12-15) | 커미터 `Claude` (사용자 지시, 2026-12-20 사용자 확인) | Board C-1 (X1-A JSON 트랙 지속 여부) |
+| M3-1-1 SQLite store 골격 | `582d1edd` (2026-12-15) | 커미터 `Claude` (사용자 지시, 2026-12-20 사용자 확인) | D11 경계 |
+
+- **상태 표기:** 위 항목의 `INTEGRATED`는 "사후 승인"을 함께 적는다(예: D6 "`INTEGRATED`(사후 승인, D10) · 인수 조건 미충족"). §1의 10단계 상태는 바꾸지 않는다. 병합 전후 회귀는 작성자 기록(Plan Bootstrap 병합본 Linux 647 통과·62 스킵, D6 병합본 Linux 686 통과·64 스킵, M2 1차 Windows 656 통과 — [loop-m2](loop-m2.md))이며 독립 조합 회귀가 아니다.
+- **Stage A 종료 조건 1:** D6가 Preflight 순서(X1-A 안전성 인수 후 통합)를 벗어난 것은 이 사후 승인으로 받아들인다. 조건 1의 순서는 남은 후보(`X1-A`, `Studio R4`, `Graph G2-R3`)로 판정한다. 조건 2(D6 안전 입증)와 3(Plan Bootstrap 최소 동작)은 그대로 판정 대상이다.
+- **MERGE_ORDER:** 전제가 바뀐 행(머리말, 0A·0B, 2C, Plan Bootstrap·루프 MVP 행 추가)만 고친다(범위 M-2). 1(X1-A), 2A, 2B, 3, 4는 그대로 둔다.
+- **근거:** 사용자 결정 2026-12-20, [C-9 선택지](integration/C8_C10_OPTIONS.md#c-9--pr-없는-main-반영과-통합-순서-변경).
+
+### D11 — Loop SQLite Store Boundary & M4-3/M5 Stage (`DECIDED` 2026-12-20)
+- **결정 (선택지 10-A):** 감독 모드 루프의 SQLite store(`src/orca_orchestrator/store/`, `store.db`)는 **루프 전용 운영 상태 저장소이며 권위가 아니다.**
+  - 제품 기록(계획 `task-plan@1`, 결과 `verification-results@1`, 실행 기록 `handoff@1`, `approval@1`)의 권위는 기존 JSON 파일에 그대로 있다.
+  - store는 공개 계약이 아니다.
+  - **소비자 경계:** store를 읽거나 쓰는 모듈을 `loop/` 밖(`verify`, `flow`, `review`, TUI, Graph)으로 늘리지 않는다. 늘리려면 별도 결정이 필요하다.
+  - **EX1과의 관계:** EX1을 대체하거나 앞당기지 않는다. D5의 EX1 구현 착수 금지와 Roadmap Stage B 선행 조건(`EX0` 독립 인수 PASS, `EX1` 착수·이관 승인)은 그대로다. EX1이 생기면 루프 store는 JSON과 같은 이관 원천의 하나로 취급한다.
+  - **남은 설계 차이:** store는 WAL을 쓰고(`docs/store.md`), `design/core-reliability` `STORAGE.md`는 `journal_mode=DELETE`를 권했다. 이 차이와 스키마 차이는 EX1에서 정리할 과제로 남긴다. `docs/store.md`가 WAL 근거로 든 MVP_PLAN M3-1 원문은 이 저장소에 없다.
+- **결정 (선택지 S-1):** M4-3 다중 Provider 배정과 M5 교차 리뷰는 Stage C(Multi-Provider Runtime 연동, 독립 교차 리뷰)의 **감독 모드 한정 선행 구현**으로 둔다.
+  - Stage C 필수 범위나 종료 조건을 충족한 것으로 보지 않는다. Step 0을 통과하지 않았고, 리뷰 모델 ID는 Worker 자기 보고이며 사람이 `--models-checked`로 확인한다.
+  - 실제 사용은 D9 게이트 안에서만 한다.
+- **Roadmap 매핑:** 감독 모드 루프 MVP는 "Stage A 보조 도구(Dogfooding)"이며, M4-3·M5는 위의 Stage C 선행 구현이다.
+- **근거:** 사용자 결정 2026-12-20, [C-10 선택지](integration/C8_C10_OPTIONS.md#c-10--루프-sqlite-storem3다중-providerm4-3교차-리뷰m5-vs-roadmap-stage-bc).
 
 ---
 
@@ -171,8 +221,8 @@ GUI 통합은 아래 4단계로 엄격히 분리하며 각 단계는 별도 승�
 | **CR-001~005** | `design/core-reliability` (`77a5b189`) | SQLite 단일 로컬 Core authority(CR-001), 공통 Command Service(CR-002), durable intent/UNKNOWN(CR-003), Result fence·attempt Worktree(CR-004), Local/Global 2단계 검증(CR-005) | `PROPOSED` / `DECIDED` (설계 기준; 구현 미승인) |
 | **ADR-001~006** | `design/cross-layer-adr` (`bd9244bb`) | 저장·트랜잭션(001), 상태 소유권·동시성(002), 실행 식별·fencing(003), 교차 평면 투영 일관성(004), GUI Read/Command Bridge 분리(005), 복구·내결함성(006) | `PROPOSED` (`ADR-005` Read Bridge는 `G3-R2b` 기준선) |
 | **E0 / E1** | `design/evidence-ledger` (`b3aa7d4c`) | Append-only Evidence Ledger 스키마 제안 (EX0/EX1 통합 대상) | `PROPOSED` |
-| **EX1-P0** | `design/ex1-integration-preparation` (`717306ea`) | JSON → SQLite 단일 writer 점진 전환 계획 (`T1`–`T9`) | `PROPOSED` (EX0 완료·승인 대기) |
-| **Preflight** | `design/product-integration-preflight` (`c128ca6d`) | 6개 후보 충돌 조사 및 `MERGE_ORDER.md` 통합 순서 | `DECIDED` ([0A·0B 제한적 순서 변경](integration/preflight/MERGE_ORDER.md) 반영) |
+| **EX1-P0** | `design/ex1-integration-preparation` (`717306ea`) | JSON → SQLite 단일 writer 점진 전환 계획 (`T1`–`T9`) | `PROPOSED` (EX0 완료·승인 대기; 루프 store는 이관 원천의 하나 — D11) |
+| **Preflight** | `design/product-integration-preflight` (`c128ca6d`) | 6개 후보 충돌 조사 및 `MERGE_ORDER.md` 통합 순서 | `DECIDED` ([0A·0B 제한적 순서 변경](integration/preflight/MERGE_ORDER.md) 반영, 2026-12-20 D10 사후 승인에 맞춰 전제가 바뀐 행 갱신) |
 
 ---
 
@@ -183,3 +233,4 @@ GUI 통합은 아래 4단계로 엄격히 분리하며 각 단계는 별도 승�
 | 2026-12-12 | D1~D8, 제품 비전(4대 논리적 그래프), D6 8대 제한사항, 10단계 표준 상태 및 선행 CR/ADR 인덱스를 단일 권위 문서로 정합화 | Decision Reconciliation, Final Amendment, D6 결정안, 최신 후보 자료 |
 | 2026-12-12 | D4 정제 대안 B 제품 정책 확정(`DECIDED`, 구현 완료와 구분), `X1-A` Windows 독립 재검수(`REMEDIATION REQUIRED`: `IND-01`/`02`/`04`/`05`), `YARD-01 R2`, `D6` 실측·미검증 범위 및 `G3-R2a Part 1` HANDOFF 경계 반영 | Documentation Reconciliation Finalization 지시, `5513d221`, `128a337f`, `6173b243`, `25ed2833` |
 | 2026-12-12 | X1-A 이전 0A 문서 정합화 → 0B YARD-01 R2 로컬 누적·조합 검증만 승인. Graph 실행 기록 결합과 D6 통합은 X1-A 안전성 인수 이후로 유지. Studio R4는 독립·플랫폼 인수 후 선행 여부 별도 결정 | 사용자 제한적 순서 변경 승인. main 병합·Push 미승인, Stage A 종료 조건과 Gate 유지 |
+| 2026-12-20 | 기준 `main`을 `450de414`로 갱신하고 §2 표를 현행화. D9 감독 모드 루프 게이트(8-A), D10 PR 없는 `main` 반영 9건 묶음별 사후 승인(9-B·M-2), D11 루프 SQLite store 경계와 M4-3·M5 Stage(10-A·S-1) 기록. Gate·제품 코드·Step 0 판정 무변경 | 사용자 결정 2026-12-20, [C-8·C-9·C-10 선택지](integration/C8_C10_OPTIONS.md), Board C-8~C-10 |
