@@ -1,0 +1,568 @@
+# meta
+label=ci-plain sha=450de414f7061523e889f736d44ce13ccbdd974c
+dir=<repo>
+fs=APFS
+python=3.11.9
+start=2026-12-20T11:20:45Z
+orca_orchestrator=<repo>/src/orca_orchestrator/__init__.py
+env_orca=
+rc=1 wall=141s
+end=2026-12-20T11:23:06Z
+tmp_leftover=0
+git_status_lines=0
+
+# skipped / failing lines from -v output
+test_interactive_terminal_opens_the_console (test_console.MainTest.test_interactive_terminal_opens_the_console) ... skipped 'textual is not installed'
+test_approval_is_refused_when_the_code_changes_after_review (test_console_app.ActionTest.test_approval_is_refused_when_the_code_changes_after_review) ... skipped 'textual is not installed'
+test_approval_of_the_reviewed_state (test_console_app.ActionTest.test_approval_of_the_reviewed_state) ... skipped 'textual is not installed'
+test_close_after_the_run_ends (test_console_app.ActionTest.test_close_after_the_run_ends) ... skipped 'textual is not installed'
+test_flow_and_hold_from_the_screen (test_console_app.ActionTest.test_flow_and_hold_from_the_screen) ... skipped 'textual is not installed'
+test_quit_while_running_stops_and_keeps_the_end_unconfirmed (test_console_app.ActionTest.test_quit_while_running_stops_and_keeps_the_end_unconfirmed) ... skipped 'textual is not installed'
+test_terminate_signal_stops_like_stop_and_close (test_console_app.ActionTest.test_terminate_signal_stops_like_stop_and_close) ... skipped 'textual is not installed'
+test_verify_after_confirmation_once_even_with_repeated_keys (test_console_app.ActionTest.test_verify_after_confirmation_once_even_with_repeated_keys) ... skipped 'textual is not installed'
+test_disabled_key_says_why (test_console_app.DemoScreenTest.test_disabled_key_says_why) ... skipped 'textual is not installed'
+test_hangul_keys_and_help (test_console_app.DemoScreenTest.test_hangul_keys_and_help) ... skipped 'textual is not installed'
+test_navigation_refresh_preflight_and_quit_start_no_process (test_console_app.DemoScreenTest.test_navigation_refresh_preflight_and_quit_start_no_process) ... skipped 'textual is not installed'
+test_scenarios_show_mode_connection_binding_and_hint (test_console_app.DemoScreenTest.test_scenarios_show_mode_connection_binding_and_hint) ... skipped 'textual is not installed'
+test_select_filter_and_keep_selection_across_refresh (test_console_app.DemoScreenTest.test_select_filter_and_keep_selection_across_refresh) ... skipped 'textual is not installed'
+test_tabs_show_review_recovery_and_preflight (test_console_app.DemoScreenTest.test_tabs_show_review_recovery_and_preflight) ... skipped 'textual is not installed'
+test_long_names_and_errors_wrap_in_the_detail (test_console_app.LayoutTest.test_long_names_and_errors_wrap_in_the_detail) ... skipped 'textual is not installed'
+test_narrow_terminal_stacks_and_switches_panels (test_console_app.LayoutTest.test_narrow_terminal_stacks_and_switches_panels) ... skipped 'textual is not installed'
+test_refresh_keeps_the_detail_scroll_position (test_console_app.LayoutTest.test_refresh_keeps_the_detail_scroll_position) ... skipped 'textual is not installed'
+test_a_stalled_refresh_is_given_up_and_a_new_one_can_start (test_console_app.RefreshBehaviourTest.test_a_stalled_refresh_is_given_up_and_a_new_one_can_start) ... skipped 'textual is not installed'
+test_an_older_result_never_replaces_a_newer_one (test_console_app.RefreshBehaviourTest.test_an_older_result_never_replaces_a_newer_one) ... skipped 'textual is not installed'
+test_failed_refresh_marks_the_screen_as_not_current (test_console_app.RefreshBehaviourTest.test_failed_refresh_marks_the_screen_as_not_current) ... skipped 'textual is not installed'
+test_keys_work_while_a_refresh_is_blocked_and_refreshes_coalesce (test_console_app.RefreshBehaviourTest.test_keys_work_while_a_refresh_is_blocked_and_refreshes_coalesce) ... skipped 'textual is not installed'
+test_refresh_result_is_ignored_after_exit_is_requested (test_console_app.RefreshBehaviourTest.test_refresh_result_is_ignored_after_exit_is_requested) ... skipped 'textual is not installed'
+test_draft_2020_12_schema_validation_and_closed_contract (test_graph.PublicContractTest.test_draft_2020_12_schema_validation_and_closed_contract) ... skipped 'jsonschema is optional for developer-only schema checks'
+test_directory_handles_protect_root_and_parent (test_init_plan.InitPlanTest.test_directory_handles_protect_root_and_parent) ... skipped 'Windows directory sharing'
+test_relative_repository_checks_cwd_ancestors (test_init_plan.InitPlanTest.test_relative_repository_checks_cwd_ancestors) ... skipped 'Windows visible junction ancestry'
+test_both_backends_store_the_same_state_after_every_step (test_loop_store.SameScenarioTest.test_both_backends_store_the_same_state_after_every_step) ... FAIL
+test_import_store_switches_the_next_run_to_sqlite (test_loop_store.StoreBackendTest.test_import_store_switches_the_next_run_to_sqlite) ... ERROR
+Counterexample from the real Core run: test_console asserts os.kill(pid, 0) fails once a stopped ... skipped 'Windows descendant tracking'
+test_older_process_naming_a_member_id_is_not_a_child (test_multi_check_d6.DescendantTrackingTest.test_older_process_naming_a_member_id_is_not_a_child) ... skipped 'Windows descendant tracking'
+test_new_store_is_all_or_nothing (test_review_r1.ImportSwitchesTheStoreAtOnce.test_new_store_is_all_or_nothing) ... ERROR
+test_store_option_and_refusal_exit_code (test_store_import.CliTest.test_store_option_and_refusal_exit_code) ... FAIL
+test_a_new_file_next_to_the_results_is_a_change (test_store_import.IdempotenceTest.test_a_new_file_next_to_the_results_is_a_change) ... ERROR
+test_another_state_folder_into_the_same_store_is_refused (test_store_import.IdempotenceTest.test_another_state_folder_into_the_same_store_is_refused) ... ERROR
+  test_changed_source_is_refused_without_overwriting (test_store_import.IdempotenceTest.test_changed_source_is_refused_without_overwriting) (changed='loop-state') ... ERROR
+  test_changed_source_is_refused_without_overwriting (test_store_import.IdempotenceTest.test_changed_source_is_refused_without_overwriting) (changed='results') ... ERROR
+test_second_import_of_the_same_files_changes_nothing (test_store_import.IdempotenceTest.test_second_import_of_the_same_files_changes_nothing) ... ERROR
+test_approval_document_is_imported_and_exported_whole (test_store_import.RoundTripTest.test_approval_document_is_imported_and_exported_whole) ... ERROR
+test_blocked_and_reconcile_runs (test_store_import.RoundTripTest.test_blocked_and_reconcile_runs) ... ERROR
+test_documents_keep_the_original_text_and_sha256 (test_store_import.RoundTripTest.test_documents_keep_the_original_text_and_sha256) ... ERROR
+  test_import_then_export_gives_back_every_file (test_store_import.RoundTripTest.test_import_then_export_gives_back_every_file) (scenario='approval_pending') ... ERROR
+  test_import_then_export_gives_back_every_file (test_store_import.RoundTripTest.test_import_then_export_gives_back_every_file) (scenario='blocked') ... ERROR
+  test_import_then_export_gives_back_every_file (test_store_import.RoundTripTest.test_import_then_export_gives_back_every_file) (scenario='reconcile') ... ERROR
+test_rows_hold_the_plan_attempts_approvals_and_evidence (test_store_import.RoundTripTest.test_rows_hold_the_plan_attempts_approvals_and_evidence) ... ERROR
+test_killed_before_commit_leaves_the_previous_state (test_store_runs.KilledProcessTest.test_killed_before_commit_leaves_the_previous_state) ... FAIL
+  test_corrupt_record_is_not_replaced (test_store_x1a.DispatchRecordingTest.test_corrupt_record_is_not_replaced) (corrupt=b'{') ... FAIL
+  test_corrupt_record_is_not_replaced (test_store_x1a.DispatchRecordingTest.test_corrupt_record_is_not_replaced) (corrupt=b'\xff') ... FAIL
+test_alias_resolves_to_the_stored_spelling (test_store_x1a.ExtensionCaseSemanticsTest.test_alias_resolves_to_the_stored_spelling) ... FAIL
+test_ind_01_folder_replaced_during_a_claim_cannot_take_the_start (test_store_x1a.IndependentCounterexampleTest.test_ind_01_folder_replaced_during_a_claim_cannot_take_the_start) ... ERROR
+test_ind_01_retargeted_junction_does_not_move_an_open_claim (test_store_x1a.IndependentCounterexampleTest.test_ind_01_retargeted_junction_does_not_move_an_open_claim) ... skipped 'Windows junction'
+test_legacy_record_is_readable_and_needs_fresh_exit_evidence (test_store_x1a.LifecycleAndDisclosureTest.test_legacy_record_is_readable_and_needs_fresh_exit_evidence) ... ERROR
+test_directory_junction (test_store_x1a.StoreIdentityTest.test_directory_junction) ... skipped 'Windows junction'
+test_existing_directory_symlink_without_creation_privilege (test_store_x1a.StoreIdentityTest.test_existing_directory_symlink_without_creation_privilege) ... skipped 'Windows profile directory alias'
+test_default_screen_is_unchanged (test_topology_preview.CliTest.test_default_screen_is_unchanged) ... skipped 'textual is not installed'
+test_live_preview_uses_the_read_only_source (test_topology_preview.CliTest.test_live_preview_uses_the_read_only_source) ... skipped 'textual is not installed'
+test_clicking_a_pet_selects_it (test_topology_preview.PreviewAppTest.test_clicking_a_pet_selects_it) ... skipped 'textual is not installed'
+test_disconnection_and_gap_keep_seats_and_pets (test_topology_preview.PreviewAppTest.test_disconnection_and_gap_keep_seats_and_pets) ... skipped 'textual is not installed'
+test_failed_poll_keeps_the_office_and_says_so (test_topology_preview.PreviewAppTest.test_failed_poll_keeps_the_office_and_says_so) ... skipped 'textual is not installed'
+test_frames_never_poll (test_topology_preview.PreviewAppTest.test_frames_never_poll) ... skipped 'textual is not installed'
+test_new_session_gets_a_desk_and_existing_seats_never_move (test_topology_preview.PreviewAppTest.test_new_session_gets_a_desk_and_existing_seats_never_move) ... skipped 'textual is not installed'
+test_overlapping_polls_are_skipped_and_quitting_mid_poll_is_clean (test_topology_preview.PreviewAppTest.test_overlapping_polls_are_skipped_and_quitting_mid_poll_is_clean) ... skipped 'textual is not installed'
+test_pets_follow_the_timeline_without_restarting (test_topology_preview.PreviewAppTest.test_pets_follow_the_timeline_without_restarting) ... skipped 'textual is not installed'
+test_resize_keeps_pets_inside_and_seats_assigned (test_topology_preview.PreviewAppTest.test_resize_keeps_pets_inside_and_seats_assigned) ... skipped 'textual is not installed'
+test_room_switch_shows_that_rooms_sessions (test_topology_preview.PreviewAppTest.test_room_switch_shows_that_rooms_sessions) ... skipped 'textual is not installed'
+test_yard_is_the_default_and_console_opens_the_tabs (test_yard_app.YardCliTest.test_yard_is_the_default_and_console_opens_the_tabs) ... skipped 'textual is not installed'
+test_bubble_is_sized_for_the_current_width_after_a_real_resize (test_yard_app.YardScreenTest.test_bubble_is_sized_for_the_current_width_after_a_real_resize) ... skipped 'textual is not installed'
+test_bubble_opens_its_request_and_closing_is_not_resolving (test_yard_app.YardScreenTest.test_bubble_opens_its_request_and_closing_is_not_resolving) ... skipped 'textual is not installed'
+test_bubble_width_follows_the_view_when_the_screen_resizes_first (test_yard_app.YardScreenTest.test_bubble_width_follows_the_view_when_the_screen_resizes_first) ... skipped 'textual is not installed'
+test_click_bench_opens_and_grass_does_nothing (test_yard_app.YardScreenTest.test_click_bench_opens_and_grass_does_nothing) ... skipped 'textual is not installed'
+test_click_character_opens_its_task_and_esc_returns_with_focus (test_yard_app.YardScreenTest.test_click_character_opens_its_task_and_esc_returns_with_focus) ... skipped 'textual is not installed'
+test_colour_support_decision (test_yard_app.YardScreenTest.test_colour_support_decision) ... skipped 'textual is not installed'
+test_demo_scenes_step_through_without_running_anything (test_yard_app.YardScreenTest.test_demo_scenes_step_through_without_running_anything) ... skipped 'textual is not installed'
+test_dialogs_and_text_input_are_not_taken_by_yard_keys (test_yard_app.YardScreenTest.test_dialogs_and_text_input_are_not_taken_by_yard_keys) ... skipped 'textual is not installed'
+test_frames_never_collect_run_or_record (test_yard_app.YardScreenTest.test_frames_never_collect_run_or_record) ... skipped 'textual is not installed'
+test_keyboard_reaches_every_target (test_yard_app.YardScreenTest.test_keyboard_reaches_every_target) ... skipped 'textual is not installed'
+test_limited_colours_use_the_text_scene (test_yard_app.YardScreenTest.test_limited_colours_use_the_text_scene) ... skipped 'textual is not installed'
+test_motion_modes_and_pausing_while_hidden (test_yard_app.YardScreenTest.test_motion_modes_and_pausing_while_hidden) ... skipped 'textual is not installed'
+test_motion_off_from_the_start (test_yard_app.YardScreenTest.test_motion_off_from_the_start) ... skipped 'textual is not installed'
+test_narrow_screen_is_still_and_lists_tasks (test_yard_app.YardScreenTest.test_narrow_screen_is_still_and_lists_tasks) ... skipped 'textual is not installed'
+test_no_color_environment_renders_the_text_scene (test_yard_app.YardScreenTest.test_no_color_environment_renders_the_text_scene) ... skipped 'textual is not installed'
+test_reconnect_rebuilds_open_requests (test_yard_app.YardScreenTest.test_reconnect_rebuilds_open_requests) ... skipped 'textual is not installed'
+test_recording_keys_do_nothing_on_the_yard (test_yard_app.YardScreenTest.test_recording_keys_do_nothing_on_the_yard) ... skipped 'textual is not installed'
+test_refresh_does_not_duplicate_requests_and_keeps_read_marks (test_yard_app.YardScreenTest.test_refresh_does_not_duplicate_requests_and_keeps_read_marks) ... skipped 'textual is not installed'
+test_render_uses_current_content_size_before_resize_delivery (test_yard_app.YardScreenTest.test_render_uses_current_content_size_before_resize_delivery) ... skipped 'textual is not installed'
+test_resize_keeps_targets_inside_and_clickable (test_yard_app.YardScreenTest.test_resize_keeps_targets_inside_and_clickable) ... skipped 'textual is not installed'
+test_resize_places_bubble_in_the_forced_frame (test_yard_app.YardScreenTest.test_resize_places_bubble_in_the_forced_frame) ... skipped 'textual is not installed'
+test_run_events_drive_the_character_and_end_beats_running (test_yard_app.YardScreenTest.test_run_events_drive_the_character_and_end_beats_running) ... skipped 'textual is not installed'
+test_scene_key_is_off_outside_the_demo (test_yard_app.YardScreenTest.test_scene_key_is_off_outside_the_demo) ... skipped 'textual is not installed'
+test_stale_refresh_shows_last_observation (test_yard_app.YardScreenTest.test_stale_refresh_shows_last_observation) ... skipped 'textual is not installed'
+test_two_pets_are_separate_targets (test_yard_app.YardScreenTest.test_two_pets_are_separate_targets) ... skipped 'textual is not installed'
+test_yard_is_the_default_screen_and_says_it_is_a_mock (test_yard_app.YardScreenTest.test_yard_is_the_default_screen_and_says_it_is_a_mock) ... skipped 'textual is not installed'
+
+# failure details and result
+======================================================================
+ERROR: test_import_store_switches_the_next_run_to_sqlite (test_loop_store.StoreBackendTest.test_import_store_switches_the_next_run_to_sqlite)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_loop_store.py", line 233, in test_import_store_switches_the_next_run_to_sqlite
+    self.assertEqual(StoreStateBackend(env.home).read(), read_state(env.home))  # the imported state
+  File "<repo>/src/orca_orchestrator/loop/state.py", line 343, in read
+    raise StateError(f"{self.path.name}을(를) 읽을 수 없음 ({exc})") from None
+orca_orchestrator.loop.state.StateError: store.db을(를) 읽을 수 없음 (<scratch>/tmp-ci-plain/tmp363xx8pf/home/store.db: cannot be read as a store (unable to open database file); the file was left as it is)
+
+======================================================================
+ERROR: test_new_store_is_all_or_nothing (test_review_r1.ImportSwitchesTheStoreAtOnce.test_new_store_is_all_or_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_review_r1.py", line 321, in test_new_store_is_all_or_nothing
+    with open_store(db, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-ci-plain/tmp1ik4s_nr/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_a_new_file_next_to_the_results_is_a_change (test_store_import.IdempotenceTest.test_a_new_file_next_to_the_results_is_a_change)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 247, in test_a_new_file_next_to_the_results_is_a_change
+    before = snapshot(home / "store.db")
+  File "<repo>/tests/test_store_import.py", line 53, in snapshot
+    with open_store(path, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-ci-plain/tmp8_t45f22/blocked/home/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_another_state_folder_into_the_same_store_is_refused (test_store_import.IdempotenceTest.test_another_state_folder_into_the_same_store_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 261, in test_another_state_folder_into_the_same_store_is_refused
+    before = snapshot(store)
+  File "<repo>/tests/test_store_import.py", line 53, in snapshot
+    with open_store(path, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-ci-plain/tmphnlgcg6u/shared.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_changed_source_is_refused_without_overwriting (test_store_import.IdempotenceTest.test_changed_source_is_refused_without_overwriting) (changed='loop-state')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 228, in test_changed_source_is_refused_without_overwriting
+    before = snapshot(home / "store.db")
+  File "<repo>/tests/test_store_import.py", line 53, in snapshot
+    with open_store(path, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-ci-plain/tmp92pwocf_/blocked/home/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_changed_source_is_refused_without_overwriting (test_store_import.IdempotenceTest.test_changed_source_is_refused_without_overwriting) (changed='results')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 226, in test_changed_source_is_refused_without_overwriting
+    home, work = self.materialize("blocked")
+  File "<repo>/tests/test_store_import.py", line 70, in materialize
+    shutil.copytree(FIXTURES / scenario, base)
+  File "<python-3.11.9>/lib/python3.11/shutil.py", line 573, in copytree
+    return _copytree(entries=entries, src=src, dst=dst, symlinks=symlinks,
+  File "<python-3.11.9>/lib/python3.11/shutil.py", line 471, in _copytree
+    os.makedirs(dst, exist_ok=dirs_exist_ok)
+  File "<frozen os>", line 225, in makedirs
+FileExistsError: [Errno 17] File exists: '<scratch>/tmp-ci-plain/tmp92pwocf_/blocked'
+
+======================================================================
+ERROR: test_second_import_of_the_same_files_changes_nothing (test_store_import.IdempotenceTest.test_second_import_of_the_same_files_changes_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 215, in test_second_import_of_the_same_files_changes_nothing
+    before = snapshot(home / "store.db")
+  File "<repo>/tests/test_store_import.py", line 53, in snapshot
+    with open_store(path, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-ci-plain/tmp8_oafq53/approval_pending/home/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_approval_document_is_imported_and_exported_whole (test_store_import.RoundTripTest.test_approval_document_is_imported_and_exported_whole)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 113, in test_approval_document_is_imported_and_exported_whole
+    (row,) = self.query(home / "store.db", "SELECT body_json FROM documents WHERE kind = 'approval'")
+  File "<repo>/tests/test_store_import.py", line 89, in query
+    with open_store(store_path, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-ci-plain/tmppfkoaeb8/approval_pending/home/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_blocked_and_reconcile_runs (test_store_import.RoundTripTest.test_blocked_and_reconcile_runs)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 188, in test_blocked_and_reconcile_runs
+    states = [r["state"] for r in self.query(home / "store.db", "SELECT state FROM runs ORDER BY position")]
+  File "<repo>/tests/test_store_import.py", line 89, in query
+    with open_store(store_path, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-ci-plain/tmptfgwkuii/blocked/home/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_documents_keep_the_original_text_and_sha256 (test_store_import.RoundTripTest.test_documents_keep_the_original_text_and_sha256)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 144, in test_documents_keep_the_original_text_and_sha256
+    rows = self.query(home / "store.db", "SELECT kind, path, raw, sha256 FROM documents")
+  File "<repo>/tests/test_store_import.py", line 89, in query
+    with open_store(store_path, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-ci-plain/tmpjgiv_bvx/approval_pending/home/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_import_then_export_gives_back_every_file (test_store_import.RoundTripTest.test_import_then_export_gives_back_every_file) (scenario='approval_pending')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 132, in test_import_then_export_gives_back_every_file
+    written = export_store(home / "store.db", out)
+  File "<repo>/src/orca_orchestrator/store/exporter.py", line 123, in export_store
+    with open_store(store_path, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-ci-plain/tmp7vdcqccb/approval_pending/home/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_import_then_export_gives_back_every_file (test_store_import.RoundTripTest.test_import_then_export_gives_back_every_file) (scenario='blocked')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 132, in test_import_then_export_gives_back_every_file
+    written = export_store(home / "store.db", out)
+  File "<repo>/src/orca_orchestrator/store/exporter.py", line 123, in export_store
+    with open_store(store_path, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-ci-plain/tmp7vdcqccb/blocked/home/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_import_then_export_gives_back_every_file (test_store_import.RoundTripTest.test_import_then_export_gives_back_every_file) (scenario='reconcile')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 132, in test_import_then_export_gives_back_every_file
+    written = export_store(home / "store.db", out)
+  File "<repo>/src/orca_orchestrator/store/exporter.py", line 123, in export_store
+    with open_store(store_path, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-ci-plain/tmp7vdcqccb/reconcile/home/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_rows_hold_the_plan_attempts_approvals_and_evidence (test_store_import.RoundTripTest.test_rows_hold_the_plan_attempts_approvals_and_evidence)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 157, in test_rows_hold_the_plan_attempts_approvals_and_evidence
+    self.assertEqual([r["id"] for r in self.query(db, "SELECT id FROM requirements ORDER BY position")],
+  File "<repo>/tests/test_store_import.py", line 89, in query
+    with open_store(store_path, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-ci-plain/tmp_7lajp3h/approval_pending/home/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_ind_01_folder_replaced_during_a_claim_cannot_take_the_start (test_store_x1a.IndependentCounterexampleTest.test_ind_01_folder_replaced_during_a_claim_cannot_take_the_start)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_x1a.py", line 1008, in test_ind_01_folder_replaced_during_a_claim_cannot_take_the_start
+    send_run(self.db, self.sender)  # the path now leads to another store
+  File "<repo>/tests/test_store_x1a.py", line 78, in send_run
+    with opened(db) as ledger:
+  File "<python-3.11.9>/lib/python3.11/contextlib.py", line 137, in __enter__
+    return next(self.gen)
+  File "<repo>/tests/test_store_x1a.py", line 71, in opened
+    with open_store(db, **kw) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 172, in _open
+    self._lock.acquire()
+  File "<repo>/src/orca_orchestrator/store/lock.py", line 89, in acquire
+    raise WriterLockedError(self.path, "this process already has a writer open")
+orca_orchestrator.store.errors.WriterLockedError: the store already has a writer (this process already has a writer open); lock file <scratch>/tmp-ci-plain/tmpks4sr02v/store.db.writer.lock. Close that writer first, or open the store read-only.
+
+======================================================================
+ERROR: test_legacy_record_is_readable_and_needs_fresh_exit_evidence (test_store_x1a.LifecycleAndDisclosureTest.test_legacy_record_is_readable_and_needs_fresh_exit_evidence)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_x1a.py", line 563, in test_legacy_record_is_readable_and_needs_fresh_exit_evidence
+    run = last_run(self.db)
+  File "<repo>/tests/test_store_x1a.py", line 89, in last_run
+    with open_store(db, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-ci-plain/tmpjzglfn4x/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+FAIL: test_both_backends_store_the_same_state_after_every_step (test_loop_store.SameScenarioTest.test_both_backends_store_the_same_state_after_every_step)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_loop_store.py", line 170, in test_both_backends_store_the_same_state_after_every_step
+    self.assertEqual([label for label, _ in json_docs], [label for label, _ in store_docs])
+AssertionError: Lists differ: ['sav[543 chars]aved dispatching', 'saved waiting_handoff', 'T[270 chars]top'] != ['sav[543 chars]aved reconcile', 'T-2 step 0: reconcile', 'sav[38 chars]top']
+
+First differing element 23:
+'saved dispatching'
+'saved reconcile'
+
+First list contains 8 additional elements.
+First extra element 29:
+'T-2 step 4: waiting_handoff'
+
+Diff is 1040 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_store_option_and_refusal_exit_code (test_store_import.CliTest.test_store_option_and_refusal_exit_code)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 412, in test_store_option_and_refusal_exit_code
+    self.assertEqual(code, 0, err)
+AssertionError: 2 != 0 : 내보내지 않음: <scratch>/tmp-ci-plain/tmpt_totcud/elsewhere/s.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+
+======================================================================
+FAIL: test_killed_before_commit_leaves_the_previous_state (test_store_runs.KilledProcessTest.test_killed_before_commit_leaves_the_previous_state)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_runs.py", line 252, in test_killed_before_commit_leaves_the_previous_state
+    self.assertGreater(Path(f"{self.db}-wal").stat().st_size, 1_000_000)  # it had reached the disk, uncommitted
+AssertionError: 0 not greater than 1000000
+
+======================================================================
+FAIL: test_corrupt_record_is_not_replaced (test_store_x1a.DispatchRecordingTest.test_corrupt_record_is_not_replaced) (corrupt=b'{')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_x1a.py", line 258, in test_corrupt_record_is_not_replaced
+    with self.assertRaises(StoreError):
+AssertionError: StoreError not raised
+
+======================================================================
+FAIL: test_corrupt_record_is_not_replaced (test_store_x1a.DispatchRecordingTest.test_corrupt_record_is_not_replaced) (corrupt=b'\xff')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_x1a.py", line 261, in test_corrupt_record_is_not_replaced
+    self.assertEqual(self.sender.sent, [])
+AssertionError: Lists differ: [['orchestration', 'worker-start', '--spec[253 chars]on']] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+['orchestration', 'worker-start', '--spec', 'Do not read, create or modify any file and do not run any command. Reply with exactly this line and nothing else: ORCA-WORKER-OK', '--task-title', '4-B minimal worker', '--worktree', 'current', '--agent', 'claude', '--run', 'run_0123456789ab', '--json']
+
++ []
+- [['orchestration',
+-   'worker-start',
+-   '--spec',
+-   'Do not read, create or modify any file and do not run any command. Reply '
+-   'with exactly this line and nothing else: ORCA-WORKER-OK',
+-   '--task-title',
+-   '4-B minimal worker',
+-   '--worktree',
+-   'current',
+-   '--agent',
+-   'claude',
+-   '--run',
+-   'run_0123456789ab',
+-   '--json']]
+
+======================================================================
+FAIL: test_alias_resolves_to_the_stored_spelling (test_store_x1a.ExtensionCaseSemanticsTest.test_alias_resolves_to_the_stored_spelling)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_x1a.py", line 749, in test_alias_resolves_to_the_stored_spelling
+    self.assertEqual(sorted(p.name.lower() for p in self.home.iterdir()), ["store.db", "store.db.writer.lock"])
+AssertionError: Lists differ: ['store.db', 'store.db-shm', 'store.db-wal', 'store.db.writer.lock'] != ['store.db', 'store.db.writer.lock']
+
+First differing element 1:
+'store.db-shm'
+'store.db.writer.lock'
+
+First list contains 2 additional elements.
+First extra element 2:
+'store.db-wal'
+
+- ['store.db', 'store.db-shm', 'store.db-wal', 'store.db.writer.lock']
++ ['store.db', 'store.db.writer.lock']
+
+----------------------------------------------------------------------
+Ran 926 tests in 139.893s
+
+FAILED (failures=6, errors=16, skipped=68)

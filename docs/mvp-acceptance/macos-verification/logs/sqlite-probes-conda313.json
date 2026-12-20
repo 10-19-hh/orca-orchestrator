@@ -1,0 +1,52 @@
+{
+ "python": "3.13.5",
+ "sqlite": "3.45.3",
+ "_sqlite3": "_sqlite3.cpython-313-darwin.so",
+ "after_last_close": {
+  "t.db": 8192
+ },
+ "readonly_without_shm": {
+  "result": "ok",
+  "files": {
+   "t.db": 8192,
+   "t.db-shm": 32768,
+   "t.db-wal": 0
+  }
+ },
+ "uncommitted_spill": {
+  "cache_size": 1,
+  "cache_spill": 1,
+  "wal_bytes_before_commit": 4107672
+ },
+ "short_file": [
+  {
+   "size": 1,
+   "result": "opened as empty, overwritten",
+   "now": 8192
+  },
+  {
+   "size": 2,
+   "result": "file is not a database"
+  },
+  {
+   "size": 50,
+   "result": "file is not a database"
+  },
+  {
+   "size": 99,
+   "result": "file is not a database"
+  },
+  {
+   "size": 100,
+   "result": "file is not a database"
+  },
+  {
+   "size": 512,
+   "result": "file is not a database"
+  },
+  {
+   "size": 5000,
+   "result": "file is not a database"
+  }
+ ]
+}

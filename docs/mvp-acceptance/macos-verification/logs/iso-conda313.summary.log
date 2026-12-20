@@ -1,0 +1,77 @@
+# meta
+label=iso-conda313
+python=3.13.5
+sqlite=3.45.3
+_sqlite3=<anaconda3>/lib/python3.13/lib-dynload/_sqlite3.cpython-313-darwin.so
+orca_orchestrator=<repo>/src/orca_orchestrator/__init__.py
+rc=1 wall=26s
+
+# skipped / failing lines from -v output
+  test_corrupt_record_is_not_replaced (test_store_x1a.DispatchRecordingTest.test_corrupt_record_is_not_replaced) (corrupt=b'{') ... FAIL
+  test_corrupt_record_is_not_replaced (test_store_x1a.DispatchRecordingTest.test_corrupt_record_is_not_replaced) (corrupt=b'\xff') ... FAIL
+test_ind_01_folder_replaced_during_a_claim_cannot_take_the_start (test_store_x1a.IndependentCounterexampleTest.test_ind_01_folder_replaced_during_a_claim_cannot_take_the_start) ... ERROR
+test_ind_01_retargeted_junction_does_not_move_an_open_claim (test_store_x1a.IndependentCounterexampleTest.test_ind_01_retargeted_junction_does_not_move_an_open_claim) ... skipped 'Windows junction'
+test_directory_junction (test_store_x1a.StoreIdentityTest.test_directory_junction) ... skipped 'Windows junction'
+test_existing_directory_symlink_without_creation_privilege (test_store_x1a.StoreIdentityTest.test_existing_directory_symlink_without_creation_privilege) ... skipped 'Windows profile directory alias'
+
+# failure details and result
+======================================================================
+ERROR: test_ind_01_folder_replaced_during_a_claim_cannot_take_the_start (test_store_x1a.IndependentCounterexampleTest.test_ind_01_folder_replaced_during_a_claim_cannot_take_the_start)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_x1a.py", line 1008, in test_ind_01_folder_replaced_during_a_claim_cannot_take_the_start
+    send_run(self.db, self.sender)  # the path now leads to another store
+  File "<repo>/tests/test_store_x1a.py", line 78, in send_run
+    with opened(db) as ledger:
+  File "<anaconda3>/lib/python3.13/contextlib.py", line 141, in __enter__
+    return next(self.gen)
+  File "<repo>/tests/test_store_x1a.py", line 71, in opened
+    with open_store(db, **kw) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 172, in _open
+    self._lock.acquire()
+  File "<repo>/src/orca_orchestrator/store/lock.py", line 89, in acquire
+    raise WriterLockedError(self.path, "this process already has a writer open")
+orca_orchestrator.store.errors.WriterLockedError: the store already has a writer (this process already has a writer open); lock file <scratch>/tmp-iso-conda313/tmpy7_ta49n/store.db.writer.lock. Close that writer first, or open the store read-only.
+
+======================================================================
+FAIL: test_corrupt_record_is_not_replaced (test_store_x1a.DispatchRecordingTest.test_corrupt_record_is_not_replaced) (corrupt=b'{')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_x1a.py", line 258, in test_corrupt_record_is_not_replaced
+    with self.assertRaises(StoreError):
+AssertionError: StoreError not raised
+
+======================================================================
+FAIL: test_corrupt_record_is_not_replaced (test_store_x1a.DispatchRecordingTest.test_corrupt_record_is_not_replaced) (corrupt=b'\xff')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_x1a.py", line 261, in test_corrupt_record_is_not_replaced
+    self.assertEqual(self.sender.sent, [])
+AssertionError: Lists differ: [['orchestration', 'worker-start', '--spec[253 chars]on']] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+['orchestration', 'worker-start', '--spec', 'Do not read, create or modify any file and do not run any command. Reply with exactly this line and nothing else: ORCA-WORKER-OK', '--task-title', '4-B minimal worker', '--worktree', 'current', '--agent', 'claude', '--run', 'run_0123456789ab', '--json']
+
++ []
+- [['orchestration',
+-   'worker-start',
+-   '--spec',
+-   'Do not read, create or modify any file and do not run any command. Reply '
+-   'with exactly this line and nothing else: ORCA-WORKER-OK',
+-   '--task-title',
+-   '4-B minimal worker',
+-   '--worktree',
+-   'current',
+-   '--agent',
+-   'claude',
+-   '--run',
+-   'run_0123456789ab',
+-   '--json']]
+
+----------------------------------------------------------------------
+Ran 145 tests in 25.803s
+
+FAILED (failures=2, errors=1, skipped=3)

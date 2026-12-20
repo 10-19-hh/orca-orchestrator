@@ -1,0 +1,498 @@
+# meta
+label=iso-pyenv311
+python=3.11.9
+sqlite=3.54.0
+_sqlite3=<python-3.11.9>/lib/python3.11/lib-dynload/_sqlite3.cpython-311-darwin.so
+orca_orchestrator=<repo>/src/orca_orchestrator/__init__.py
+rc=1 wall=25s
+
+# skipped / failing lines from -v output
+test_both_backends_store_the_same_state_after_every_step (test_loop_store.SameScenarioTest.test_both_backends_store_the_same_state_after_every_step) ... FAIL
+test_import_store_switches_the_next_run_to_sqlite (test_loop_store.StoreBackendTest.test_import_store_switches_the_next_run_to_sqlite) ... ERROR
+test_new_store_is_all_or_nothing (test_review_r1.ImportSwitchesTheStoreAtOnce.test_new_store_is_all_or_nothing) ... ERROR
+test_store_option_and_refusal_exit_code (test_store_import.CliTest.test_store_option_and_refusal_exit_code) ... FAIL
+test_a_new_file_next_to_the_results_is_a_change (test_store_import.IdempotenceTest.test_a_new_file_next_to_the_results_is_a_change) ... ERROR
+test_another_state_folder_into_the_same_store_is_refused (test_store_import.IdempotenceTest.test_another_state_folder_into_the_same_store_is_refused) ... ERROR
+  test_changed_source_is_refused_without_overwriting (test_store_import.IdempotenceTest.test_changed_source_is_refused_without_overwriting) (changed='loop-state') ... ERROR
+  test_changed_source_is_refused_without_overwriting (test_store_import.IdempotenceTest.test_changed_source_is_refused_without_overwriting) (changed='results') ... ERROR
+test_second_import_of_the_same_files_changes_nothing (test_store_import.IdempotenceTest.test_second_import_of_the_same_files_changes_nothing) ... ERROR
+test_approval_document_is_imported_and_exported_whole (test_store_import.RoundTripTest.test_approval_document_is_imported_and_exported_whole) ... ERROR
+test_blocked_and_reconcile_runs (test_store_import.RoundTripTest.test_blocked_and_reconcile_runs) ... ERROR
+test_documents_keep_the_original_text_and_sha256 (test_store_import.RoundTripTest.test_documents_keep_the_original_text_and_sha256) ... ERROR
+  test_import_then_export_gives_back_every_file (test_store_import.RoundTripTest.test_import_then_export_gives_back_every_file) (scenario='approval_pending') ... ERROR
+  test_import_then_export_gives_back_every_file (test_store_import.RoundTripTest.test_import_then_export_gives_back_every_file) (scenario='blocked') ... ERROR
+  test_import_then_export_gives_back_every_file (test_store_import.RoundTripTest.test_import_then_export_gives_back_every_file) (scenario='reconcile') ... ERROR
+test_rows_hold_the_plan_attempts_approvals_and_evidence (test_store_import.RoundTripTest.test_rows_hold_the_plan_attempts_approvals_and_evidence) ... ERROR
+test_killed_before_commit_leaves_the_previous_state (test_store_runs.KilledProcessTest.test_killed_before_commit_leaves_the_previous_state) ... FAIL
+  test_corrupt_record_is_not_replaced (test_store_x1a.DispatchRecordingTest.test_corrupt_record_is_not_replaced) (corrupt=b'{') ... FAIL
+  test_corrupt_record_is_not_replaced (test_store_x1a.DispatchRecordingTest.test_corrupt_record_is_not_replaced) (corrupt=b'\xff') ... FAIL
+test_alias_resolves_to_the_stored_spelling (test_store_x1a.ExtensionCaseSemanticsTest.test_alias_resolves_to_the_stored_spelling) ... FAIL
+test_ind_01_folder_replaced_during_a_claim_cannot_take_the_start (test_store_x1a.IndependentCounterexampleTest.test_ind_01_folder_replaced_during_a_claim_cannot_take_the_start) ... ERROR
+test_ind_01_retargeted_junction_does_not_move_an_open_claim (test_store_x1a.IndependentCounterexampleTest.test_ind_01_retargeted_junction_does_not_move_an_open_claim) ... skipped 'Windows junction'
+test_legacy_record_is_readable_and_needs_fresh_exit_evidence (test_store_x1a.LifecycleAndDisclosureTest.test_legacy_record_is_readable_and_needs_fresh_exit_evidence) ... ERROR
+test_directory_junction (test_store_x1a.StoreIdentityTest.test_directory_junction) ... skipped 'Windows junction'
+test_existing_directory_symlink_without_creation_privilege (test_store_x1a.StoreIdentityTest.test_existing_directory_symlink_without_creation_privilege) ... skipped 'Windows profile directory alias'
+
+# failure details and result
+======================================================================
+ERROR: test_import_store_switches_the_next_run_to_sqlite (test_loop_store.StoreBackendTest.test_import_store_switches_the_next_run_to_sqlite)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_loop_store.py", line 233, in test_import_store_switches_the_next_run_to_sqlite
+    self.assertEqual(StoreStateBackend(env.home).read(), read_state(env.home))  # the imported state
+  File "<repo>/src/orca_orchestrator/loop/state.py", line 343, in read
+    raise StateError(f"{self.path.name}을(를) 읽을 수 없음 ({exc})") from None
+orca_orchestrator.loop.state.StateError: store.db을(를) 읽을 수 없음 (<scratch>/tmp-iso-pyenv311/tmpu1lcjpw1/home/store.db: cannot be read as a store (unable to open database file); the file was left as it is)
+
+======================================================================
+ERROR: test_new_store_is_all_or_nothing (test_review_r1.ImportSwitchesTheStoreAtOnce.test_new_store_is_all_or_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_review_r1.py", line 321, in test_new_store_is_all_or_nothing
+    with open_store(db, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-iso-pyenv311/tmpyh_f183p/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_a_new_file_next_to_the_results_is_a_change (test_store_import.IdempotenceTest.test_a_new_file_next_to_the_results_is_a_change)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 247, in test_a_new_file_next_to_the_results_is_a_change
+    before = snapshot(home / "store.db")
+  File "<repo>/tests/test_store_import.py", line 53, in snapshot
+    with open_store(path, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-iso-pyenv311/tmpxn8_px_u/blocked/home/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_another_state_folder_into_the_same_store_is_refused (test_store_import.IdempotenceTest.test_another_state_folder_into_the_same_store_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 261, in test_another_state_folder_into_the_same_store_is_refused
+    before = snapshot(store)
+  File "<repo>/tests/test_store_import.py", line 53, in snapshot
+    with open_store(path, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-iso-pyenv311/tmprglejyqz/shared.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_changed_source_is_refused_without_overwriting (test_store_import.IdempotenceTest.test_changed_source_is_refused_without_overwriting) (changed='loop-state')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 228, in test_changed_source_is_refused_without_overwriting
+    before = snapshot(home / "store.db")
+  File "<repo>/tests/test_store_import.py", line 53, in snapshot
+    with open_store(path, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-iso-pyenv311/tmp8ffd7rec/blocked/home/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_changed_source_is_refused_without_overwriting (test_store_import.IdempotenceTest.test_changed_source_is_refused_without_overwriting) (changed='results')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 226, in test_changed_source_is_refused_without_overwriting
+    home, work = self.materialize("blocked")
+  File "<repo>/tests/test_store_import.py", line 70, in materialize
+    shutil.copytree(FIXTURES / scenario, base)
+  File "<python-3.11.9>/lib/python3.11/shutil.py", line 573, in copytree
+    return _copytree(entries=entries, src=src, dst=dst, symlinks=symlinks,
+  File "<python-3.11.9>/lib/python3.11/shutil.py", line 471, in _copytree
+    os.makedirs(dst, exist_ok=dirs_exist_ok)
+  File "<frozen os>", line 225, in makedirs
+FileExistsError: [Errno 17] File exists: '<scratch>/tmp-iso-pyenv311/tmp8ffd7rec/blocked'
+
+======================================================================
+ERROR: test_second_import_of_the_same_files_changes_nothing (test_store_import.IdempotenceTest.test_second_import_of_the_same_files_changes_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 215, in test_second_import_of_the_same_files_changes_nothing
+    before = snapshot(home / "store.db")
+  File "<repo>/tests/test_store_import.py", line 53, in snapshot
+    with open_store(path, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-iso-pyenv311/tmp87fzvtyq/approval_pending/home/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_approval_document_is_imported_and_exported_whole (test_store_import.RoundTripTest.test_approval_document_is_imported_and_exported_whole)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 113, in test_approval_document_is_imported_and_exported_whole
+    (row,) = self.query(home / "store.db", "SELECT body_json FROM documents WHERE kind = 'approval'")
+  File "<repo>/tests/test_store_import.py", line 89, in query
+    with open_store(store_path, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-iso-pyenv311/tmpf0a8dqdb/approval_pending/home/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_blocked_and_reconcile_runs (test_store_import.RoundTripTest.test_blocked_and_reconcile_runs)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 188, in test_blocked_and_reconcile_runs
+    states = [r["state"] for r in self.query(home / "store.db", "SELECT state FROM runs ORDER BY position")]
+  File "<repo>/tests/test_store_import.py", line 89, in query
+    with open_store(store_path, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-iso-pyenv311/tmplobu8msf/blocked/home/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_documents_keep_the_original_text_and_sha256 (test_store_import.RoundTripTest.test_documents_keep_the_original_text_and_sha256)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 144, in test_documents_keep_the_original_text_and_sha256
+    rows = self.query(home / "store.db", "SELECT kind, path, raw, sha256 FROM documents")
+  File "<repo>/tests/test_store_import.py", line 89, in query
+    with open_store(store_path, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-iso-pyenv311/tmpbcwlz6nl/approval_pending/home/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_import_then_export_gives_back_every_file (test_store_import.RoundTripTest.test_import_then_export_gives_back_every_file) (scenario='approval_pending')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 132, in test_import_then_export_gives_back_every_file
+    written = export_store(home / "store.db", out)
+  File "<repo>/src/orca_orchestrator/store/exporter.py", line 123, in export_store
+    with open_store(store_path, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-iso-pyenv311/tmpa0ud9xcv/approval_pending/home/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_import_then_export_gives_back_every_file (test_store_import.RoundTripTest.test_import_then_export_gives_back_every_file) (scenario='blocked')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 132, in test_import_then_export_gives_back_every_file
+    written = export_store(home / "store.db", out)
+  File "<repo>/src/orca_orchestrator/store/exporter.py", line 123, in export_store
+    with open_store(store_path, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-iso-pyenv311/tmpa0ud9xcv/blocked/home/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_import_then_export_gives_back_every_file (test_store_import.RoundTripTest.test_import_then_export_gives_back_every_file) (scenario='reconcile')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 132, in test_import_then_export_gives_back_every_file
+    written = export_store(home / "store.db", out)
+  File "<repo>/src/orca_orchestrator/store/exporter.py", line 123, in export_store
+    with open_store(store_path, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-iso-pyenv311/tmpa0ud9xcv/reconcile/home/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_rows_hold_the_plan_attempts_approvals_and_evidence (test_store_import.RoundTripTest.test_rows_hold_the_plan_attempts_approvals_and_evidence)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 157, in test_rows_hold_the_plan_attempts_approvals_and_evidence
+    self.assertEqual([r["id"] for r in self.query(db, "SELECT id FROM requirements ORDER BY position")],
+  File "<repo>/tests/test_store_import.py", line 89, in query
+    with open_store(store_path, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-iso-pyenv311/tmpsrr8ykwu/approval_pending/home/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+ERROR: test_ind_01_folder_replaced_during_a_claim_cannot_take_the_start (test_store_x1a.IndependentCounterexampleTest.test_ind_01_folder_replaced_during_a_claim_cannot_take_the_start)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_x1a.py", line 1008, in test_ind_01_folder_replaced_during_a_claim_cannot_take_the_start
+    send_run(self.db, self.sender)  # the path now leads to another store
+  File "<repo>/tests/test_store_x1a.py", line 78, in send_run
+    with opened(db) as ledger:
+  File "<python-3.11.9>/lib/python3.11/contextlib.py", line 137, in __enter__
+    return next(self.gen)
+  File "<repo>/tests/test_store_x1a.py", line 71, in opened
+    with open_store(db, **kw) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 172, in _open
+    self._lock.acquire()
+  File "<repo>/src/orca_orchestrator/store/lock.py", line 89, in acquire
+    raise WriterLockedError(self.path, "this process already has a writer open")
+orca_orchestrator.store.errors.WriterLockedError: the store already has a writer (this process already has a writer open); lock file <scratch>/tmp-iso-pyenv311/tmp32gmiq_x/store.db.writer.lock. Close that writer first, or open the store read-only.
+
+======================================================================
+ERROR: test_legacy_record_is_readable_and_needs_fresh_exit_evidence (test_store_x1a.LifecycleAndDisclosureTest.test_legacy_record_is_readable_and_needs_fresh_exit_evidence)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/src/orca_orchestrator/store/store.py", line 176, in _open
+    version = self._user_version()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 250, in _user_version
+    return int(self._pragma("user_version"))
+  File "<repo>/src/orca_orchestrator/store/store.py", line 227, in _pragma
+    row = self._conn.execute(f"PRAGMA {name}").fetchone()
+sqlite3.OperationalError: unable to open database file
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_x1a.py", line 563, in test_legacy_record_is_readable_and_needs_fresh_exit_evidence
+    run = last_run(self.db)
+  File "<repo>/tests/test_store_x1a.py", line 89, in last_run
+    with open_store(db, readonly=True) as store:
+  File "<repo>/src/orca_orchestrator/store/store.py", line 449, in open_store
+    store._open()
+  File "<repo>/src/orca_orchestrator/store/store.py", line 193, in _open
+    raise StoreError(f"{self.path}: cannot be read as a store ({exc}); the file was left as it is") from exc
+orca_orchestrator.store.errors.StoreError: <scratch>/tmp-iso-pyenv311/tmpoh2jdm5j/store.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+======================================================================
+FAIL: test_both_backends_store_the_same_state_after_every_step (test_loop_store.SameScenarioTest.test_both_backends_store_the_same_state_after_every_step)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_loop_store.py", line 170, in test_both_backends_store_the_same_state_after_every_step
+    self.assertEqual([label for label, _ in json_docs], [label for label, _ in store_docs])
+AssertionError: Lists differ: ['sav[543 chars]aved dispatching', 'saved waiting_handoff', 'T[270 chars]top'] != ['sav[543 chars]aved reconcile', 'T-2 step 0: reconcile', 'sav[38 chars]top']
+
+First differing element 23:
+'saved dispatching'
+'saved reconcile'
+
+First list contains 8 additional elements.
+First extra element 29:
+'T-2 step 4: waiting_handoff'
+
+Diff is 1040 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_store_option_and_refusal_exit_code (test_store_import.CliTest.test_store_option_and_refusal_exit_code)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_import.py", line 412, in test_store_option_and_refusal_exit_code
+    self.assertEqual(code, 0, err)
+AssertionError: 2 != 0 : 내보내지 않음: <scratch>/tmp-iso-pyenv311/tmpq529guz5/elsewhere/s.db: cannot be read as a store (unable to open database file); the file was left as it is
+
+
+======================================================================
+FAIL: test_killed_before_commit_leaves_the_previous_state (test_store_runs.KilledProcessTest.test_killed_before_commit_leaves_the_previous_state)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_runs.py", line 252, in test_killed_before_commit_leaves_the_previous_state
+    self.assertGreater(Path(f"{self.db}-wal").stat().st_size, 1_000_000)  # it had reached the disk, uncommitted
+AssertionError: 0 not greater than 1000000
+
+======================================================================
+FAIL: test_corrupt_record_is_not_replaced (test_store_x1a.DispatchRecordingTest.test_corrupt_record_is_not_replaced) (corrupt=b'{')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_x1a.py", line 258, in test_corrupt_record_is_not_replaced
+    with self.assertRaises(StoreError):
+AssertionError: StoreError not raised
+
+======================================================================
+FAIL: test_corrupt_record_is_not_replaced (test_store_x1a.DispatchRecordingTest.test_corrupt_record_is_not_replaced) (corrupt=b'\xff')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_x1a.py", line 261, in test_corrupt_record_is_not_replaced
+    self.assertEqual(self.sender.sent, [])
+AssertionError: Lists differ: [['orchestration', 'worker-start', '--spec[253 chars]on']] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+['orchestration', 'worker-start', '--spec', 'Do not read, create or modify any file and do not run any command. Reply with exactly this line and nothing else: ORCA-WORKER-OK', '--task-title', '4-B minimal worker', '--worktree', 'current', '--agent', 'claude', '--run', 'run_0123456789ab', '--json']
+
++ []
+- [['orchestration',
+-   'worker-start',
+-   '--spec',
+-   'Do not read, create or modify any file and do not run any command. Reply '
+-   'with exactly this line and nothing else: ORCA-WORKER-OK',
+-   '--task-title',
+-   '4-B minimal worker',
+-   '--worktree',
+-   'current',
+-   '--agent',
+-   'claude',
+-   '--run',
+-   'run_0123456789ab',
+-   '--json']]
+
+======================================================================
+FAIL: test_alias_resolves_to_the_stored_spelling (test_store_x1a.ExtensionCaseSemanticsTest.test_alias_resolves_to_the_stored_spelling)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_store_x1a.py", line 749, in test_alias_resolves_to_the_stored_spelling
+    self.assertEqual(sorted(p.name.lower() for p in self.home.iterdir()), ["store.db", "store.db.writer.lock"])
+AssertionError: Lists differ: ['store.db', 'store.db-shm', 'store.db-wal', 'store.db.writer.lock'] != ['store.db', 'store.db.writer.lock']
+
+First differing element 1:
+'store.db-shm'
+'store.db.writer.lock'
+
+First list contains 2 additional elements.
+First extra element 2:
+'store.db-wal'
+
+- ['store.db', 'store.db-shm', 'store.db-wal', 'store.db.writer.lock']
++ ['store.db', 'store.db.writer.lock']
+
+----------------------------------------------------------------------
+Ran 145 tests in 25.151s
+
+FAILED (failures=6, errors=16, skipped=3)

@@ -1,0 +1,9 @@
+cleanup 2026-12-20T11:30:44Z
+fs before detach: Case-sensitive APFS
+hdiutil: WARNING: 'hdiutil detach ...' is deprecated. Please use 'diskutil eject ...' instead.
+"disk4" ejected.
+detach: ok
+still mounted at mountpoint: 0
+image file removed: yes
+mountpoint dir remaining: no
+volumes now: Macintosh HD Recovery 
