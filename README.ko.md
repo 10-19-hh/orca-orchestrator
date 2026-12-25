@@ -953,7 +953,7 @@ Worker 작업 전송에는 실제 실행 경로의 구독 인증, 구독 외 과
 
 ## 개발 현황
 
-[PRD v0.4.1](docs/PRD.md)과 [로드맵](docs/ROADMAP.md#31-현재-우선순위-2026-12-25)에 인수 조건과 순서를 정리했습니다. macOS에서 1바이트로 손상된 `store.db`를 초기화하고 가짜 Worker를 시작한 [MMV-05](docs/mvp-acceptance/macos-verification/VERIFICATION.md#6-finding)가 남아 있습니다. 손상이 의심되면 원본을 보존하고 전송을 보류하세요. Linux에서는 아직 검증하지 않았습니다.
+[PRD v0.4.1](docs/PRD.md)과 [로드맵](docs/ROADMAP.md#31-현재-우선순위-2026-12-25)에 인수 조건과 순서를 정리했습니다. macOS에서 1바이트로 손상된 `store.db`를 초기화하고 가짜 Worker를 시작한 [MMV-05](docs/mvp-acceptance/macos-verification/VERIFICATION.md#6-finding)가 남아 있습니다. 손상이 의심되면 원본을 보존하고 전송을 보류하세요. [PR #20](https://github.com/10-19-hh/orca-orchestrator/pull/20)에서도 Linux에서 같은 손상 기록 시험이 실패했다고 보고했습니다.
 
 ## Orchestration Graph (G1, 실험적)
 

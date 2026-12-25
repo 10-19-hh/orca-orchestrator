@@ -8,9 +8,9 @@
 
 | 항목 | 확보한 근거 | 남은 확인 |
 |---|---|---|
-| 손상된 실행 기록 | [MMV-05](mvp-acceptance/macos-verification/VERIFICATION.md#6-finding)에서 macOS 가짜 Worker 시작 1건 | 원본 보존·전송 0건, 정상 생성·재개 회귀. macOS 두 APFS 유형, Windows, Linux 결과를 구분 |
+| 손상된 실행 기록 | [MMV-05](mvp-acceptance/macos-verification/VERIFICATION.md#6-finding)에서 macOS 가짜 Worker 시작 1건. [PR #20](https://github.com/10-19-hh/orca-orchestrator/pull/20) 작성자는 Linux·Python 3.13에서 `33d387c7`의 926건 중 손상 기록 2건과 IND-01 1건이 실패했다고 보고했다 | 원본 보존·전송 0건, 정상 생성·재개 회귀. macOS 두 APFS 유형, Windows, Linux 결과를 구분 |
 | 실행 환경 | Windows Orca CLI 1.4.322의 도움말과 명령 스키마에서 시작·조회 인자를 확인 | Runtime과 응답 계약, 실제 실행 호스트·계정, 자동 전환·하위 Worker·권한 대행 차단 |
-| 검증 시간 초과 | Windows `7d40a064` 별도 회귀 926건 중 863 통과·63 건너뜀, 559.9초 | 루프 내 검증 정상 완료, 강제 시간 초과 후 구현 재전송 0건 |
+| 검증 시간 초과 | Windows `7d40a064` 별도 회귀 926건 중 863 통과·63 건너뜀, 559.9초. [PR #20](https://github.com/10-19-hh/orca-orchestrator/pull/20)의 30분 기본값과 세션 옵션은 이 기준선에 미포함 | 루프 내 검증 정상 완료, 강제 시간 초과 후 구현 재전송 0건 |
 | 독립 검수 | Review r1 수정 `d5455982` | 수정분 재리뷰와 M6-1 독립 검수 |
 
 ## 요구사항별 판정
