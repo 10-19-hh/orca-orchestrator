@@ -97,6 +97,7 @@ DEFAULT_POLL_SECONDS = 15.0
 DEFAULT_WORKER_TIMEOUT_MINUTES = 90
 DEFAULT_EXIT_GRACE_MINUTES = 15
 OUTPUT_TAIL_LINES = 30
+TIMEOUT_HINT = "제한 시간은 loop start --check-timeout-minutes로 정함"
 
 # SQLite backend: the run state a stop for the person means, unless the caller names another.
 RUN_AT_STOP = {Phase.BLOCKED: "blocked", Phase.RECONCILE: "reconcile", Phase.APPROVAL_PENDING: "approval_pending"}
@@ -412,7 +413,7 @@ class Loop:
                             **({"registry": registry} if registry is not None else {})) as claim:
                 for check in task.checks:
                     run = self.verify_fn(plan_path, results_path, task_id, check.check_id, repo=repo, claim=claim,
-                                         **extra)
+                                         timeout=st.session.check_timeout_seconds(), **extra)
                     if run.result.outcome is not Outcome.PASSED:
                         self._human(st, Phase.BLOCKED, f"이전에 통과한 {task_id}이(가) 지금 코드에서 실패 "
                                     f"({check.check_id}: {run.summary}) · 이후 커밋을 확인")
@@ -421,7 +422,7 @@ class Loop:
             self._human(st, Phase.RECONCILE if exc.kind == ClaimRefused.UNRESOLVED else Phase.BLOCKED, exc.message)
             return
         except VerificationTimedOut as exc:
-            self._human(st, Phase.RECONCILE, f"{task_id} 재확인 시간 초과 · {exc.message}")
+            self._human(st, Phase.RECONCILE, f"{task_id} 재확인 시간 초과 · {exc.message} · {TIMEOUT_HINT}")
             return
         except (VerificationNotCompleted, VerificationSetupError) as exc:
             self._human(st, Phase.BLOCKED, f"{task_id} 재확인을 끝내지 못함 · {exc.message}")
@@ -835,9 +836,10 @@ class Loop:
             for check in task.checks:
                 try:
                     run = self.verify_fn(plan_path, results_path, st.task, check.check_id, repo=repo, claim=claim,
-                                         **extra)
+                                         timeout=st.session.check_timeout_seconds(), **extra)
                 except VerificationTimedOut as exc:
-                    self._human(st, Phase.RECONCILE, f"{check.check_id} 시간 초과 · {exc.message}", run="timeout")
+                    self._human(st, Phase.RECONCILE, f"{check.check_id} 시간 초과 · {exc.message} · {TIMEOUT_HINT} · "
+                                "reset 뒤에는 검증만 다시 하지 않고 구현 지시부터 다시 보냄", run="timeout")
                     return
                 except VerificationNotCompleted as exc:
                     failures.append(f"{check.check_id}: 결과를 기록하지 못함 ({exc.message})")

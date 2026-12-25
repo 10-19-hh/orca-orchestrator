@@ -21,7 +21,7 @@ def secret_session() -> Session:
         repo=f"C:/{SECRET}/repo", max_tasks=NUMBER, max_minutes=NUMBER, ended_at=f"{SECRET}-ended-at",
         end_reason=f"{SECRET}-end-reason", checks=f"C:/{SECRET}/checks.json", account_alias=f"{SECRET}-account",
         max_retries=NUMBER, max_wait_minutes=NUMBER, providers=[f"{SECRET}-claude", f"{SECRET}-codex"],
-        contract_digest=f"{SECRET}-digest")
+        contract_digest=f"{SECRET}-digest", check_timeout_minutes=NUMBER)
 
 
 def secret_state(phase: Phase = Phase.APPROVAL_PENDING) -> LoopState:

@@ -68,6 +68,9 @@ python -m orca_orchestrator.loop start --tasks C:\Users\lee\orca-loop\plan.json 
     --results C:\Users\lee\orca-loop\results.json --max-tasks 1 --max-minutes 120
 ```
 
+- 로컬 검증 하나의 제한 시간은 기본 30분이다. 전체 시험이 더 오래 걸리면 `--check-timeout-minutes N`(1~1440)으로
+  세션마다 정한다. `--checks` 목록의 검증은 목록에 적힌 `timeout`과 비교해 짧은 쪽을 쓴다. `verify`·`flow` 명령의
+  `--timeout` 기본값(600초)은 그대로다.
 - 작업이 여럿이면 `--task T2 "..." --depends-on T2 T1`처럼 선행 관계를 넣는다. 루프는 계획 순서에서 선행 작업이
   검증된 첫 작업을 보내므로 T1이 끝나기 전에는 T2를 보내지 않는다.
 - 검증 조건은 기본 `unit-tests`이고 `--check T1 unit-tests "설명"`으로 설명만 바꿀 수 있다. 명령은 넣을 수 없다.
@@ -161,7 +164,7 @@ python -m orca_orchestrator.loop start --tasks C:\Users\lee\orca-loop\plan.json 
 |---|---|---|
 | `approval_pending` | 검증 통과 | 변경을 보고 `loop approve --note "..."` (승인 후 다음 작업을 이어서 실행, `--no-run`이면 기록만). `--providers` 세션은 `--models-checked "..."`도 필요 |
 | `blocked` | 두 번째 실패, `need-input`, HANDOFF 없음·형식 오류, 전송 조건 미충족 | 원인을 고친 뒤 `loop reset --note "..."` → `loop run` |
-| `reconcile` | 결과를 알 수 없음 (전송 응답 없음, 시간 초과, Worker 종료 미확인) | Orca에서 Worker를 확인하고 `loop reset --note "..."` (실행 기록에 종료 확인을 남김) |
+| `reconcile` | 결과를 알 수 없음 (전송 응답 없음, 시간 초과, Worker 종료 미확인) | Orca에서 Worker를 확인하고 `loop reset --note "..."` (실행 기록에 종료 확인을 남김). 로컬 검증이 시간 초과된 경우에도 reset 뒤에는 검증만 다시 하지 않고 구현 지시부터 다시 보낸다 |
 | `stopped` | 세션 상한 도달 또는 `loop stop` | 새 세션은 `loop start` |
 | `done` | 계획의 모든 작업 검증됨 | 기존 `review`로 최종 확인 후 `review --approve` |
 

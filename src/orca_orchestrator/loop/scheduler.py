@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from . import gate, usage
-from .state import Phase, StateError
+from .state import MAX_CHECK_TIMEOUT_MINUTES, Phase, StateError
 
 
 @dataclass(frozen=True)
@@ -59,6 +59,9 @@ def waiting_phase(statuses):
 
 
 def validate(session):
+    minutes = session.check_timeout_minutes
+    if minutes is not None and (type(minutes) is not int or not 1 <= minutes <= MAX_CHECK_TIMEOUT_MINUTES):
+        raise StateError(f"검증 제한 시간은 1분 이상 {MAX_CHECK_TIMEOUT_MINUTES}분 이하여야 합니다.")
     if session.providers is not None:
         order = session.providers
         if (not isinstance(order, list) or not order or session.account_alias is None or
