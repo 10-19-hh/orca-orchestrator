@@ -38,6 +38,7 @@ from ..orca.workers import (
     WorkerObservation,
     WorkerPhase,
     WorkerStartReceipt,
+    is_run_id,
 )
 from .errors import ReceiptConflictError, StoreError
 from .schema import ACTIVE_RUN_STATES, TERMINAL_RUN_STATES
@@ -160,9 +161,11 @@ def not_about(run: Run, reply: WorkerObservation) -> str | None:
 
     if reply.dispatch_id != run.dispatch_id:
         return "worker-show가 다른 실행에 대해 답함"
-    if run.orca_run and reply.run_id is None:
+    if not is_run_id(run.orca_run):
+        return "저장된 Orca Run ID가 없거나 형식이 잘못됨"
+    if reply.run_id is None:
         return "Orca의 답에 이 실행의 Run ID가 없음"
-    if run.orca_run and reply.run_id != run.orca_run:
+    if reply.run_id != run.orca_run:
         return "worker-show가 다른 실행에 대해 답함"
     return None
 
@@ -241,7 +244,7 @@ class RunLedger:
         """Orca's stored answer proves that exactly this run's Worker ended."""
 
         row = self.observation(run.id)
-        if row is None or row["exit_json"] is None or run.dispatch_id is None:
+        if row is None or row["exit_json"] is None or run.dispatch_id is None or not is_run_id(run.orca_run):
             return False
         proof = json.loads(row["exit_json"])
         settled = proof.pop("settled", None) if isinstance(proof, dict) else None
@@ -489,7 +492,7 @@ class RunLedger:
             proof = None
             if state == "exited":
                 proof = _dumps({"run": run.id, "dispatch_id": reply.dispatch_id,
-                                "orca_run": reply.run_id if run.orca_run else None,
+                                "orca_run": reply.run_id,
                                 "settled": reply.state, "liveness": reply.verdict, "terminal": reply.terminal_state})
             tx.execute(
                 "UPDATE run_observations SET applied_seq = max(applied_seq, ?), state = ?, failed = ?, text = ?, "

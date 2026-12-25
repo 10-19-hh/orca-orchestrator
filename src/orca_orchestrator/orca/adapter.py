@@ -35,7 +35,7 @@ from .errors import (
     classify_orca_error,
 )
 from .runner import CommandLaunchError, CommandRunner, CommandTimeout, SubprocessRunner
-from .workers import WorkerObservation, worker_observation, worker_show_args
+from .workers import RUN_ID_PATTERN, WorkerObservation, worker_observation, worker_show_args
 
 # Version observed for CLI, desktop app and Runtime in Experiment 1.
 PINNED_ORCA_VERSIONS = frozenset({"1.4.264"})
@@ -45,8 +45,6 @@ CLI_OVERRIDE_ENV = "ORCA_CLI_COMMAND"
 CLI_BIN_DIR_ENV = "ORCA_CLI_BIN_DIR"
 TERMINAL_HANDLE_ENV = "ORCA_TERMINAL_HANDLE"
 
-# Observed form: "run_" followed by 12 lowercase hex characters, e.g. run_0123456789ab
-RUN_ID_PATTERN = re.compile(r"^run_[A-Za-z0-9]+$")
 _STDERR_ERROR_PATTERN = re.compile(r"^error:\s*([a-z0-9_]+):\s*(.*)$", re.MULTILINE)
 
 DEFAULT_TIMEOUT_SECONDS = 30.0
@@ -332,7 +330,7 @@ class OrcaCliAdapter:
 
     def _run_ref(self, result: dict[str, Any]) -> RunRef:
         run_id = result.get("runId")
-        if not isinstance(run_id, str) or not RUN_ID_PATTERN.match(run_id):
+        if not isinstance(run_id, str) or not RUN_ID_PATTERN.fullmatch(run_id):
             raise InvalidResponseError(
                 f"missing or malformed runId: {run_id!r}", argv=self._last_argv, exit_code=0
             )

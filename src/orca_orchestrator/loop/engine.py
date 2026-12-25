@@ -57,6 +57,7 @@ from ..orca.workers import (
     WorkerPhase,
     WorkerStartReceipt,
     WorkerStartRequest,
+    is_run_id,
     worker_start_args,
 )
 from ..tasks.checks import APPROVAL_TEXT, CheckConfigError, CheckRegistry, load_registry
@@ -289,6 +290,9 @@ class Loop:
                     st.phase = Phase.REMEDIATION
                 else:
                     st.phase = Phase.IDLE
+            if st.phase in (Phase.WAITING, Phase.VERIFYING) and not is_run_id(st.orca_run):
+                self._human(st, Phase.RECONCILE, "저장된 Orca Run ID를 확인할 수 없어 재개하지 않음")
+                return st
             if self._runs is not None and st.phase not in HUMAN_PHASES:
                 self._recover(st)
             if st.phase is Phase.DISPATCHING:
@@ -781,7 +785,7 @@ class Loop:
         with self._writing() as backend:
             st = backend.read()
             if (st.phase is not Phase.RECONCILE or not isinstance(st.verification_retry, dict)
-                    or not st.session or not st.task or not st.handoff_file or st.candidate):
+                    or not st.session or not st.task or not st.handoff_file or st.candidate or not is_run_id(st.orca_run)):
                 raise LoopRefused("구현 완료 후 시간 초과된 로컬 검증 기록이 없습니다")
             scheduler.validate(st.session)
             problems = gate.session_problems(st.session, len(st.tasks_started), False, self.now())
@@ -793,6 +797,24 @@ class Loop:
             except (VerificationSetupError, CheckConfigError, HandoffInvalid) as exc:
                 raise LoopRefused(f"검증 재개 조건을 확인할 수 없음 · {exc}") from None
             return st
+
+    def _target_matches(self, st: LoopState, expected: str | None) -> bool:
+        """Re-read external inputs near the decision. The loop lock does not own the worktree."""
+        if not expected or not st.handoff_file or not is_run_id(st.orca_run):
+            return False
+        plan_path, _, repo = self._paths(st)
+        try:
+            handoff = read_worker_handoff(repo / st.handoff_file, st.task, st.round_id,
+                                          cross=bool(st.session.providers))
+            if not handoff or handoff.status is not HandoffStatus.DONE:
+                return False
+            plan = load_plan(plan_path)
+            task = next(t for t in plan.tasks if t.task_id == st.task)
+            _, current = verification_retry.fingerprints(st, handoff, plan, task, self._registry(st))
+            basis = code_basis(repo, self._exclude(st))
+            return current == expected and basis.head == handoff.head_sha and basis.dirty is False
+        except (HandoffInvalid, StopIteration, VerificationSetupError, CheckConfigError, OSError, ValueError):
+            return False
 
     def _verify(self, st: LoopState, *, retry_note: str | None = None) -> None:
         plan_path, results_path, repo = self._paths(st)
@@ -851,7 +873,7 @@ class Loop:
         task = next((t for t in plan.tasks if t.task_id == st.task), None)
         if task is None:
             raise LoopRefused("검증 대상 작업이 계획에 없음")
-        inputs = verification_retry.fingerprint(st, handoff, plan, task, registry)
+        inputs, target = verification_retry.fingerprints(st, handoff, plan, task, registry)
         retry_after = None
         if retry_note:
             previous = verification_retry.previous(st, self._runs, inputs)
@@ -874,6 +896,10 @@ class Loop:
                 raise
             self._human(st, Phase.BLOCKED, exc.message)
             return
+
+        def target_matches(head: str | None) -> bool:
+            return head == basis.head and self._target_matches(st, target)
+
         with claim:
             if retry_note:
                 st.verification_retry, st.message = None, None
@@ -881,7 +907,8 @@ class Loop:
             for check in task.checks:
                 try:
                     run = self.verify_fn(plan_path, results_path, st.task, check.check_id, repo=repo, claim=claim,
-                                         timeout=st.session.check_timeout_seconds(), **extra)
+                                         timeout=st.session.check_timeout_seconds(), target_matches=target_matches,
+                                         **extra)
                 except VerificationTimedOut as exc:
                     # The Worker already exited. Keep its verifying reservation while the
                     # loop waits for a person. Worker timeouts remain non-resumable.
@@ -899,6 +926,9 @@ class Loop:
                 except VerificationSetupError as exc:
                     self._human(st, Phase.BLOCKED, f"{check.check_id} 검증 준비 실패 · {exc.message}")
                     return
+                if run.result.git_head != basis.head:
+                    self._human(st, Phase.BLOCKED, "검증 결과의 HEAD가 구현 커밋과 다름")
+                    return
                 if run.result.outcome is Outcome.PASSED:
                     self._note(st, "check", f"{check.check_id} 통과 · {run.summary}")
                 else:
@@ -906,13 +936,26 @@ class Loop:
                     failures.append(f"{check.check_id} 실패 ({run.summary})\n{tail}")
         try:
             review = load_review(plan_path, results_path, repo, **extra)
+            if not self._target_matches(st, target):
+                if registry is not None:
+                    try:
+                        current = self._registry(st)
+                        context = check_context(current, plan, plan_path, results_path, repo)
+                    except CheckConfigError as exc:
+                        self._human(st, Phase.BLOCKED, exc.message)
+                        return
+                    if self._blocked_by_checks(st, task, current, context):
+                        return
+                self._human(st, Phase.BLOCKED, "검증 중 HEAD, 작업 트리, HANDOFF, 계획 또는 검증 입력이 바뀜")
+                return
             protected = review.task(st.task).protected
             if protected:
                 failures.append("보호 경로 변경: " + ", ".join(c.text() for c in protected))
             elif task.protected_paths and not review.code.changes.ok:
                 failures.append(f"보호 경로를 확인할 수 없음 ({review.code.changes.error})")
-        except VerificationSetupError as exc:
-            failures.append(f"변경 검토를 할 수 없음 ({exc.message})")
+        except (VerificationSetupError, StopIteration) as exc:
+            self._human(st, Phase.BLOCKED, f"변경 검토를 할 수 없음 ({exc})")
+            return
         if failures:
             if retry_note:
                 self._human(st, Phase.BLOCKED, "\n".join(failures), run="failed")
@@ -934,6 +977,10 @@ class Loop:
             st.phase = Phase.REVIEW_READY
             self._save(st, lambda: self._run_to(st, "succeeded", "검증 통과 · 독립 리뷰 필요", head_sha=basis.head))
             return
+        if review.progress.task(st.task).state is not TaskState.VERIFIED:
+            self._human(st, Phase.BLOCKED, "현재 코드에서 유효한 검증 결과를 확인할 수 없음")
+            return
+        st.verified_target = target
         self._human(st, Phase.APPROVAL_PENDING,
                     f"{st.task} 검증 통과 (HEAD {basis.head[:7]}) · Worker 요약: {handoff.summary} · "
                     "확인 후 loop approve", head_sha=basis.head)
@@ -1026,6 +1073,8 @@ class Loop:
             st = backend.read()
             if st.phase is not Phase.APPROVAL_PENDING:
                 raise LoopRefused(f"승인 대기 중인 작업이 없음 (현재 {st.phase.value})")
+            if not is_run_id(st.orca_run):
+                raise LoopRefused("Orca Run ID를 확인할 수 없어 승인하지 않음")
             if cross_review.stale(st):
                 self._stale(st)
                 raise LoopRefused("STALE · 재검증과 재승인 필요")
@@ -1054,6 +1103,8 @@ class Loop:
                 candidate = st.last_approval = st.candidate
                 self._runs.with_next_save(lambda: cross_review.approved(
                     self._runs, run.id, note, iso(self.now()), candidate, models_checked.strip()))
+            elif not self._target_matches(st, st.verified_target):
+                raise LoopRefused("검증한 HEAD, 작업 트리, HANDOFF, 계획 또는 검증 입력이 일치하지 않아 승인하지 않음")
             st.approved.append(st.task)
             st.event(iso(self.now()), "approved", note or "승인")
             st.clear_task()
