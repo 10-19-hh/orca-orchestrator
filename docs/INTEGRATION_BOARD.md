@@ -77,7 +77,7 @@
 [Roadmap §3](ROADMAP.md#3-integration-first-운영-원칙)에 따라 미통합 사유와 다음 행동을 적는다. 순서는 의존 관계 기준이며 각 항목은 별도 승인 대상이다.
 
 1. **사용자 결정 기록 (C-8, C-9, C-10): 완료 (2026-12-20, Decision Register D9~D11).** Roadmap Stage 매핑과 MERGE_ORDER를 결정에 맞췄다. 남은 정정: `README.md`의 전송 경로 문장(C-7).
-2. **루프 MVP 마무리 (2026-12-25부터 최우선, [D12](DECISION_REGISTER.md#d12--focus-on-verification-and-approval-decided-2026-12-25)):** M6 실제 인수 완주와 결과 기록, M6-2 구현, `d162b9f` 전체 회귀 기록. 순서와 완료 조건은 [Roadmap §3.1](ROADMAP.md#31-현재-우선순위-2026-12-25)을 따른다.
+2. **루프 MVP 마무리:** M6 실제 인수 실행 여부와 결과 기록, M6-2 구현, `d162b9f` 전체 회귀 기록.
 3. **macOS 체크아웃에서 가능한 대조:** Studio R4 Mac 증거 `private` 백업과 절전·복귀 실측, G3-R1 `a449dc18`↔`ee41aa42` 대조, `d162b9f` macOS 조합 회귀.
 4. **Graph G3-R2a Part 2 착수 판단:** G2-R3 독립 PASS로 선행 조건 하나가 충족됨. N-1 처리와 착수 승인은 사용자 결정.
 5. **Windows 체크아웃에서만 가능한 항목:** X1-A D4 표적 수정(C-1·C-2), G3-R2a Part 1 HANDOFF 확보, EX0-R1 부분 결과 대조, `AGENTS.md` 통합(C-6), Plan Bootstrap W4 결과 보존.
