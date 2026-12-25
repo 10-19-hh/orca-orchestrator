@@ -13,7 +13,7 @@ This local Python tool checks task dependencies and runs verification commands. 
 [Install](#getting-started) · [Try the offline demo](#demo-mode) · [Walk through a review](#workflow) · [Review logic](src/orca_orchestrator/tasks/review.py)
 
 > [!IMPORTANT]
-> **Early-stage development preview.** Worker dispatch is off everywhere except the supervised loop (`python -m orca_orchestrator.loop`, [docs/loop-m1.md](docs/loop-m1.md)), which sends one task at a time to a Claude Worker only after you record your subscription and billing checks, allow-list the worktree and approve the session. It has not yet been run against a real Orca. See [Limitations](#limitations).
+> **Development preview.** Only the [supervised loop](docs/mvp-acceptance.md) can dispatch Claude or Codex Workers. It requires an allowed worktree, billing confirmations and human session approval. Live M6 acceptance stopped during verification. See [progress and open checks](docs/mvp-acceptance-report.md).
 
 **English** · [한국어](README.ko.md)
 
@@ -59,7 +59,7 @@ Orca Orchestrator does not try to automate everything. It makes each step tracea
 
 **Orca integration** (read-only)
 
-- **Status adapter.** Every command talks to Orca through an allow-list runner that permits only `status --json` and `orchestration run-current --json`. `handoff --observe` additionally permits the read-only `worker-show`. The adapter's run-creation call, tested in an early experiment, cannot be reached from any command. It targets the Orca 1.4.264 CLI.
+- **Status adapter.** Read-only status commands talk to Orca through an allow-list runner that permits only `status --json` and `orchestration run-current --json`. `handoff --observe` additionally permits the read-only `worker-show`. The adapter's run-creation call, tested in an early experiment, cannot be reached from any command. It targets the Orca 1.4.264 CLI.
 - **Worker preflight.** `preflight` shows the provider, terminal binding, run, task and the exact `worker-start` command it *would* send. It also lists every blocking reason (approval, authentication, billing, policy, contract). It never sends anything.
 - **Worker lifecycle model.** Reads `worker-show` states and treats task settlement, process liveness and terminal release as separate facts. It is tested with a fake runner and fixtures modeled on one observed Claude run.
 - **`snapshot@1`.** `--once --json` prints the whole read-only state as one stable JSON document, for future GUIs ([contract](docs/snapshot-v1.md)).
@@ -176,7 +176,7 @@ flowchart LR
     adapter -->|"read-only CLI calls"| orca[["Orca CLI and Runtime"]]
 ```
 
-The dispatch gate is closed by default, and this build has no code path that sends `worker-start`.
+The diagram covers the read-only path. `preflight` and `WorkDispatcher` cannot send `worker-start`. The [supervised loop](docs/loop-m1.md) uses a separate session gate.
 
 ### Workspace topology (`main`, experimental)
 
@@ -359,27 +359,27 @@ Status as of 2026-12-01. *Implemented* means implemented on `main` and covered b
 | --- | --- | --- | --- |
 | Orchestration core (contract, flow, review, handoff) | Implemented | `main` | Local, sequential, one task per session |
 | Task dependency validation | Implemented | `main` | Duplicate IDs, unknown references, cycles |
-| Local verification | Implemented | `main` | Only the `unit-tests` check runs automatically |
+| Local verification | Implemented | `main` | Built-in `unit-tests` and project checks from an approved allowlist |
 | Evidence and approval flow | Implemented | `main` | Approval is always manual |
 | Read-only Orca status adapter | Implemented | `main` | Targets the Orca 1.4.264 CLI |
 | Snapshot contract (`snapshot@1`) | Implemented | `main` | Live Worker observation is `not_implemented` |
 | Orchestration graph (`orchestrator-graph@1`, G1) | Experimental | `main` | Read-only projection of core verdicts; independent review pending |
 | Pixel yard and detail console | Preview | `main` | Interactive use inside a real Orca tab not yet confirmed |
-| Claude worker integration | Blocked | `main` | Command builder and lifecycle model are tested with fakes. One separately approved experiment run was PARTIAL. No send path exists. |
-| Codex worker integration | Blocked | `main` | Command builder only; the Codex experiment (4-C) is on hold |
-| Usage and quota tracking | Planned | none | Always shown as unknown |
+| Claude Worker | Supervised | `main` | M6-1 implementation and recovery observed. Verification timed out. Step 0 experiment 4-B remains PARTIAL. |
+| Codex Worker | Supervised | `main` | Used in M2. Live M6 review is pending and experiment 4-C is on hold. |
+| Usage and quota tracking | Partial | `main` | SQLite loop sessions use recorded observations. Missing or expired readings are unknown. |
 | Workspace topology (`topology@1`) | Experimental | `main` | Feasibility audit result: partially feasible |
 | Living Workspace preview | Preview | `main` | Synthetic demo and read-only live polling; live acceptance not run |
 | Session lifecycle reliability (Phase 2.7-R / R2) | Blocked | `main`; fixes on `fix/studio-r2` | Last independent review: REMEDIATION REQUIRED. Fixes are unmerged and await independent re-review. |
 | Production pixel-art assets | Planned | none | Concept candidates are not approved |
 | React/PixiJS GUI | Planned | none | No frontend code yet |
-| PRD-driven orchestration MVP | Planned | none | PRD parsing, cross-review and end-to-end execution |
+| PRD-driven orchestration MVP | In progress | `main` | Supervised loop through M6-1, including cross-review. Live end-to-end acceptance is incomplete. |
 
 Neither the merge nor passing tests lift the BLOCKED gate. Only an independent re-review can.
 
 ## Roadmap
 
-There are two tracks. Order follows the project documents, and no dates are committed.
+The [current priority](docs/ROADMAP.md#31-현재-우선순위-2026-12-25) is safe recovery and supervised acceptance. The tracks below describe longer-term dependencies. New pixel yard features are deferred. Studio remains a separate decision.
 
 **Studio track**
 
@@ -391,10 +391,10 @@ There are two tracks. Order follows the project documents, and no dates are comm
 6. Interactive workspace GUI in React, TypeScript and PixiJS, with navigation and ambient behavior.
 7. Desktop packaging (Tauri is a candidate).
 
-**Orchestration track** ([PRD v0.4](docs/PRD.md))
+**Orchestration track** ([PRD v0.4.1](docs/PRD.md))
 
 - **Graph G1: independent review** of the read-only orchestration graph, before later graph work builds on it.
-- **Phase 2: real Worker validation.** Real Worker runs happen only after experiment 4-A passes and each run gets its own approval. That covers the remaining Claude checks and Codex 4-C, followed by the feasibility gate. This phase also adds a state store, reconciliation, idempotency and sequential execution.
+- **Phase 2: real Worker validation.** Outside the supervised loop, further Step 0 Worker trials require experiment 4-A to pass and separate approval for each run. That covers the remaining Claude checks and Codex 4-C, followed by the feasibility gate. This phase also adds a state store, reconciliation, idempotency and sequential execution.
 - **Phase 3: PRD-driven MVP.** Requirement IDs and a task graph from a PRD, evidence per requirement, independent cross-review and final approval, all end to end.
 - **Phase 4: evaluation.** Real usage observation, routing comparison, and cost, success-rate and intervention metrics.
 
@@ -424,7 +424,7 @@ Most project documents are in Korean.
 | Document | Contents |
 | --- | --- |
 | [README.ko.md](README.ko.md) | Detailed manual: every command with sample output, decision rules, exit codes |
-| [docs/PRD.md](docs/PRD.md) | Product requirements v0.4: target architecture (§02), feasibility gate (§07), roadmap (§08) |
+| [docs/PRD.md](docs/PRD.md) | Product requirements v0.4.1: target architecture (§02), feasibility gate (§07), roadmap (§08) |
 | [docs/orca_agent_orchestrator_PRD_v0.1.md](docs/orca_agent_orchestrator_PRD_v0.1.md) | Original PRD v0.1 |
 | [docs/loop-m1.md](docs/loop-m1.md) | Supervised automatic loop (MVP M1): setup, human points, dispatch gate |
 | [docs/snapshot-v1.md](docs/snapshot-v1.md) | `snapshot@1` JSON contract |
@@ -447,11 +447,11 @@ Phase 2.7 (experimental; review gate BLOCKED):
 
 ## Limitations
 
-- **Worker dispatch only in the supervised loop.** Outside `python -m orca_orchestrator.loop` the build cannot start Workers or send work; the loop itself is tested only with a scripted Orca so far. One separately approved Claude experiment run confirmed Worker start, completion and exit. In that run, subscription authentication was **unverified** and billing was **inconclusive**. The Codex experiment has not been run.
+- **Dispatch and billing.** The supervised loop has run real Workers. Its human billing confirmations do not establish the actual billing path. In the separate Claude 4-B experiment, subscription authentication remained unverified and billing was inconclusive. Codex 4-C is pending.
 - **Subscription authentication and billing are not guaranteed.** Real dispatch is meant to use only usage included in your subscription, after you sign in to the official CLI and turn off extra usage and auto-recharge. The tool never switches to API keys or buys credits. Whether automated task delivery through Orca complies with each plan's terms has not been confirmed from public sources.
-- **Narrow verification.** Only the `unit-tests` check runs automatically. You define the tasks and dependencies. There is no PRD parsing, no cross-model review and no merge integration yet.
-- **Usage is unknown.** Quota and usage are not integrated and are always shown as unknown.
-- **Version coverage.** Responses are parsed against the Orca 1.4.264 CLI. Other versions are labeled unverified.
+- **Verification scope.** Review the plan and its checks before use. Multi-provider sessions require a cross-review and human model confirmation. Final merge approval is separate.
+- **Recovery risk.** A [macOS test](docs/mvp-acceptance/macos-verification/VERIFICATION.md#6-finding) showed that a one-byte store could be reinitialized and a fake Worker started. Preserve suspect state and pause dispatch. [PR #20](https://github.com/10-19-hh/orca-orchestrator/pull/20) reports failures in the same store tests on Linux.
+- **Version coverage.** The adapter pins Orca 1.4.264 by default. CLI flags alone do not establish compatibility with 1.4.322.
 - **Terminal UI.** The console's colors, half-block alignment and mouse input have not yet been confirmed by hand inside a real Orca tab. The UI text is Korean only.
 - **Orchestration graph limits.** Not independently reviewed. It was checked on synthetic inputs; real user plans, Windows paths and large plans have not been tested. It does not read its input files atomically.
 - **Read-only topology limits.** Real session ends, identity after restart or reconnect, detailed work state, event streams and the link between Workers and sessions were not confirmed against Orca. Those fields stay `unknown` or `not_implemented`. Known defects: long runs accumulate session and seat records without a limit, replaced conversations can leave duplicate desks, and some sessions are shown in the wrong state or room. See the [finding matrix](https://github.com/10-19-hh/orca-orchestrator/blob/ebbeb6edf78c96f9b797e0a6505705e9e0174788/docs/studio-r2/FINDING_MATRIX.md).
