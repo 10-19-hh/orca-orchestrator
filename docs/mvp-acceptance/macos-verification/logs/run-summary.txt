@@ -1,0 +1,4 @@
+ci-plain rc=1 141s :: Ran 926 tests in 139.893s :: FAILED (failures=6, errors=16, skipped=68)
+ci-tui rc=1 220s :: Ran 926 tests in 219.169s :: FAILED (failures=6, errors=16, skipped=8)
+cs-tui rc=1 236s :: Ran 926 tests in 235.653s :: FAILED (failures=5, errors=16, skipped=10)
+DONE

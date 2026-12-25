@@ -1,0 +1,48 @@
+{
+ "python": "3.13.5",
+ "sqlite": "3.45.3",
+ "new_store_files": [
+  "store.db",
+  "store.db.writer.lock"
+ ],
+ "new_store_then_readonly": {
+  "result": "ok",
+  "user_version": 3,
+  "files_after": [
+   "store.db",
+   "store.db-shm",
+   "store.db-wal",
+   "store.db.writer.lock"
+  ]
+ },
+ "after_one_writer_open": [
+  "store.db",
+  "store.db.writer.lock"
+ ],
+ "readonly_after_writer": {
+  "result": "ok",
+  "user_version": 3,
+  "files_after": [
+   "store.db",
+   "store.db-shm",
+   "store.db-wal",
+   "store.db.writer.lock"
+  ]
+ },
+ "one_byte_store_writer": {
+  "result": "ok",
+  "user_version": 3,
+  "size_after": 4096
+ },
+ "5000_byte_store_writer": {
+  "result": "StoreError: cannot be read as a store (file is not a database); the file was left as it is"
+ },
+ "5000_bytes_kept": true,
+ "second_writer_same_path_after_rename": {
+  "result": "WriterLockedError: the store already has a writer (this process already has a writer open); lock file <scratch>/…"
+ },
+ "second_writer_files": [],
+ "after_first_closed": {
+  "result": "ok"
+ }
+}
