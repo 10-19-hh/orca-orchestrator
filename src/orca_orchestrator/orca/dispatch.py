@@ -42,9 +42,28 @@ AUTH_ENV_NAMES: dict[Provider, tuple[str, ...]] = {
         "CLAUDE_CODE_USE_VERTEX",
         "CLAUDE_CODE_USE_FOUNDRY",
         "ANTHROPIC_BASE_URL",
+        # Also treated as an alternate Claude sign-in or gateway by the Orca v1.4.322 source.
+        "ANTHROPIC_CUSTOM_HEADERS",
+        "AWS_BEARER_TOKEN_BEDROCK",
+        "CLAUDE_CODE_USE_MANTLE",
+        "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+        "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
     ),
-    Provider.CODEX: ("OPENAI_API_KEY", "CODEX_API_KEY"),
+    Provider.CODEX: (
+        "OPENAI_API_KEY",
+        "CODEX_API_KEY",
+        # Also treated as a Codex sign-in by the Orca v1.4.322 source.
+        "CODEX_ACCESS_TOKEN",
+        "OPENAI_FEDERATION_RULE_ID",
+        "OPENAI_IDENTITY_TOKEN_FILE",
+        "OPENAI_IDENTITY_TOKEN_SOURCE",
+        "OPENAI_SPIFFE_AUDIENCE",
+        "OPENAI_SPIFFE_ID",
+    ),
 }
+
+# Set in this process, these send every Orca CLI command to another computer. Names only.
+REMOTE_TARGET_ENV_NAMES = ("ORCA_ENVIRONMENT", "ORCA_PAIRING_CODE", "ORCA_REMOTE_PAIRING")
 
 # Actions this component must never take in response to a limit or failure.
 PROHIBITED_FALLBACKS = ("switch_to_api_key", "purchase_or_spend_extra_credits", "automatic_retry")
@@ -263,8 +282,22 @@ class DispatchGuard:
             block(code, f"{runtime_error.category}: {runtime_error}")
         elif runtime is None or not runtime.connected:
             block(Reason.RUNTIME_UNAVAILABLE, "Orca Runtime is not ready and connected.")
-        elif not runtime.version_pinned:
-            block(Reason.ORCA_VERSION_UNPINNED, f"Orca {runtime.app_version} is not a verified version.")
+        else:
+            if not runtime.version_pinned:
+                block(Reason.ORCA_VERSION_UNPINNED, f"Orca {runtime.app_version} is not a verified version.")
+            if not runtime.local:
+                block(
+                    Reason.RUNTIME_STATUS_INVALID,
+                    f"Orca target is {runtime.target_kind or 'not named'}, not this computer; "
+                    "a Worker could start on another host.",
+                )
+        env = os.environ if environ is None else environ
+        remote = [n for n in REMOTE_TARGET_ENV_NAMES if env.get(n)]
+        if remote:
+            block(
+                Reason.RUNTIME_STATUS_INVALID,
+                f"variables that send Orca commands to another host are set: {', '.join(remote)}.",
+            )
 
         phase, hold = self.limits.phase(request.provider, now)
         resume_after = None

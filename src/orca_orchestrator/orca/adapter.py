@@ -125,6 +125,12 @@ class RuntimeStatus:
     graph_state: str | None
 
     @property
+    def local(self) -> bool:
+        """The reply came from the Orca on this computer. An unnamed target is not assumed local."""
+
+        return self.target_kind == "local"
+
+    @property
     def connected(self) -> bool:
         return (
             self.runtime_reachable is True
@@ -180,7 +186,7 @@ class OrcaCliAdapter:
                 "status result has no runtime object", argv=self._last_argv
             )
         return RuntimeStatus(
-            target_kind=_opt(result, "targetKind", str, argv),
+            target_kind=_target_kind(result, argv),
             app_running=_opt(app, "running", bool, argv),
             runtime_state=_opt(runtime, "state", str, argv),
             runtime_reachable=_opt(runtime, "reachable", bool, argv),
@@ -332,6 +338,20 @@ class OrcaCliAdapter:
             )
         objective = result.get("objective")
         return RunRef(run_id=run_id, objective=objective if isinstance(objective, str) else None)
+
+
+def _target_kind(result: Mapping[str, Any], argv: tuple[str, ...]) -> str | None:
+    """Which Orca answered: ``local`` or ``environment`` (a remote server).
+
+    The v1.4.264 and v1.4.322 sources both send ``target.kind``; the recorded 1.4.264 reply has
+    ``targetKind``. Either is read. Replies naming two different targets are refused.
+    """
+
+    flat = _opt(result, "targetKind", str, argv)
+    nested = _opt(_optional_dict(result, "target", argv), "kind", str, argv)
+    if flat is not None and nested is not None and flat != nested:
+        raise InvalidResponseError("status names two different targets", argv=argv)
+    return nested if nested is not None else flat
 
 
 def _parse_json_object(text: str) -> dict[str, Any] | None:

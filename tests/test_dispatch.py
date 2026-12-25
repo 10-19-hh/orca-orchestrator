@@ -105,7 +105,10 @@ class SafetyReasonTest(unittest.TestCase):
 
     def test_observe_auth_environment_reports_set_unset(self):
         obs = observe_auth_environment(Provider.CODEX, {"OPENAI_API_KEY": "v"})
-        self.assertEqual(obs, {"OPENAI_API_KEY": "SET", "CODEX_API_KEY": "UNSET"})
+        self.assertEqual(obs, {"OPENAI_API_KEY": "SET", "CODEX_API_KEY": "UNSET", "CODEX_ACCESS_TOKEN": "UNSET",
+                               "OPENAI_FEDERATION_RULE_ID": "UNSET", "OPENAI_IDENTITY_TOKEN_FILE": "UNSET",
+                               "OPENAI_IDENTITY_TOKEN_SOURCE": "UNSET", "OPENAI_SPIFFE_AUDIENCE": "UNSET",
+                               "OPENAI_SPIFFE_ID": "UNSET"})
 
     def test_retry_is_not_sent_automatically(self):
         d, _ = dispatcher(policy=FULL_POLICY)
