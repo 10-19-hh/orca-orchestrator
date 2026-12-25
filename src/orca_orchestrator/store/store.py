@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import stat
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -41,6 +42,7 @@ from .lock import WriterLock, lock_path_for
 from .schema import MIGRATIONS, REBUILDS, SCHEMA_VERSION
 
 DEFAULT_BUSY_TIMEOUT_MS = 5000
+_SQLITE_HEADER_BYTES = 100
 
 _WRITE_ACTIONS = frozenset(
     getattr(sqlite3, name)
@@ -208,9 +210,23 @@ class Store:
             raise StoreIdentityError(f"{self.path}: the path names another file than the one this writer opened")
 
     def _connect(self) -> None:
+        # SQLite's Unix VFS can report a one-byte file as empty. Check the OS size
+        # before connecting, under the writer lock for writes. Only a missing path
+        # may start a new store; even zero bytes can be a truncated run history.
+        try:
+            info = self.path.stat()
+        except FileNotFoundError:
+            if self.readonly:
+                raise StoreError(f"{self.path}: no store to open read-only") from None
+        except OSError as exc:
+            raise StoreError(f"{self.path}: cannot inspect the store ({type(exc).__name__})") from exc
+        else:
+            if not stat.S_ISREG(info.st_mode):
+                raise StoreError(f"{self.path}: not a regular store file")
+            if info.st_size < _SQLITE_HEADER_BYTES:
+                raise StoreError(f"{self.path}: truncated SQLite header ({info.st_size} bytes); refusing to open")
+
         if self.readonly:
-            if not self.path.is_file():
-                raise StoreError(f"{self.path}: no store to open read-only")
             target, uri = self.path.as_uri() + "?mode=ro", True
         else:
             target, uri = str(self.path), False

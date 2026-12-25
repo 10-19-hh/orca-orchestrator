@@ -252,13 +252,48 @@ class DispatchRecordingTest(StoreTestCase):
     def test_corrupt_record_is_not_replaced(self):
         self.claim(self.runs).close()
         self.store.close()
-        for corrupt in (b"{", b"\xff" * 5000):
-            with self.subTest(corrupt=corrupt[:1]):
+        for corrupt in (b"{", b"", b"\x00", b"SQLite format 3\x00" + bytes(83), b"\xff" * 5000):
+            with self.subTest(size=len(corrupt), prefix=corrupt[:1]):
+                sender = FakeSend(READY)
                 self.db.write_bytes(corrupt)
                 with self.assertRaises(StoreError):
-                    send_run(self.db, self.sender)
+                    send_run(self.db, sender)
                 self.assertEqual(self.db.read_bytes(), corrupt)
-                self.assertEqual(self.sender.sent, [])
+                self.assertEqual(sender.sent, [])
+
+    def test_truncated_store_is_refused_before_sqlite_and_can_be_restored(self):
+        self.claim(self.runs).close()
+        self.store.close()
+        original = self.db.read_bytes()
+        for size in (0, 1, 2, 99):
+            self.db.write_bytes(original[:size])
+            for readonly in (False, True):
+                with self.subTest(size=size, readonly=readonly), mock.patch.object(
+                    sqlite3, "connect", side_effect=AssertionError("truncated store reached SQLite")
+                ):
+                    with self.assertRaises(StoreError):
+                        open_store(self.db, readonly=readonly)
+                    self.assertEqual(self.db.read_bytes(), original[:size])
+
+        # A rejected writer must give back its lock. Restoring the original keeps the claim.
+        self.db.write_bytes(original)
+        with open_store(self.db) as store:
+            self.assertEqual(store.migrations_applied, ())
+            self.assertEqual(store.query("SELECT count(*) FROM runs")[0][0], 1)
+
+    def test_truncation_during_writer_lock_acquisition_blocks_dispatch(self):
+        self.store.close()
+        acquire = store_module.WriterLock.acquire
+
+        def truncate_then_lock(lock):
+            self.db.write_bytes(b"")
+            acquire(lock)
+
+        with mock.patch.object(store_module.WriterLock, "acquire", truncate_then_lock):
+            with self.assertRaises(StoreError):
+                send_run(self.db, self.sender)
+        self.assertEqual(self.db.read_bytes(), b"")
+        self.assertEqual(self.sender.sent, [])
 
     def test_missing_attempt_is_not_recreated_by_start(self):
         claim = self.claim(self.runs)
