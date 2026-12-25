@@ -1,10 +1,10 @@
 # PRD-driven Agent Orchestrator
 
-Orca 기반 멀티 에이전트 자율 개발 시스템  |  제품 기획서 v0.3 (2026-12-12 정합화 보완)  |  원본 2026.11.28
+Orca 기반 멀티 에이전트 자율 개발 시스템  |  제품 기획서 v0.4 (2026-12-25 Orca 기능 분담 반영)  |  원본 2026.11.28
 
 상태 · 제품 연동 개발 착수 · 실제 Worker 호출 승인 보류 (`Worker Dispatch Gate CLOSED`)
 
-> **권위 문서 정합화 (2026-12-12):** 본 PRD는 제품 목표·사용자 가치·기능/비기능 요구사항(`FR-01`–`FR-11`, `NFR-01`–`NFR-06`, `YARD-01`–`YARD-06`)과 기존 이력을 보존한다. D1~D8 공식 의사결정과 승인 상태는 [Decision Register](DECISION_REGISTER.md), 기존 Phase와 Stage A/B/C 매핑·종료 기준·Integration First 원칙은 [Roadmap](ROADMAP.md), 최신 후보 SHA·검증·Blocker 현황은 [Integration Board](INTEGRATION_BOARD.md)에서 관리한다.
+> **권위 문서 정합화 (2026-12-12):** 본 PRD는 제품 목표·사용자 가치·기능/비기능 요구사항(`FR-01`–`FR-11`, `NFR-01`–`NFR-06`, `YARD-01`–`YARD-06`)과 기존 이력을 보존한다. D1~D12 공식 의사결정과 승인 상태는 [Decision Register](DECISION_REGISTER.md), 기존 Phase와 Stage A/B/C 매핑·종료 기준·Integration First 원칙은 [Roadmap](ROADMAP.md), 최신 후보 SHA·검증·Blocker 현황은 [Integration Board](INTEGRATION_BOARD.md)에서 관리한다.
 
 [PRD v0.1](orca_agent_orchestrator_PRD_v0.1.md)
 
@@ -104,6 +104,32 @@ P0는 핵심 MVP, P1은 안정화 이후 확장이다. 아래 인수 조건은 �
 | FR-10 / P0 | 독립 교차 리뷰 | 실행 모델과 다른 모델의 리뷰를 기록한다. 불가 시 대기 또는 사용자 승인. |
 | FR-11 / P1 | 라우팅 평가 | 실행 이력과 관측 사용량 차이로 정책을 평가한다. 예측은 후속 단계. |
 
+### Orca 제공 기능과의 분담 (2026-12-25)
+
+Orca가 업데이트되면서 실행 계층의 기능이 이 PRD의 일부 요구사항과 겹치게 됐다. 자체 개발은 Orca가 제공하지 않는 검증·추적·승인·교차 리뷰에 집중한다([Decision Register D12](DECISION_REGISTER.md#d12--focus-on-verification-and-approval-decided-2026-12-25)). 위 요구사항의 ID와 인수 조건, 우선순위(P0/P1)는 바꾸지 않는다.
+
+"Orca 제공 범위"는 2026-12-25에 Orca 공식 문서와 변경 내역(1.4.322까지, 개별 릴리스 노트는 일부만)을 읽어 정리했으며 **실행해서 확인하지 않았다.** "없음"은 문서에서 찾지 못했다는 뜻이다.
+
+| 요구사항 | Orca 제공 범위 | 자체 개발 방침 |
+| --- | --- | --- |
+| FR-01 | 일부: 작업 설명과 의존성. 요구사항 ID·수락 기준은 없음 | 유지 |
+| FR-02 | 제공: Worker 시작·조회·중지, 모델 지정 | Adapter를 얇게 유지. 모델 지정 인자는 실제 인수 뒤 추가 검토 |
+| FR-03 | 일부: 사용량 자동 수집과 리셋 시각 표시. 조회용 CLI는 문서에 없음 | 기록과 `UNKNOWN` 판정만 유지. 사용량 화면은 만들지 않음 |
+| FR-04 | 일부: 같은 Provider의 계정 자동 전환(선택 설정), 리셋 후 채팅 자동 재개 | 전송 전 확인과 기존 Provider 배정 유지. 확장하지 않음 |
+| FR-05 | 일부: worktree 격리와 완료 보고. 기준 커밋·테스트 결과는 필수가 아님 | 인계 기록 유지 |
+| **FR-06** | 없음: Worker가 성공 여부를 스스로 보고 | **핵심** (NFR-06 포함) |
+| **FR-07** | 없음 | **핵심** |
+| **FR-08** | 일부: 결정 대기, 권한 확인, GitHub PR 승인 | **핵심**: 검증한 커밋에 묶인 승인 |
+| FR-09 | 대부분 제공: 종료 불명 구분, 재시도, 반복 실패 차단 | 기존 기능과 안전 조건 유지. 확장하지 않음 |
+| **FR-10** | 일부: 다른 에이전트에 리뷰를 맡길 수 있으나 강제하지 않음 | **핵심** |
+| FR-11 | 일부: 모델별 추정 비용 | 보류 (P1) |
+| YARD-01~06 | 같은 기능은 없음. 사이드바·에이전트 피드·모바일에서 상태 확인 가능 | 기존 기능 유지, 추가 개발 중단 |
+
+- "확장하지 않음"과 "추가 개발 중단"은 새 기능을 만들지 않는다는 뜻이다. 이미 있는 기능은 지우지 않으며 결함 수정은 계속한다.
+- Orca가 비슷한 기능을 제공해도 우리 안전 조건을 대신하지 않는다. 과금 확인(NFR-01), 중복 전송 차단(NFR-03), 사람의 세션 승인은 그대로 적용한다.
+- Orca의 orchestration은 실험 기능이다. 명령이 바뀔 수 있으므로 버전 고정과 계약 테스트(NFR-05)를 유지한다. 모델을 지정해도 실제로 실행된 모델을 증명하지는 않으므로 교차 리뷰의 사람 확인도 유지한다.
+- 근거 문서: [orchestration](https://orca.dev/docs/cli/orchestration), [사용량](https://orca.dev/docs/agents/usage-tracking), [설정](https://orca.dev/docs/settings), [worktree](https://orca.dev/docs/model/worktrees), [PR 리뷰](https://orca.dev/docs/review/github), [에이전트 피드](https://orca.dev/docs/activity), [변경 내역](https://orca.dev/changelog).
+
 ### 권한 모델
 
 작업자는 지정 Worktree 및 작업 계약 범위에서만 수정하도록 제한한다. 허용 명령·보호 파일·네트워크 및 Git 쓰기 권한은 실행 환경에서 강제 가능한 범위를 검증하며, 강제가 불가능한 기능은 기본 비활성화한다.
@@ -193,7 +219,7 @@ Step 0의 실행 계약, 보고서, 기능별 판정과 원본 증거는 로컬 
 | 단계 | 범위 | 완료 기준 |
 | --- | --- | --- |
 | Phase 1 | 제품용 Orca 연동과 로컬 검증 | `COORDINATOR` 명령 구성·응답 파싱·바인딩·오류·중복 방지·전송 게이트·한도 대기를 가짜 실행기로 검증한다. 현재 어댑터, 차단 게이트, 읽기 전용 상태 화면, 작업 계약과 상태 판정, 단위 테스트 로컬 검증과 결과 기록, 다음 작업 선택·순차 검증·중단·재개를 하는 로컬 검증 흐름, 현재 코드 기준 검증·보호 경로·변경 연결을 확인하는 변경 검토와 사용자 최종 승인 기록, 작업별 실행 기록·인수인계와 중단 후 재개 판단·중복 실행 방지, 설치 버전 기준 Worker 명령 구성·응답 해석과 실행 없는 전송 전 점검, Worker 실행 ID·상태의 실행 기록 연결(가짜 실행기로 검증)을 구현했다. PRD v0.2와 실제로 확인한 로컬 시작·테스트 방법을 담은 공개용 README를 완료 조건에 포함한다. Phase 1 확장으로 Orca 터미널 안의 대화형 TUI를 추가했다([터미널 TUI 확장](#터미널-tui-확장-phase-1-확장)). |
-| Phase 1-Yard | 픽셀 마당 TUI (MVP 구현 · 실제 Orca 터미널 확인 전) | YARD-01~06과 상태·요청·접근성 인수 조건을 검증한다. 기존 상세 콘솔과 Worker 전송 차단을 유지한다. 헤드리스·가상 터미널 검증 범위는 [구현 현황](#구현-현황-2026-11-28)에 기록했다. |
+| Phase 1-Yard | 픽셀 마당 TUI (MVP 구현 · 실제 Orca 터미널 확인 전) | YARD-01~06과 상태·요청·접근성 인수 조건을 검증한다. 기존 상세 콘솔과 Worker 전송 차단을 유지한다. 헤드리스·가상 터미널 검증 범위는 [구현 현황](#구현-현황-2026-11-28)에 기록했다. 2026-12-25부터 추가 개발을 중단하고 결함 수정만 한다(D12). |
 | Phase 2 | 후속 실호출 검증 및 Orchestration Core | 4-A 통과와 별도 승인 후 Claude 4-B의 미확인 범위와 Codex 4-C를 검증하고 Gate를 판정한다. 상태 저장, reconcile, idempotency, 순차 실행 및 검증 게이트를 구현한다. |
 | Phase 3 | PRD-driven MVP | 요구사항 ID·작업 DAG, 요구사항별 증거, 교차 리뷰, 최종 승인까지 end-to-end로 확인한다. |
 | Phase 4 | 최적화 및 평가 | 실제 사용량 관측, 라우팅 비교, 비용·성공률·개입 횟수를 평가한다. |
@@ -443,6 +469,8 @@ https://github.com/surlymochan/swrm
 제품 연동과 로컬 검증을 이어간다. 다음 실제 Worker 호출 직전에 4-A의 남은 근거(Claude 구독 인증과 과금 배제 포함)를 확보하고 사용자에게 해당 실행을 승인받는다. 실호출 검증 이후 Gate 결과로 Orca 채택과 후속 개발 범위를 확정한다.
 
 > **2026-12-12 정합화 보완:** D1~D8 공식 결정(D4 정제 대안 B 정책 확정 포함)·미해결 과제(`X1-A` `IND-01`/`IND-04`/`IND-05` 구현·재검수, `YARD-01 R2` Preflight 대조, `D6` 공개 계약·Graph 통합, `G2-R3` 독립 인수, `Studio R4` Mac 증거 대조, `EX0` Gate H 등) 및 Integration First 기준의 다음 승인 안건은 [Decision Register](DECISION_REGISTER.md)와 [Integration Board](INTEGRATION_BOARD.md)에서 추적한다. `Worker Dispatch Gate CLOSED`, `NFR-01` 구독 전용 기본, `EX0 Gate H` 무변경은 그대로 유지한다.
+
+> **2026-12-25 우선순위:** 다음 순서는 핵심 요구사항(FR-06·FR-07·FR-08·FR-10)의 실제 인수다. 순서와 완료 조건은 [Roadmap §3.1](ROADMAP.md#31-현재-우선순위-2026-12-25)을 따른다.
 
 ### Orca Studio 체크포인트 (2026-11-29)
 

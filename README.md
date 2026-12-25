@@ -391,7 +391,7 @@ There are two tracks. Order follows the project documents, and no dates are comm
 6. Interactive workspace GUI in React, TypeScript and PixiJS, with navigation and ambient behavior.
 7. Desktop packaging (Tauri is a candidate).
 
-**Orchestration track** ([PRD v0.3](docs/PRD.md))
+**Orchestration track** ([PRD v0.4](docs/PRD.md))
 
 - **Graph G1: independent review** of the read-only orchestration graph, before later graph work builds on it.
 - **Phase 2: real Worker validation.** Real Worker runs happen only after experiment 4-A passes and each run gets its own approval. That covers the remaining Claude checks and Codex 4-C, followed by the feasibility gate. This phase also adds a state store, reconciliation, idempotency and sequential execution.
@@ -424,7 +424,7 @@ Most project documents are in Korean.
 | Document | Contents |
 | --- | --- |
 | [README.ko.md](README.ko.md) | Detailed manual: every command with sample output, decision rules, exit codes |
-| [docs/PRD.md](docs/PRD.md) | Product requirements v0.3: target architecture (§02), feasibility gate (§07), roadmap (§08) |
+| [docs/PRD.md](docs/PRD.md) | Product requirements v0.4: target architecture (§02), feasibility gate (§07), roadmap (§08) |
 | [docs/orca_agent_orchestrator_PRD_v0.1.md](docs/orca_agent_orchestrator_PRD_v0.1.md) | Original PRD v0.1 |
 | [docs/loop-m1.md](docs/loop-m1.md) | Supervised automatic loop (MVP M1): setup, human points, dispatch gate |
 | [docs/snapshot-v1.md](docs/snapshot-v1.md) | `snapshot@1` JSON contract |

@@ -12,7 +12,7 @@
 | 기존 Phase / 트랙 | 기존 목표 요약 ([PRD §08](PRD.md#08--구현-로드맵-및-평가) 및 설계 트랙) | 매핑 Stage | 현재 기준 상태 |
 |---|---|---|---|
 | **Step 0** (`Exp 1, 2, 4-A/B/C`, Feasibility Gate) | 비과금 제어 확인, 구독 인증·과금 배제, 최소 Worker 실측 | **Stage C 선행 Gate** (상시 경계) | `BLOCKED` (`4-A CONDITIONAL`, `4-B PARTIAL`, `4-C 보류`, Gate `CLOSED`; 감독 모드 루프 게이트는 별개 경로로 공식화했고 Step 0 판정은 그대로다 — [Decision Register D9](DECISION_REGISTER.md#d9--supervised-loop-gate-decided-2026-12-20--integrated-in-main)) |
-| **Phase 1 & Phase 1-Yard** | Orca 읽기 전용 어댑터, 작업 계약·로컬 검증·흐름·변경 검토·승인·인계, Textual TUI·픽셀 마당, `snapshot@1` | **Stage A 기반 (`main` `d162b9f9`)** | `INTEGRATED` (단, 실제 Orca 터미널 TUI 수동 조작은 `NOT RUN`) |
+| **Phase 1 & Phase 1-Yard** | Orca 읽기 전용 어댑터, 작업 계약·로컬 검증·흐름·변경 검토·승인·인계, Textual TUI·픽셀 마당, `snapshot@1` | **Stage A 기반 (`main` `d162b9f9`)** | `INTEGRATED` (단, 실제 Orca 터미널 TUI 수동 조작은 `NOT RUN`) · 픽셀 마당 추가 개발 `DEFERRED` ([D12](DECISION_REGISTER.md#d12--focus-on-verification-and-approval-decided-2026-12-25)) |
 | **YARD-01 R2 (`fix/yard-resize-r2`)** | Phase 1-Yard 말풍선 리사이즈 폭·위치 결함 수정 (`YARD-01`) | **Stage A 통합 후보** (Studio R4 미포함, 0B) | `INTEGRATED` (`main` `76b4b5f6`, 사후 승인 [D10](DECISION_REGISTER.md#d10--post-hoc-approval-of-direct-main-merges-decided-2026-12-20)) · `INDEPENDENTLY ACCEPTED` (Windows headless 한정, `8489f75d` / 검수 `5513d221`, 실제 터미널·macOS/Linux `NOT RUN`) |
 | **Phase 2.7 / Studio R2–R4** | `topology@1`/`@2` 읽기 전용 관측, Studio Preview | **Stage A 통합 후보** (`YARD-01 R2` 미포함) | `AUTHOR VERIFIED` (`de16fb0f`) · macOS 플랫폼 검증 `BLOCKED` (절전·복귀 실측 대기, Mac 증거 `0e3a2f9e` SHA 정정 — [Board C-4](INTEGRATION_BOARD.md#2-미해결-충돌-및-의사결정인수-대기-항목)) · 최종화 독립 인수·Linux 대기 |
 | **Graph Foundation (G1 / G2-R1~R3)** | `orchestrator-graph@1` 읽기 전용 투영 및 의미·결합 검증기 | **Stage A 통합 후보** (`G1`은 `main` 통합) | `G1 INTEGRATED` / `G2-R3 INDEPENDENTLY ACCEPTED` (`33f6e75a`, 검수 `dddef2ec`, Windows·Graph 계약 한정, `main` 미통합) |
@@ -20,7 +20,7 @@
 | **D6 Multi-Check & Plan Bootstrap** | 프로젝트 allowlist 기반 복수 검증·보수적 Scoped/Global Digest, 최소 계획 초안 생성 | **Stage A 필수 범위** | D6 `INTEGRATED` (`main` `b5a6f28c`, 루프 M2-2-1 경유, 사후 승인 D10) · Windows 일부 실측 확인 (`6173b243`, `REAPPROVE`·프로세스 귀속·GUI·POSIX·독립 검수 `NOT RUN`, 계약/Graph Blocker 유지) · Plan Bootstrap `INTEGRATED` (`main` `b6508c83`, 사후 승인 D10, 최종 `d46479a7`, macOS 플랫폼 인수 PASS, Linux `NOT RUN`, Windows W4 결과 미보존) |
 | **GUI Foundation / G3-R1 / G3-R2a / G3-R2b** | Walnut Pixel Studio + Goal-Anchored Graph-First 3탭 GUI + 정식 Graph Adapter + `ADR-005` Local Read Bridge | **Stage A 필수 범위** | `G3-R2a Part 1 IMPLEMENTED` (`25ed2833`, 공식 HANDOFF 미확보 · 독립 인수 `NOT RUN`) · `Part 2`/`R2b` `BLOCKED` |
 | **Phase 2 (Core 저장소) / EX0 · EX1 · E1** | SQLite 권위 실행 저장소, 불변 Evidence Ledger, Artifact/Candidate identity, 멱등 command receipt | **Stage B 핵심 기반** | `EX0-R1 BLOCKED` (Gate H FAIL, `9b02eade`) · `EX1-P0`/`E0` `PROPOSED` |
-| **감독 모드 루프 MVP (M1–M6-1)** | 감독 모드 루프(지시 → 구현 → HANDOFF → 검증 → 승인), SQLite store, 사용량 스케줄링, 다중 Provider 배정, 교차 리뷰 ([loop-m1](loop-m1.md), [MVP 인수 절차](mvp-acceptance.md)) | **Stage A 보조 도구 (Dogfooding)** · M4-3 다중 Provider·M5 교차 리뷰는 Stage C의 감독 모드 한정 선행 구현 · store는 루프 전용 비권위 ([D9](DECISION_REGISTER.md#d9--supervised-loop-gate-decided-2026-12-20--integrated-in-main), [D11](DECISION_REGISTER.md#d11--loop-sqlite-store-boundary--m4-3m5-stage-decided-2026-12-20)) | `INTEGRATED` (`main` `d162b9f9`, 직접 병합분은 사후 승인 D10) · `AUTHOR VERIFIED` (Windows, 가짜 Worker) · 독립 인수·M6 실제 인수 `NOT RUN` |
+| **감독 모드 루프 MVP (M1–M6-1)** | 감독 모드 루프(지시 → 구현 → HANDOFF → 검증 → 승인), SQLite store, 사용량 스케줄링, 다중 Provider 배정, 교차 리뷰 ([loop-m1](loop-m1.md), [MVP 인수 절차](mvp-acceptance.md)) | **Stage A 보조 도구 (Dogfooding)** · M4-3 다중 Provider·M5 교차 리뷰는 Stage C의 감독 모드 한정 선행 구현 · store는 루프 전용 비권위 ([D9](DECISION_REGISTER.md#d9--supervised-loop-gate-decided-2026-12-20--integrated-in-main), [D11](DECISION_REGISTER.md#d11--loop-sqlite-store-boundary--m4-3m5-stage-decided-2026-12-20)) | `INTEGRATED` (`main` `d162b9f9`, 직접 병합분은 사후 승인 D10) · `AUTHOR VERIFIED` (Windows, 가짜 Worker) · 독립 인수 `NOT RUN` · M6 실제 인수 미완주 (M6-1 구현 뒤 검증 시간 초과로 중단, PR #15) · **현재 최우선** ([§3.1](#31-현재-우선순위-2026-12-25)) |
 | **Phase 3 & Phase 4 / `X1-B` / Multi-Provider** | 실제 Worker Dispatch, Goal Decomposition, Context Routing, Verified Binding, 정밀 Change Impact, Early Cutoff, Replanning, 모델별 Routing 평가 | **Stage C 장기 목표** | `BLOCKED` / `DEFERRED` (`Worker Dispatch Gate CLOSED`; 루프 M4-3·M5는 감독 모드 한정 선행 구현으로 Stage C 충족 아님 — D11) |
 
 ---
@@ -80,6 +80,21 @@
 - **통합 흐름 목표:** 주 1회 이상 승인된 후보의 `main` 통합을 개발 흐름 목표로 삼는다. **이 목표는 안전성 Gate가 아니며**, 인수 실패·미승인 후보(`HOLD` 포함)를 목표 달성을 위해 병합하지 않는다. 승인 후보가 없으면 미통합 사유와 다음 해소 행동을 [Integration Board](INTEGRATION_BOARD.md)에 기록한다.
 - **제한적 선행 통합 (`DECIDED`):** 문서 정합화(0A)와 YARD-01 R2(0B)의 로컬 누적·검증만 승인됐다. main 병합은 별도 승인 대상이다. X1-A 안전성 인수 후 Graph 실행 기록 결합과 D6 통합을 진행한다. Studio R4 선행 여부는 독립·플랫폼 인수 후 별도 결정한다.
   - **2026-12-20 사후 승인 (`DECIDED`, [D10](DECISION_REGISTER.md#d10--post-hoc-approval-of-direct-main-merges-decided-2026-12-20)):** `main`에는 0A·0B 외에 Plan Bootstrap(`b6508c83`)·D6(`b5a6f28c`)·감독 모드 루프 MVP가 들어 있다. PR 없이 반영된 9건을 묶음별로 사후 승인했고 남은 인수 조건은 유지한다. D6는 X1-A 안전성 인수 전에 통합됐으며, Stage A 종료 조건 1은 남은 후보의 순서로 판정한다. [MERGE_ORDER](integration/preflight/MERGE_ORDER.md)는 전제가 바뀐 행만 고쳤다.
+
+### 3.1 현재 우선순위 (2026-12-25)
+
+[Decision Register D12](DECISION_REGISTER.md#d12--focus-on-verification-and-approval-decided-2026-12-25)에 따라 Orca가 제공하지 않는 핵심 요구사항 FR-06(NFR-06 포함)·FR-07·FR-08·FR-10의 실제 인수를 먼저 끝낸다. 기능별 분담은 [PRD §04](PRD.md#orca-제공-기능과의-분담-2026-12-25)에 있다.
+
+| 순서 | 할 일 | 완료 조건 |
+|---|---|---|
+| 1 | 검증 제한 시간 개선 | Windows 전체 회귀(560~572초)가 제한 600초에 걸려 루프가 `reconcile`로 멈추지 않는다. 검증만 시간 초과됐을 때 구현부터 다시 보내는 동작도 함께 검토한다 |
+| 2 | 인수 환경 준비 | 사용할 Orca 버전을 정해 `loop allow --orca-version`으로 허용하고, `worker-start`·`worker-show` 응답이 어댑터와 맞는지 확인한다. 인수 문서에 루프 프로세스에서 `OPENAI_API_KEY`를 빼는 단계를 넣는다. Orca의 계정 자동 전환은 끈다 |
+| 3 | M6 실제 인수 완주 | 사용자가 승인한 세션에서 실제 Codex 교차 리뷰, 사람 승인, M6-2(`loop status --json --summary`)까지 마치고 `done`에 도달한다 |
+| 4 | 인수 보고 | FR-06·07·08·10별 증거와 남은 한계를 `docs/mvp-acceptance-report.md`에 기록한다. Review r1 수정분의 재리뷰 결과를 포함한다 |
+
+**추가 개발 중단 (`DEFERRED`):** 픽셀 마당(YARD), 자체 사용량 화면(FR-03), 복구 기능 확장(FR-09). 기존 기능과 결함 수정은 유지하며, 인수 보고 뒤에 재개 여부를 다시 정한다.
+
+**이번에 바꾸지 않은 것:** Stage A/B/C의 필수 범위와 종료 조건, 감독 모드 게이트(D9), Step 0 판정. GUI(`G3-R2a`·`G3-R2b`), X1-A JSON 트랙(Board C-1), `EX0`/`EX1`의 지속 여부는 이 결정에 포함되지 않으며 별도 사용자 결정이 필요하다. 이 항목들이 남아 있는 §4 Critical Path도 그대로 둔다.
 
 ---
 

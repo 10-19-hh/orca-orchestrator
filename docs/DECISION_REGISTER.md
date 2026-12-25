@@ -52,7 +52,7 @@ Orca의 장기 제품 방향은 단순한 Multi-Agent Terminal Manager 또는 Ag
 
 ---
 
-## 3. D1~D11 공식 의사결정 대장
+## 3. D1~D12 공식 의사결정 대장
 
 ### D1 — Goal-Anchored Graph-First (`DECIDED` · 일부 `IMPLEMENTED` in `G3-R2a Part 1`)
 - **결정:** 제품의 기본 진입점을 `Goal-Anchored Graph-First`로 채택한다.
@@ -210,6 +210,13 @@ GUI 통합은 아래 4단계로 엄격히 분리하며 각 단계는 별도 승�
 - **Roadmap 매핑:** 감독 모드 루프 MVP는 "Stage A 보조 도구(Dogfooding)"이며, M4-3·M5는 위의 Stage C 선행 구현이다.
 - **근거:** 사용자 결정 2026-12-20, [C-10 선택지](integration/C8_C10_OPTIONS.md#c-10--루프-sqlite-storem3다중-providerm4-3교차-리뷰m5-vs-roadmap-stage-bc).
 
+### D12 — Focus on Verification and Approval (`DECIDED` 2026-12-25)
+- **결정:** 자체 개발은 Orca가 제공하지 않는 FR-06(NFR-06 포함)·FR-07·FR-08·FR-10에 집중하고, 이 네 요구사항의 실제 인수를 먼저 끝낸다. 순서는 [Roadmap §3.1](ROADMAP.md#31-현재-우선순위-2026-12-25)을 따른다.
+- **추가 개발 중단 (`DEFERRED`):** 픽셀 마당(YARD), 자체 사용량 화면(FR-03), 복구 기능 확장(FR-09). 기존 기능은 지우지 않고 결함 수정은 계속한다. 인수 보고 뒤에 재개 여부를 다시 정한다.
+- **바꾸지 않는 것:** 요구사항 ID와 인수 조건, D9 감독 모드 게이트, Step 0 판정, `NFR-01`, Stage A/B/C 종료 조건. GUI(D1~D3), X1-A JSON 트랙(Board C-1), `EX0`/`EX1`(D5)의 지속 여부는 이 결정에 포함되지 않는다.
+- **근거의 한계:** Orca 기능은 공식 문서와 변경 내역(1.4.322까지, 개별 릴리스 노트는 일부만)으로만 확인했고 실행해 보지 않았다. 요구사항별 비교는 [PRD §04](PRD.md#orca-제공-기능과의-분담-2026-12-25)에 있다. Orca가 검증이나 교차 리뷰를 강제하는 기능을 내놓으면 이 결정을 다시 검토한다.
+- **근거:** 사용자 결정 2026-12-25 (기능 비교와 수정 방향에 동의).
+
 ---
 
 ## 4. 선행 아키텍처 결정 참조 (CR-001~005 · ADR-001~006)
@@ -234,3 +241,4 @@ GUI 통합은 아래 4단계로 엄격히 분리하며 각 단계는 별도 승�
 | 2026-12-12 | D4 정제 대안 B 제품 정책 확정(`DECIDED`, 구현 완료와 구분), `X1-A` Windows 독립 재검수(`REMEDIATION REQUIRED`: `IND-01`/`02`/`04`/`05`), `YARD-01 R2`, `D6` 실측·미검증 범위 및 `G3-R2a Part 1` HANDOFF 경계 반영 | Documentation Reconciliation Finalization 지시, `5513d221`, `128a337f`, `6173b243`, `25ed2833` |
 | 2026-12-12 | X1-A 이전 0A 문서 정합화 → 0B YARD-01 R2 로컬 누적·조합 검증만 승인. Graph 실행 기록 결합과 D6 통합은 X1-A 안전성 인수 이후로 유지. Studio R4는 독립·플랫폼 인수 후 선행 여부 별도 결정 | 사용자 제한적 순서 변경 승인. main 병합·Push 미승인, Stage A 종료 조건과 Gate 유지 |
 | 2026-12-20 | 기준 `main`을 `450de414`로 갱신하고 §2 표를 현행화. D9 감독 모드 루프 게이트(8-A), D10 PR 없는 `main` 반영 9건 묶음별 사후 승인(9-B·M-2), D11 루프 SQLite store 경계와 M4-3·M5 Stage(10-A·S-1) 기록. Gate·제품 코드·Step 0 판정 무변경 | 사용자 결정 2026-12-20, [C-8·C-9·C-10 선택지](integration/C8_C10_OPTIONS.md), Board C-8~C-10 |
+| 2026-12-25 | D12 기록: Orca 제공 기능과의 분담에 따라 FR-06·07·08·10 실제 인수를 우선하고 픽셀 마당·사용량 화면·복구 기능 확장을 보류. PRD §04 분담 표와 Roadmap §3.1 추가. Gate·제품 코드·Step 0 판정 무변경 | 사용자 결정 2026-12-25, [PRD §04](PRD.md#orca-제공-기능과의-분담-2026-12-25) |
