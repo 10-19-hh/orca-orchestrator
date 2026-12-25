@@ -40,6 +40,7 @@ LIVENESS_VERDICTS = frozenset({"live", "exited", "unverifiable"})
 TERMINAL_RELEASED = "released"
 
 # worker-start errors raised before Orca records a Dispatch (CLI checks, binding, Runtime reachability).
+# The code alone is not proof: see _may_have_started for replies that say the request was already sent.
 NOT_SENT_ERROR_CODES = frozenset({
     "invalid_argument",
     "no_active_sender_terminal",
@@ -210,6 +211,8 @@ class WorkerStartReceipt:
             return f"전송 거부 · Dispatch 없음 ({self.error or self.state})"
         if self.state == "failed":
             return f"시작 실패 ({self.failed_stage or 'start'}) · 남은 터미널 가능 · 다시 보내지 않음"
+        if self.state == "starting":  # new in v1.4.322: agent_not_ready, answered with ok and exit 0
+            return "Worker는 살아 있으나 에이전트 준비 전 (starting) · 시작 확인 안 됨 · 다시 보내지 않음"
         if self.state == "outcome_unknown":
             return "시작 결과 미확인 (outcome_unknown) · 다시 보내지 않음"
         detail = " · ".join(x for x in (self.state, self.error) if x) or "내용 없음"
@@ -238,6 +241,32 @@ def _mistyped(obj: dict[str, Any], keys: tuple[str, ...]) -> list[str]:
     return [k for k in keys if obj.get(k) is not None and not isinstance(obj.get(k), str)]
 
 
+def _may_have_started(error: dict[str, Any]) -> str | None:
+    """Why a refused worker-start may still have started a Worker, or ``None`` when nothing says so.
+
+    ``runtime_unavailable`` also covers a connection lost after the request was sent. The v1.4.264 and
+    v1.4.322 CLIs then add ``recovery`` and the request's ID to ``error.data``; a definite refusal by the
+    Runtime carries the ID alone. Only an explicit ``requestSent: false`` or ``effectsApplied: false``
+    outweighs them. A Dispatch ID always means a Dispatch exists.
+    """
+
+    data = error.get("data")
+    if data is None:
+        return None
+    if not isinstance(data, dict):
+        return "error.data 타입 오류"
+    if data.get("dispatchId") is not None:
+        return "Dispatch가 이미 있음"
+    if data.get("requestSent") is True or data.get("effectsApplied") is True:
+        return "요청이 이미 전달됨"
+    if data.get("requestSent") is False or data.get("effectsApplied") is False:
+        return None
+    if data.get("recovery") is not None or (
+            error.get("code") == "runtime_unavailable" and data.get("orchestrationRequestId") is not None):
+        return "요청 전달 후 연결 끊김 가능"
+    return None
+
+
 START_FIELDS = ("dispatchId", "taskId", "runId", "state", "mode", "failedStage", "lastError", "next")
 
 
@@ -260,8 +289,13 @@ def parse_worker_start(result: CommandResult, expected_run: str | None = None) -
         code = _s(error, "code")
         message = _s(error, "message")
         text = f"{code}: {message}" if code and message else (code or "오류 코드 없음")
-        disposition = StartDisposition.NOT_STARTED if code in NOT_SENT_ERROR_CODES else StartDisposition.UNKNOWN
-        return WorkerStartReceipt(disposition, None, None, error=text)
+        doubt = _may_have_started(error)
+        if code in NOT_SENT_ERROR_CODES and doubt is None:
+            return WorkerStartReceipt(StartDisposition.NOT_STARTED, None, None, error=text)
+        data = error.get("data")
+        raw = data.get("dispatchId") if isinstance(data, dict) else None  # v1.4.322: a timed-out but accepted start
+        return WorkerStartReceipt(StartDisposition.UNKNOWN, None, raw if is_dispatch_id(raw) else None,
+                                  error=f"{text} · {doubt}" if doubt else text)
     if not isinstance(body, dict):
         return WorkerStartReceipt(StartDisposition.UNKNOWN, None, None, error="result 객체 없음")
     problems = [f"{k} 타입 오류" for k in _mistyped(body, START_FIELDS)]
@@ -354,7 +388,8 @@ class WorkerObservation:
         return " · ".join(parts)
 
 
-SHOW_FIELDS = ("dispatchId", "taskId", "runId", "state", "stage", "liveness", "terminalState", "lastError", "next")
+SHOW_FIELDS = ("dispatchId", "taskId", "runId", "state", "stage", "liveness", "terminalState", "lastError", "next",
+               "server")
 
 
 def worker_observation(body: dict[str, Any], dispatch_id: str, argv: tuple[str, ...] = (),
@@ -365,7 +400,8 @@ def worker_observation(body: dict[str, Any], dispatch_id: str, argv: tuple[str, 
     ``expected_run``) and carry strings where strings are expected; otherwise
     nothing in it is trusted. The full record (``--full``: dispatch, worker,
     projection, ...) names no top-level ``dispatchId`` and is refused; this
-    adapter never asks for it.
+    adapter never asks for it. Fields it does not use (v1.4.322 adds ``settings``,
+    ``progress`` and others) are ignored, and a Worker on another server is refused.
     """
 
     def refuse(message: str) -> InvalidResponseError:
@@ -382,5 +418,7 @@ def worker_observation(body: dict[str, Any], dispatch_id: str, argv: tuple[str, 
     run = _s(body, "runId")
     if expected_run and run and run != expected_run:
         raise refuse(f"answered for Run {run}, not {expected_run}")
+    if _s(body, "server"):
+        raise refuse("describes a Worker on another server, which this project never starts")
     return WorkerObservation(dispatch_id, _s(body, "state"), _s(body, "stage"), _s(body, "liveness"),
                              _s(body, "terminalState"), _s(body, "lastError"), _s(body, "next"), run)

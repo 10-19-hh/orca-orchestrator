@@ -1,0 +1,1178 @@
+{
+ "description": "NOT recorded from a running Orca. Output of the Orca CLI built from the official release source, answering a scripted stand-in for the local Runtime socket (no Orca app, no Worker, no model). Exit codes, JSON shape and CLI-made texts come from the CLI code; every value the stand-in supplied (IDs, states, liveness, scripted texts) is made up. Request IDs are replaced with zeros.",
+ "evidence": "cli_source_with_scripted_runtime",
+ "sources": {
+  "1.4.264": "stablyai/orca@686bbb9c28edeccc652f2f345be92bdb7dfc3976",
+  "1.4.322": "stablyai/orca@c5ec58c36a9a914e56abd73b93273a5717efbe80"
+ },
+ "versions": {
+  "1.4.264": {
+   "status_ready": {
+    "argv_tail": [
+     "status",
+     "--json"
+    ],
+    "exit_code": 0,
+    "json_response": {
+     "id": "local-status",
+     "ok": true,
+     "result": {
+      "target": {
+       "kind": "local"
+      },
+      "app": {
+       "running": true,
+       "pid": 1,
+       "desktopWindowStatus": "available"
+      },
+      "runtime": {
+       "state": "ready",
+       "reachable": true,
+       "connectionState": "connected",
+       "runtimeId": "rt-fake",
+       "appVersion": "1.4.264",
+       "capabilities": []
+      },
+      "graph": {
+       "state": "ready"
+      }
+     },
+     "_meta": {
+      "runtimeId": "rt-fake"
+     }
+    }
+   },
+   "start_ready": {
+    "argv_tail": [
+     "orchestration",
+     "worker-start",
+     "--spec",
+     "x",
+     "--task-title",
+     "t",
+     "--worktree",
+     "current",
+     "--agent",
+     "claude",
+     "--run",
+     "run_0123456789ab",
+     "--timeout-ms",
+     "5000",
+     "--json"
+    ],
+    "exit_code": 0,
+    "json_response": {
+     "ok": true,
+     "result": {
+      "dispatchId": "ctx_fake01",
+      "taskId": "task_fake01",
+      "runId": "run_0123456789ab",
+      "state": "ready",
+      "agent": "claude",
+      "model": "opus",
+      "mode": "terminal"
+     }
+    }
+   },
+   "start_starting": {
+    "argv_tail": [
+     "orchestration",
+     "worker-start",
+     "--spec",
+     "x",
+     "--task-title",
+     "t",
+     "--worktree",
+     "current",
+     "--agent",
+     "claude",
+     "--run",
+     "run_0123456789ab",
+     "--timeout-ms",
+     "5000",
+     "--json"
+    ],
+    "exit_code": 1,
+    "json_response": {
+     "ok": false,
+     "result": {
+      "dispatchId": "ctx_fake01",
+      "taskId": "task_fake01",
+      "runId": "run_0123456789ab",
+      "state": "starting",
+      "mode": "terminal",
+      "failedStage": "agent_readiness"
+     }
+    }
+   },
+   "start_unobserved": {
+    "argv_tail": [
+     "orchestration",
+     "worker-start",
+     "--spec",
+     "x",
+     "--task-title",
+     "t",
+     "--worktree",
+     "current",
+     "--agent",
+     "claude",
+     "--run",
+     "run_0123456789ab",
+     "--timeout-ms",
+     "5000",
+     "--json"
+    ],
+    "exit_code": 0,
+    "json_response": {
+     "ok": true,
+     "result": {
+      "dispatchId": "ctx_fake01",
+      "taskId": "task_fake01",
+      "runId": "run_0123456789ab",
+      "state": "outcome_unknown",
+      "mode": "terminal",
+      "failedStage": "turn_start",
+      "next": "Task typed in but the worker hasn't been seen starting; don't resend or abandon it. End your turn; Orca wakes you when it reports. If nothing arrives, run orca-ide orchestration worker-show --dispatch ctx_fake01."
+     }
+    }
+   },
+   "start_failed": {
+    "argv_tail": [
+     "orchestration",
+     "worker-start",
+     "--spec",
+     "x",
+     "--task-title",
+     "t",
+     "--worktree",
+     "current",
+     "--agent",
+     "claude",
+     "--run",
+     "run_0123456789ab",
+     "--timeout-ms",
+     "5000",
+     "--json"
+    ],
+    "exit_code": 1,
+    "json_response": {
+     "ok": false,
+     "result": {
+      "dispatchId": "ctx_fake01",
+      "taskId": "task_fake01",
+      "runId": "run_0123456789ab",
+      "state": "failed",
+      "failedStage": "agent_readiness",
+      "lastError": "scripted"
+     }
+    }
+   },
+   "start_connection_lost": {
+    "argv_tail": [
+     "orchestration",
+     "worker-start",
+     "--spec",
+     "x",
+     "--task-title",
+     "t",
+     "--worktree",
+     "current",
+     "--agent",
+     "claude",
+     "--run",
+     "run_0123456789ab",
+     "--timeout-ms",
+     "5000",
+     "--json"
+    ],
+    "exit_code": 1,
+    "json_response": {
+     "ok": false,
+     "error": {
+      "code": "runtime_unavailable",
+      "message": "Orca closed the connection before responding.\nThe orchestration mutation may already have taken effect; do not assume it failed.\nRun orca-ide orchestration request-show --request 00000000-0000-4000-8000-000000000000 --json before retrying.\nIf request-show reports completed or pending, run orca-ide orchestration worker-start --spec x --task-title t --worktree current --agent claude --run run_0123456789ab --timeout-ms 5000 --json --retry-request 00000000-0000-4000-8000-000000000000 from this same terminal. --retry-request reuses the same operation identity so Orca can replay, join, or safely recover it without starting a separate duplicate. If request-show reports absent, inspect the affected state before deciding whether to retry; absence does not prove a retry is safe.",
+      "data": {
+       "nextSteps": [
+        "Run orca-ide orchestration request-show --request 00000000-0000-4000-8000-000000000000 --json before retrying.",
+        "If request-show reports completed or pending, run orca-ide orchestration worker-start --spec x --task-title t --worktree current --agent claude --run run_0123456789ab --timeout-ms 5000 --json --retry-request 00000000-0000-4000-8000-000000000000 from this same terminal. --retry-request reuses the same operation identity so Orca can replay, join, or safely recover it without starting a separate duplicate. If request-show reports absent, inspect the affected state before deciding whether to retry; absence does not prove a retry is safe."
+       ],
+       "orchestrationRequestId": "00000000-0000-4000-8000-000000000000",
+       "originalCommand": [
+        "orca-ide",
+        "orchestration",
+        "worker-start",
+        "--spec",
+        "x",
+        "--task-title",
+        "t",
+        "--worktree",
+        "current",
+        "--agent",
+        "claude",
+        "--run",
+        "run_0123456789ab",
+        "--timeout-ms",
+        "5000",
+        "--json"
+       ],
+       "recovery": {
+        "orchestrationRequestId": "00000000-0000-4000-8000-000000000000",
+        "queryCommand": [
+         "orca-ide",
+         "orchestration",
+         "request-show",
+         "--request",
+         "00000000-0000-4000-8000-000000000000",
+         "--json"
+        ],
+        "retryCommand": [
+         "orca-ide",
+         "orchestration",
+         "worker-start",
+         "--spec",
+         "x",
+         "--task-title",
+         "t",
+         "--worktree",
+         "current",
+         "--agent",
+         "claude",
+         "--run",
+         "run_0123456789ab",
+         "--timeout-ms",
+         "5000",
+         "--json",
+         "--retry-request",
+         "00000000-0000-4000-8000-000000000000"
+        ],
+        "recoveryBlocked": false,
+        "disposition": "outcome_unknown",
+        "workerDeathInferred": false
+       }
+      }
+     }
+    }
+   },
+   "start_accepted_then_timeout": {
+    "argv_tail": [
+     "orchestration",
+     "worker-start",
+     "--spec",
+     "x",
+     "--task-title",
+     "t",
+     "--worktree",
+     "current",
+     "--agent",
+     "claude",
+     "--run",
+     "run_0123456789ab",
+     "--timeout-ms",
+     "5000",
+     "--json"
+    ],
+    "exit_code": 1,
+    "json_response": {
+     "ok": false,
+     "error": {
+      "code": "runtime_timeout",
+      "message": "timed out\nThe orchestration mutation may already have taken effect; do not assume it failed.\nRun orca-ide orchestration request-show --request 00000000-0000-4000-8000-000000000000 --json before retrying.\nIf request-show reports completed or pending, run orca-ide orchestration worker-start --spec x --task-title t --worktree current --agent claude --run run_0123456789ab --timeout-ms 5000 --json --retry-request 00000000-0000-4000-8000-000000000000 from this same terminal. --retry-request reuses the same operation identity so Orca can replay, join, or safely recover it without starting a separate duplicate. If request-show reports absent, inspect the affected state before deciding whether to retry; absence does not prove a retry is safe.",
+      "data": {
+       "orchestrationRequestId": "00000000-0000-4000-8000-000000000000",
+       "originalCommand": [
+        "orca-ide",
+        "orchestration",
+        "worker-start",
+        "--spec",
+        "x",
+        "--task-title",
+        "t",
+        "--worktree",
+        "current",
+        "--agent",
+        "claude",
+        "--run",
+        "run_0123456789ab",
+        "--timeout-ms",
+        "5000",
+        "--json"
+       ],
+       "recovery": {
+        "orchestrationRequestId": "00000000-0000-4000-8000-000000000000",
+        "queryCommand": [
+         "orca-ide",
+         "orchestration",
+         "request-show",
+         "--request",
+         "00000000-0000-4000-8000-000000000000",
+         "--json"
+        ],
+        "retryCommand": [
+         "orca-ide",
+         "orchestration",
+         "worker-start",
+         "--spec",
+         "x",
+         "--task-title",
+         "t",
+         "--worktree",
+         "current",
+         "--agent",
+         "claude",
+         "--run",
+         "run_0123456789ab",
+         "--timeout-ms",
+         "5000",
+         "--json",
+         "--retry-request",
+         "00000000-0000-4000-8000-000000000000"
+        ],
+        "recoveryBlocked": false,
+        "disposition": "outcome_unknown",
+        "workerDeathInferred": false
+       },
+       "nextSteps": [
+        "Run orca-ide orchestration request-show --request 00000000-0000-4000-8000-000000000000 --json before retrying.",
+        "If request-show reports completed or pending, run orca-ide orchestration worker-start --spec x --task-title t --worktree current --agent claude --run run_0123456789ab --timeout-ms 5000 --json --retry-request 00000000-0000-4000-8000-000000000000 from this same terminal. --retry-request reuses the same operation identity so Orca can replay, join, or safely recover it without starting a separate duplicate. If request-show reports absent, inspect the affected state before deciding whether to retry; absence does not prove a retry is safe."
+       ]
+      }
+     }
+    }
+   },
+   "start_depth_refused": {
+    "argv_tail": [
+     "orchestration",
+     "worker-start",
+     "--spec",
+     "x",
+     "--task-title",
+     "t",
+     "--worktree",
+     "current",
+     "--agent",
+     "claude",
+     "--run",
+     "run_0123456789ab",
+     "--timeout-ms",
+     "5000",
+     "--json"
+    ],
+    "exit_code": 1,
+    "json_response": {
+     "ok": false,
+     "error": {
+      "code": "nested_worker_depth_exceeded",
+      "message": "scripted Orchestration mutation request ID: 00000000-0000-4000-8000-000000000000.",
+      "data": {
+       "orchestrationRequestId": "00000000-0000-4000-8000-000000000000",
+       "originalCommand": [
+        "orca-ide",
+        "orchestration",
+        "worker-start",
+        "--spec",
+        "x",
+        "--task-title",
+        "t",
+        "--worktree",
+        "current",
+        "--agent",
+        "claude",
+        "--run",
+        "run_0123456789ab",
+        "--timeout-ms",
+        "5000",
+        "--json"
+       ]
+      }
+     }
+    }
+   },
+   "start_stale_handle_refused": {
+    "argv_tail": [
+     "orchestration",
+     "worker-start",
+     "--spec",
+     "x",
+     "--task-title",
+     "t",
+     "--worktree",
+     "current",
+     "--agent",
+     "claude",
+     "--run",
+     "run_0123456789ab",
+     "--timeout-ms",
+     "5000",
+     "--json"
+    ],
+    "exit_code": 1,
+    "json_response": {
+     "ok": false,
+     "error": {
+      "code": "terminal_handle_stale",
+      "message": "scripted Orchestration mutation request ID: 00000000-0000-4000-8000-000000000000.",
+      "data": {
+       "orchestrationRequestId": "00000000-0000-4000-8000-000000000000",
+       "originalCommand": [
+        "orca-ide",
+        "orchestration",
+        "worker-start",
+        "--spec",
+        "x",
+        "--task-title",
+        "t",
+        "--worktree",
+        "current",
+        "--agent",
+        "claude",
+        "--run",
+        "run_0123456789ab",
+        "--timeout-ms",
+        "5000",
+        "--json"
+       ]
+      }
+     }
+    }
+   },
+   "show_working": {
+    "argv_tail": [
+     "orchestration",
+     "worker-show",
+     "--dispatch",
+     "ctx_fake01",
+     "--json"
+    ],
+    "exit_code": 0,
+    "json_response": {
+     "ok": true,
+     "result": {
+      "dispatchId": "ctx_fake01",
+      "taskId": "task_fake01",
+      "runId": "run_0123456789ab",
+      "state": "ready",
+      "stage": "running",
+      "liveness": "live",
+      "activity": "working",
+      "terminal": "term_worker",
+      "terminalState": "active",
+      "next": "orca-ide orchestration worker-read --dispatch ctx_fake01"
+     }
+    }
+   },
+   "show_released": {
+    "argv_tail": [
+     "orchestration",
+     "worker-show",
+     "--dispatch",
+     "ctx_fake01",
+     "--json"
+    ],
+    "exit_code": 0,
+    "json_response": {
+     "ok": true,
+     "result": {
+      "dispatchId": "ctx_fake01",
+      "taskId": "task_fake01",
+      "runId": "run_0123456789ab",
+      "state": "succeeded",
+      "stage": "settled",
+      "liveness": "exited",
+      "terminal": "term_worker",
+      "terminalState": "released",
+      "next": "orca-ide orchestration worker-read --dispatch ctx_fake01"
+     }
+    }
+   },
+   "show_handed_on": {
+    "argv_tail": [
+     "orchestration",
+     "worker-show",
+     "--dispatch",
+     "ctx_fake01",
+     "--json"
+    ],
+    "exit_code": 0,
+    "json_response": {
+     "ok": true,
+     "result": {
+      "dispatchId": "ctx_fake01",
+      "taskId": "task_fake01",
+      "runId": "run_0123456789ab",
+      "state": "succeeded",
+      "stage": "settled",
+      "liveness": "unverifiable (handed_on)",
+      "terminal": "term_worker",
+      "terminalState": "active",
+      "next": "orca-ide orchestration worker-read --dispatch ctx_fake01"
+     }
+    }
+   },
+   "show_stop_unknown": {
+    "argv_tail": [
+     "orchestration",
+     "worker-show",
+     "--dispatch",
+     "ctx_fake01",
+     "--json"
+    ],
+    "exit_code": 0,
+    "json_response": {
+     "ok": true,
+     "result": {
+      "dispatchId": "ctx_fake01",
+      "taskId": "task_fake01",
+      "runId": "run_0123456789ab",
+      "state": "stop_unknown",
+      "stage": "settled",
+      "liveness": "unverifiable",
+      "terminal": "term_worker",
+      "terminalState": "active",
+      "next": "orca-ide orchestration worker-read --dispatch ctx_fake01"
+     }
+    }
+   },
+   "show_stopped_not_released": {
+    "argv_tail": [
+     "orchestration",
+     "worker-show",
+     "--dispatch",
+     "ctx_fake01",
+     "--json"
+    ],
+    "exit_code": 0,
+    "json_response": {
+     "ok": true,
+     "result": {
+      "dispatchId": "ctx_fake01",
+      "taskId": "task_fake01",
+      "runId": "run_0123456789ab",
+      "state": "stopped",
+      "stage": "settled",
+      "liveness": "exited",
+      "terminal": "term_worker",
+      "terminalState": "release_unknown",
+      "next": "orca-ide orchestration worker-read --dispatch ctx_fake01"
+     }
+    }
+   },
+   "show_other_server": {
+    "argv_tail": [
+     "orchestration",
+     "worker-show",
+     "--dispatch",
+     "ctx_fake01",
+     "--json"
+    ],
+    "exit_code": 0,
+    "json_response": {
+     "ok": true,
+     "result": {
+      "dispatchId": "ctx_fake01",
+      "taskId": "task_fake01",
+      "runId": "run_0123456789ab",
+      "state": "succeeded",
+      "stage": "settled",
+      "liveness": "exited",
+      "terminal": "term_worker",
+      "terminalState": "released",
+      "server": "example-server",
+      "asOf": "2026-12-25T00:00:00Z",
+      "next": "orca-ide orchestration worker-read --dispatch ctx_fake01"
+     }
+    }
+   }
+  },
+  "1.4.322": {
+   "status_ready": {
+    "argv_tail": [
+     "status",
+     "--json"
+    ],
+    "exit_code": 0,
+    "json_response": {
+     "id": "local-status",
+     "ok": true,
+     "result": {
+      "target": {
+       "kind": "local"
+      },
+      "app": {
+       "running": true,
+       "pid": 1,
+       "desktopWindowStatus": "available"
+      },
+      "runtime": {
+       "state": "ready",
+       "reachable": true,
+       "connectionState": "connected",
+       "runtimeId": "rt-fake",
+       "appVersion": "1.4.322",
+       "capabilities": []
+      },
+      "graph": {
+       "state": "ready"
+      }
+     },
+     "_meta": {
+      "runtimeId": "rt-fake"
+     }
+    }
+   },
+   "start_ready": {
+    "argv_tail": [
+     "orchestration",
+     "worker-start",
+     "--spec",
+     "x",
+     "--task-title",
+     "t",
+     "--worktree",
+     "current",
+     "--agent",
+     "claude",
+     "--run",
+     "run_0123456789ab",
+     "--timeout-ms",
+     "5000",
+     "--json"
+    ],
+    "exit_code": 0,
+    "json_response": {
+     "ok": true,
+     "result": {
+      "dispatchId": "ctx_fake01",
+      "taskId": "task_fake01",
+      "runId": "run_0123456789ab",
+      "state": "ready",
+      "agent": "claude",
+      "model": "opus",
+      "mode": "terminal",
+      "readyBy": "turn_started"
+     }
+    }
+   },
+   "start_starting": {
+    "argv_tail": [
+     "orchestration",
+     "worker-start",
+     "--spec",
+     "x",
+     "--task-title",
+     "t",
+     "--worktree",
+     "current",
+     "--agent",
+     "claude",
+     "--run",
+     "run_0123456789ab",
+     "--timeout-ms",
+     "5000",
+     "--json"
+    ],
+    "exit_code": 0,
+    "json_response": {
+     "ok": true,
+     "result": {
+      "dispatchId": "ctx_fake01",
+      "taskId": "task_fake01",
+      "runId": "run_0123456789ab",
+      "state": "starting",
+      "mode": "terminal",
+      "failedStage": "agent_readiness",
+      "blockedReason": "scripted"
+     }
+    }
+   },
+   "start_unobserved": {
+    "argv_tail": [
+     "orchestration",
+     "worker-start",
+     "--spec",
+     "x",
+     "--task-title",
+     "t",
+     "--worktree",
+     "current",
+     "--agent",
+     "claude",
+     "--run",
+     "run_0123456789ab",
+     "--timeout-ms",
+     "5000",
+     "--json"
+    ],
+    "exit_code": 0,
+    "json_response": {
+     "ok": true,
+     "result": {
+      "dispatchId": "ctx_fake01",
+      "taskId": "task_fake01",
+      "runId": "run_0123456789ab",
+      "state": "outcome_unknown",
+      "mode": "terminal",
+      "failedStage": "turn_start",
+      "next": "Task typed in but the worker hasn't been seen starting; don't resend or abandon it. End your turn; Orca wakes you when it reports. If nothing arrives, run orca-ide orchestration worker-show --dispatch ctx_fake01."
+     }
+    }
+   },
+   "start_failed": {
+    "argv_tail": [
+     "orchestration",
+     "worker-start",
+     "--spec",
+     "x",
+     "--task-title",
+     "t",
+     "--worktree",
+     "current",
+     "--agent",
+     "claude",
+     "--run",
+     "run_0123456789ab",
+     "--timeout-ms",
+     "5000",
+     "--json"
+    ],
+    "exit_code": 1,
+    "json_response": {
+     "ok": false,
+     "result": {
+      "dispatchId": "ctx_fake01",
+      "taskId": "task_fake01",
+      "runId": "run_0123456789ab",
+      "state": "failed",
+      "failedStage": "agent_readiness",
+      "lastError": "scripted"
+     }
+    }
+   },
+   "start_connection_lost": {
+    "argv_tail": [
+     "orchestration",
+     "worker-start",
+     "--spec",
+     "x",
+     "--task-title",
+     "t",
+     "--worktree",
+     "current",
+     "--agent",
+     "claude",
+     "--run",
+     "run_0123456789ab",
+     "--timeout-ms",
+     "5000",
+     "--json"
+    ],
+    "exit_code": 1,
+    "json_response": {
+     "ok": false,
+     "error": {
+      "code": "runtime_unavailable",
+      "message": "Orca closed the connection before responding.\nThe orchestration mutation may already have taken effect; do not assume it failed.\nRun orca-ide orchestration request-show --request 00000000-0000-4000-8000-000000000000 --json before retrying.\nIf request-show reports completed or pending, run orca-ide orchestration worker-start --spec x --task-title t --worktree current --agent claude --run run_0123456789ab --timeout-ms 5000 --json --retry-request 00000000-0000-4000-8000-000000000000 from this same terminal. --retry-request reuses the same operation identity so Orca can replay, join, or safely recover it without starting a separate duplicate. If request-show reports absent, inspect the affected state before deciding whether to retry; absence does not prove a retry is safe.",
+      "data": {
+       "nextSteps": [
+        "Run orca-ide orchestration request-show --request 00000000-0000-4000-8000-000000000000 --json before retrying.",
+        "If request-show reports completed or pending, run orca-ide orchestration worker-start --spec x --task-title t --worktree current --agent claude --run run_0123456789ab --timeout-ms 5000 --json --retry-request 00000000-0000-4000-8000-000000000000 from this same terminal. --retry-request reuses the same operation identity so Orca can replay, join, or safely recover it without starting a separate duplicate. If request-show reports absent, inspect the affected state before deciding whether to retry; absence does not prove a retry is safe."
+       ],
+       "orchestrationRequestId": "00000000-0000-4000-8000-000000000000",
+       "originalCommand": [
+        "orca-ide",
+        "orchestration",
+        "worker-start",
+        "--spec",
+        "x",
+        "--task-title",
+        "t",
+        "--worktree",
+        "current",
+        "--agent",
+        "claude",
+        "--run",
+        "run_0123456789ab",
+        "--timeout-ms",
+        "5000",
+        "--json"
+       ],
+       "recovery": {
+        "orchestrationRequestId": "00000000-0000-4000-8000-000000000000",
+        "queryCommand": [
+         "orca-ide",
+         "orchestration",
+         "request-show",
+         "--request",
+         "00000000-0000-4000-8000-000000000000",
+         "--json"
+        ],
+        "retryCommand": [
+         "orca-ide",
+         "orchestration",
+         "worker-start",
+         "--spec",
+         "x",
+         "--task-title",
+         "t",
+         "--worktree",
+         "current",
+         "--agent",
+         "claude",
+         "--run",
+         "run_0123456789ab",
+         "--timeout-ms",
+         "5000",
+         "--json",
+         "--retry-request",
+         "00000000-0000-4000-8000-000000000000"
+        ],
+        "recoveryBlocked": false,
+        "disposition": "outcome_unknown",
+        "workerDeathInferred": false
+       }
+      }
+     }
+    }
+   },
+   "start_accepted_then_timeout": {
+    "argv_tail": [
+     "orchestration",
+     "worker-start",
+     "--spec",
+     "x",
+     "--task-title",
+     "t",
+     "--worktree",
+     "current",
+     "--agent",
+     "claude",
+     "--run",
+     "run_0123456789ab",
+     "--timeout-ms",
+     "5000",
+     "--json"
+    ],
+    "exit_code": 1,
+    "json_response": {
+     "ok": false,
+     "error": {
+      "code": "runtime_timeout",
+      "message": "Orca accepted worker ctx_fake01. Its launch outcome is still unconfirmed. Run orca-ide orchestration worker-show --dispatch ctx_fake01 --json to check this worker's launch.",
+      "data": {
+       "orchestrationRequestId": "00000000-0000-4000-8000-000000000000",
+       "originalCommand": [
+        "orca-ide",
+        "orchestration",
+        "worker-start",
+        "--spec",
+        "x",
+        "--task-title",
+        "t",
+        "--worktree",
+        "current",
+        "--agent",
+        "claude",
+        "--run",
+        "run_0123456789ab",
+        "--timeout-ms",
+        "5000",
+        "--json"
+       ],
+       "recovery": {
+        "orchestrationRequestId": "00000000-0000-4000-8000-000000000000",
+        "queryCommand": [
+         "orca-ide",
+         "orchestration",
+         "worker-show",
+         "--dispatch",
+         "ctx_fake01",
+         "--json"
+        ],
+        "retryCommand": [
+         "orca-ide",
+         "orchestration",
+         "worker-start",
+         "--spec",
+         "x",
+         "--task-title",
+         "t",
+         "--worktree",
+         "current",
+         "--agent",
+         "claude",
+         "--run",
+         "run_0123456789ab",
+         "--timeout-ms",
+         "5000",
+         "--json",
+         "--retry-request",
+         "00000000-0000-4000-8000-000000000000"
+        ],
+        "recoveryBlocked": false,
+        "disposition": "in_progress",
+        "workerDeathInferred": false,
+        "dispatchId": "ctx_fake01"
+       },
+       "nextSteps": [
+        "Run orca-ide orchestration worker-show --dispatch ctx_fake01 --json to check this worker's launch."
+       ],
+       "dispatchId": "ctx_fake01"
+      }
+     }
+    }
+   },
+   "start_depth_refused": {
+    "argv_tail": [
+     "orchestration",
+     "worker-start",
+     "--spec",
+     "x",
+     "--task-title",
+     "t",
+     "--worktree",
+     "current",
+     "--agent",
+     "claude",
+     "--run",
+     "run_0123456789ab",
+     "--timeout-ms",
+     "5000",
+     "--json"
+    ],
+    "exit_code": 1,
+    "json_response": {
+     "ok": false,
+     "error": {
+      "code": "nested_worker_depth_exceeded",
+      "message": "scripted Orchestration mutation request ID: 00000000-0000-4000-8000-000000000000.",
+      "data": {
+       "orchestrationRequestId": "00000000-0000-4000-8000-000000000000",
+       "originalCommand": [
+        "orca-ide",
+        "orchestration",
+        "worker-start",
+        "--spec",
+        "x",
+        "--task-title",
+        "t",
+        "--worktree",
+        "current",
+        "--agent",
+        "claude",
+        "--run",
+        "run_0123456789ab",
+        "--timeout-ms",
+        "5000",
+        "--json"
+       ]
+      }
+     }
+    }
+   },
+   "start_stale_handle_refused": {
+    "argv_tail": [
+     "orchestration",
+     "worker-start",
+     "--spec",
+     "x",
+     "--task-title",
+     "t",
+     "--worktree",
+     "current",
+     "--agent",
+     "claude",
+     "--run",
+     "run_0123456789ab",
+     "--timeout-ms",
+     "5000",
+     "--json"
+    ],
+    "exit_code": 1,
+    "json_response": {
+     "ok": false,
+     "error": {
+      "code": "terminal_handle_stale",
+      "message": "scripted Orchestration mutation request ID: 00000000-0000-4000-8000-000000000000.",
+      "data": {
+       "orchestrationRequestId": "00000000-0000-4000-8000-000000000000",
+       "originalCommand": [
+        "orca-ide",
+        "orchestration",
+        "worker-start",
+        "--spec",
+        "x",
+        "--task-title",
+        "t",
+        "--worktree",
+        "current",
+        "--agent",
+        "claude",
+        "--run",
+        "run_0123456789ab",
+        "--timeout-ms",
+        "5000",
+        "--json"
+       ]
+      }
+     }
+    }
+   },
+   "show_working": {
+    "argv_tail": [
+     "orchestration",
+     "worker-show",
+     "--dispatch",
+     "ctx_fake01",
+     "--json"
+    ],
+    "exit_code": 0,
+    "json_response": {
+     "ok": true,
+     "result": {
+      "dispatchId": "ctx_fake01",
+      "taskId": "task_fake01",
+      "runId": "run_0123456789ab",
+      "state": "ready",
+      "stage": "running",
+      "settings": {
+       "configured": {
+        "model": "opus",
+        "effort": "high"
+       }
+      },
+      "liveness": "live",
+      "activity": "working",
+      "progress": "scripted note",
+      "progressAge": "note from 00:00, 14h ago",
+      "progressUpdatedAt": "2026-12-25T00:00:00Z",
+      "terminal": "term_worker",
+      "terminalState": "active",
+      "next": "orca-ide orchestration worker-read --dispatch ctx_fake01"
+     }
+    }
+   },
+   "show_released": {
+    "argv_tail": [
+     "orchestration",
+     "worker-show",
+     "--dispatch",
+     "ctx_fake01",
+     "--json"
+    ],
+    "exit_code": 0,
+    "json_response": {
+     "ok": true,
+     "result": {
+      "dispatchId": "ctx_fake01",
+      "taskId": "task_fake01",
+      "runId": "run_0123456789ab",
+      "state": "succeeded",
+      "stage": "settled",
+      "liveness": "exited",
+      "terminal": "term_worker",
+      "terminalState": "released",
+      "next": "orca-ide orchestration worker-read --dispatch ctx_fake01"
+     }
+    }
+   },
+   "show_handed_on": {
+    "argv_tail": [
+     "orchestration",
+     "worker-show",
+     "--dispatch",
+     "ctx_fake01",
+     "--json"
+    ],
+    "exit_code": 0,
+    "json_response": {
+     "ok": true,
+     "result": {
+      "dispatchId": "ctx_fake01",
+      "taskId": "task_fake01",
+      "runId": "run_0123456789ab",
+      "state": "succeeded",
+      "stage": "settled",
+      "liveness": "unverifiable (handed_on)",
+      "terminalState": "active",
+      "handedOnTo": "ctx_fake02",
+      "next": "orca-ide orchestration worker-read --dispatch ctx_fake01"
+     }
+    }
+   },
+   "show_stop_unknown": {
+    "argv_tail": [
+     "orchestration",
+     "worker-show",
+     "--dispatch",
+     "ctx_fake01",
+     "--json"
+    ],
+    "exit_code": 0,
+    "json_response": {
+     "ok": true,
+     "result": {
+      "dispatchId": "ctx_fake01",
+      "taskId": "task_fake01",
+      "runId": "run_0123456789ab",
+      "state": "stop_unknown",
+      "stage": "settled",
+      "liveness": "unverifiable",
+      "terminal": "term_worker",
+      "terminalState": "active",
+      "next": "orca-ide orchestration worker-read --dispatch ctx_fake01"
+     }
+    }
+   },
+   "show_stopped_not_released": {
+    "argv_tail": [
+     "orchestration",
+     "worker-show",
+     "--dispatch",
+     "ctx_fake01",
+     "--json"
+    ],
+    "exit_code": 0,
+    "json_response": {
+     "ok": true,
+     "result": {
+      "dispatchId": "ctx_fake01",
+      "taskId": "task_fake01",
+      "runId": "run_0123456789ab",
+      "state": "stopped",
+      "stage": "settled",
+      "liveness": "exited",
+      "terminal": "term_worker",
+      "terminalState": "release_unknown",
+      "next": "orca-ide orchestration worker-read --dispatch ctx_fake01"
+     }
+    }
+   },
+   "show_other_server": {
+    "argv_tail": [
+     "orchestration",
+     "worker-show",
+     "--dispatch",
+     "ctx_fake01",
+     "--json"
+    ],
+    "exit_code": 0,
+    "json_response": {
+     "ok": true,
+     "result": {
+      "dispatchId": "ctx_fake01",
+      "taskId": "task_fake01",
+      "runId": "run_0123456789ab",
+      "state": "succeeded",
+      "stage": "settled",
+      "liveness": "exited",
+      "terminal": "term_worker",
+      "terminalState": "released",
+      "server": "example-server",
+      "asOf": "2026-12-25T00:00:00Z",
+      "next": "orca-ide orchestration worker-read --dispatch ctx_fake01"
+     }
+    }
+   }
+  }
+ }
+}
