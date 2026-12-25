@@ -53,6 +53,11 @@ SQLite authorizer가 막고 `WriteOutsideTransactionError`가 난다(authorizer�
 - **파일 하나 = store 하나** (M3-3): hard link가 여럿인 DB, `.DB`처럼 다른 철자로 새로 만들기, Windows에서 대소문자만 다른
   이웃 파일은 `StoreIdentityError`로 거부한다. writer는 열 때 폴더·DB·잠금 파일의 파일 ID를 기억하고 `write()`마다 비교해,
   경로가 다른 파일을 가리키게 되면 쓰지 않는다. 손상된 DB는 `StoreError`로 거부하고 그대로 둔다.
+- **잘린 DB 차단 (MMV-05)**: 일부 환경에서 SQLite는 1바이트 파일을 빈 DB로 열 수 있다. writer는 잠금을 획득한 뒤,
+  reader는 읽기 전용 연결 전에 운영체제에서 파일 크기를 확인한다. 기존 파일이 [SQLite 헤더](https://www.sqlite.org/fileformat2.html#the_database_header)
+  크기인 100바이트보다 작으면 0바이트라도 `StoreError`로 중단한다. 원본을 초기화하거나 Worker를 보내지 않는다.
+  새 store는 파일이 없는 경로에 만든다. 이 검사는 헤더 길이만 확인하며 더 큰 파일의 무결성을 보증하지 않는다.
+  손상이 의심되면 DB와 관련 파일을 보존하고 기존 실행 상태를 대조한다. 빈 파일로 교체하거나 새 세션에서 같은 작업을 다시 보내지 않는다.
 
 ### WAL 결정
 
