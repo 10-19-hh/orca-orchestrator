@@ -196,8 +196,8 @@ python -m orca_orchestrator.loop retry-checks --note "검증 PID와 자식 프�
 모두 충족해야 `worker-start`를 보낸다. 하나라도 없으면 전송 0건이다(`tests/test_loop.py` GateTest).
 
 - `confirm-billing` 기록 (Claude), 허용 목록의 worktree 안에서 실행, 승인된 세션과 상한(작업 수·시간) 이내
-- 기존 `DispatchGuard` 조건: Orca 터미널 바인딩, Runtime 연결, 확인한 Orca 버전, 이 프로세스에 API 키 변수 없음,
-  구독 인증만, 자동 재시도 없음, 사용량 대기 없음
+- 기존 `DispatchGuard` 조건: Orca 터미널 바인딩, Runtime 연결, 확인한 Orca 버전, 이 프로세스에 Claude·Codex의
+  [인증·접속 변수](orca-1.4.322-compatibility.md#인증접속-변수-차단-기준) 없음(보낼 Provider와 무관), 구독 인증만, 자동 재시도 없음, 사용량 대기 없음
 - 첫 지시 전 작업 트리에 커밋하지 않은 변경 없음
 
 항상 금지: API 키 전환, 추가 크레딧 구매, 승인 없는 병합·push·배포, 허용 목록 밖 전송.
@@ -220,8 +220,8 @@ python -m orca_orchestrator.loop confirm-billing --provider codex --subscription
 python -m orca_orchestrator.loop start --provider codex --tasks ... --results ...
 ```
 
-- Codex도 Claude와 같은 게이트를 지난다. 과금 확인은 Provider마다 따로 기록하고, 이 프로세스에 `OPENAI_API_KEY`·
-  `CODEX_API_KEY`가 있으면 보내지 않는다.
+- Codex도 Claude와 같은 게이트를 지난다. 과금 확인은 Provider마다 따로 기록하고, 이 프로세스에
+  Claude나 Codex의 인증·접속 변수가 하나라도 있으면 어느 Provider로도 보내지 않는다.
 - 루프는 자기가 실행되는 worktree(`--worktree current`)에만 보낸다. 병렬로 돌리려면 **worktree마다 루프를 하나씩**,
   각자 다른 상태 폴더(`--home`)와 다른 계획·결과 파일로 띄운다. 예: 루트에서 Claude, 두 번째 worktree에서 Codex.
   상태 폴더가 다르면 `allow`·`confirm-billing`도 그 폴더에 각각 기록한다.

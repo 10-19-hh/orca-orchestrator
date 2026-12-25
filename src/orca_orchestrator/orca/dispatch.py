@@ -16,7 +16,7 @@ import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Mapping
+from typing import Iterable, Mapping
 
 from .adapter import OrcaCliAdapter, RuntimeStatus
 from .errors import OrcaAdapterError, RuntimeUnavailableError
@@ -32,7 +32,9 @@ class AuthMode(str, Enum):
     API_KEY = "api_key"
 
 
-# Names only; values are never read beyond "set or not".
+# Names only; values are never read beyond "set or not". Each name can by itself replace the subscription
+# login or send its requests elsewhere. Not listed: names that only work with a listed one (ANTHROPIC_FOUNDRY_*
+# needs CLAUDE_CODE_USE_FOUNDRY), and CLAUDE_CONFIG_DIR and CODEX_HOME, which Orca sets for its own accounts.
 AUTH_ENV_NAMES: dict[Provider, tuple[str, ...]] = {
     Provider.CLAUDE: (
         "ANTHROPIC_API_KEY",
@@ -48,6 +50,18 @@ AUTH_ENV_NAMES: dict[Provider, tuple[str, ...]] = {
         "CLAUDE_CODE_USE_MANTLE",
         "CLAUDE_CODE_USE_ANTHROPIC_AWS",
         "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+        # Profile and federation sign-ins outrank the subscription login (Claude Code authentication docs).
+        "ANTHROPIC_PROFILE",
+        "ANTHROPIC_CONFIG_DIR",
+        "ANTHROPIC_FEDERATION_RULE_ID",
+        # Kept per account, never shared between accounts, by the Orca v1.4.322 source.
+        "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+        "CLAUDE_CODE_CUSTOM_OAUTH_URL",
+        "CLAUDE_CODE_SESSION_ACCESS_TOKEN",
+        "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
+        "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+        "CLAUDE_CODE_WEBSOCKET_AUTH_FILE_DESCRIPTOR",
+        "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST",
     ),
     Provider.CODEX: (
         "OPENAI_API_KEY",
@@ -59,6 +73,17 @@ AUTH_ENV_NAMES: dict[Provider, tuple[str, ...]] = {
         "OPENAI_IDENTITY_TOKEN_SOURCE",
         "OPENAI_SPIFFE_AUDIENCE",
         "OPENAI_SPIFFE_ID",
+        # Endpoint, billed organization and sign-in overrides (Codex rust-v0.180.0 source). That version does
+        # not take its model endpoint from OPENAI_BASE_URL; others may, so it is blocked like ANTHROPIC_BASE_URL.
+        "OPENAI_BASE_URL",
+        "OPENAI_ORGANIZATION",
+        "OPENAI_PROJECT",
+        "OPENAI_WORKLOAD_IDENTITY_CONTEXT",
+        "CODEX_REFRESH_TOKEN_URL_OVERRIDE",
+        "CODEX_AUTHAPI_BASE_URL",
+        "CODEX_AGENT_IDENTITY_AUTHAPI_BASE_URL",
+        "CODEX_AGENT_IDENTITY_JWKS_BASE_URL",
+        "CODEX_APP_SERVER_LOGIN_ISSUER",
     ),
 }
 
@@ -74,6 +99,16 @@ def observe_auth_environment(
 ) -> dict[str, str]:
     env = os.environ if environ is None else environ
     return {name: ("SET" if env.get(name) else "UNSET") for name in AUTH_ENV_NAMES[provider]}
+
+
+def set_auth_variables(
+    environ: Mapping[str, str] | None = None, providers: Iterable[Provider] = tuple(Provider)
+) -> tuple[str, ...]:
+    """Names (never values) of the variables set for any of ``providers``; every provider by default."""
+
+    return tuple(
+        name for p in providers for name, state in observe_auth_environment(p, environ).items() if state == "SET"
+    )
 
 
 class Outcome(str, Enum):
@@ -261,8 +296,15 @@ class DispatchGuard:
 
         if request.auth_mode is not AuthMode.SUBSCRIPTION:
             block(Reason.API_KEY_BILLING_FORBIDDEN, "Only included subscription usage is allowed.")
-        present = [n for n, v in observe_auth_environment(request.provider, environ).items() if v == "SET"]
-        if present and not conf.api_key_environment_cleared:
+        # Every provider's variables, not only the requested one's: a cross-review session sends to both, and must
+        # not start one Worker only to be stopped before the other. Each provider needs its own confirmation.
+        present = [
+            n
+            for p in Provider
+            if not policy.providers.get(p, ProviderBillingConfirmation()).api_key_environment_cleared
+            for n in set_auth_variables(environ, (p,))
+        ]
+        if present:
             block(
                 Reason.API_KEY_ENVIRONMENT_PRESENT,
                 f"{name}: alternate auth variables set in this process: {', '.join(present)}.",

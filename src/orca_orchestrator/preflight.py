@@ -29,7 +29,7 @@ from .orca.dispatch import (
     DispatchRequest,
     Provider,
     Reason,
-    observe_auth_environment,
+    set_auth_variables,
 )
 from .orca.errors import CoordinatorBindingError, OrcaAdapterError
 from .orca.evidence import EXPERIMENT_4A_STATUS, EXPERIMENT_4B_CLAUDE_STATUS, PROVIDER_EVIDENCE
@@ -170,7 +170,7 @@ def run_preflight(adapter: OrcaCliAdapter, provider: Provider, task: TaskChoice,
         runtime=runtime, runtime_error=error, binding_present=bound,
         environ=adapter.environ, now=now or datetime.now(timezone.utc),
     )
-    names = tuple(n for n, v in observe_auth_environment(provider, adapter.environ).items() if v == "SET")
+    names = set_auth_variables(adapter.environ)
     pf = Preflight(provider, bound, runtime, error, not offline, run, run_note, task, command, decision, names)
     if task.blocked:
         pf.extra.append(("작업·복구", task.blocked))

@@ -171,6 +171,15 @@ def _reason_label(snap: s.Snapshot, code: Reason, provider: Provider | None) -> 
     return label
 
 
+def reason_providers(snap: s.Snapshot, code: Reason) -> list[Provider]:
+    """Who a reason is shown under. A sign-in variable blocks every provider but is named under its owner."""
+
+    having = [p for p in snap.decisions if code in snap.decisions[p].reason_codes]
+    if code is Reason.API_KEY_ENVIRONMENT_PRESENT:
+        return [p for p in having if snap.auth_env_present.get(p)] or having
+    return having
+
+
 def dispatch_lines(snap: s.Snapshot) -> list[str]:
     providers = list(snap.decisions)
     codes_by_provider = {p: snap.decisions[p].reason_codes for p in providers}
@@ -185,7 +194,7 @@ def dispatch_lines(snap: s.Snapshot) -> list[str]:
         status += " · 리셋 대기: " + ", ".join(PROVIDER_NAMES[p] for p in waiting)
     lines = [_row("작업 전송", status), _row("Worker 명령", worker_contract_text()), "  보류 이유"]
     for code in ordered:
-        having = [p for p in providers if code in codes_by_provider[p]]
+        having = reason_providers(snap, code)
         if len(having) == len(providers):
             lines.append(f"  · {_reason_label(snap, code, None)}")
         else:

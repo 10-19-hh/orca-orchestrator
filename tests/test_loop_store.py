@@ -59,12 +59,14 @@ OUTCOMES = [(1, FAIL_STDERR), (0, OK_STDERR)]
 
 
 def counter_uuid4():
+    """uuid4 stand-ins that stay different when cut to their first 6 digits, as attempt ids are."""
+
     n = 0
 
     def make():
         nonlocal n
         n += 1
-        return uuid.UUID(int=(n << 96) | n)
+        return uuid.UUID(int=(n << 104) | n)
 
     return make
 
@@ -164,6 +166,12 @@ def scenario(test: unittest.TestCase, *, store: bool) -> tuple[Env, list[tuple[s
 
 
 class SameScenarioTest(unittest.TestCase):
+    def test_counted_ids_differ_in_the_part_an_attempt_id_keeps(self):
+        """Attempt ids are a second plus ``hex[:6]``: two claims in one second need different digits there."""
+
+        make = counter_uuid4()
+        self.assertEqual(len({make().hex[:6] for _ in range(300)}), 300)
+
     def test_both_backends_store_the_same_state_after_every_step(self):
         json_env, json_docs = scenario(self, store=False)
         store_env, store_docs = scenario(self, store=True)
