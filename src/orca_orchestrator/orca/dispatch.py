@@ -16,7 +16,7 @@ import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Mapping
+from typing import Iterable, Mapping
 
 from .adapter import OrcaCliAdapter, RuntimeStatus
 from .errors import OrcaAdapterError, RuntimeUnavailableError
@@ -99,6 +99,16 @@ def observe_auth_environment(
 ) -> dict[str, str]:
     env = os.environ if environ is None else environ
     return {name: ("SET" if env.get(name) else "UNSET") for name in AUTH_ENV_NAMES[provider]}
+
+
+def set_auth_variables(
+    environ: Mapping[str, str] | None = None, providers: Iterable[Provider] = tuple(Provider)
+) -> tuple[str, ...]:
+    """Names (never values) of the variables set for any of ``providers``; every provider by default."""
+
+    return tuple(
+        name for p in providers for name, state in observe_auth_environment(p, environ).items() if state == "SET"
+    )
 
 
 class Outcome(str, Enum):
@@ -286,8 +296,15 @@ class DispatchGuard:
 
         if request.auth_mode is not AuthMode.SUBSCRIPTION:
             block(Reason.API_KEY_BILLING_FORBIDDEN, "Only included subscription usage is allowed.")
-        present = [n for n, v in observe_auth_environment(request.provider, environ).items() if v == "SET"]
-        if present and not conf.api_key_environment_cleared:
+        # Every provider's variables, not only the requested one's: a cross-review session sends to both, and must
+        # not start one Worker only to be stopped before the other. Each provider needs its own confirmation.
+        present = [
+            n
+            for p in Provider
+            if not policy.providers.get(p, ProviderBillingConfirmation()).api_key_environment_cleared
+            for n in set_auth_variables(environ, (p,))
+        ]
+        if present:
             block(
                 Reason.API_KEY_ENVIRONMENT_PRESENT,
                 f"{name}: alternate auth variables set in this process: {', '.join(present)}.",

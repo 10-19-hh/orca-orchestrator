@@ -63,7 +63,7 @@
 | **초기화 후 자동 재개** (Chat) **기본값이 꺼짐에서 켜짐으로 바뀜** | 루프는 자동 재개하지 않지만 Orca 자체의 재개는 막지 못함 | 업데이트 **후** [설정표](#사람이-확인할-orca-설정)의 2번. 이전에 꺼 둔 값도 한 번 켜짐으로 바뀜 | 설정값, 자동 재개 발생 여부 |
 | **원격 Worker와 호스트** | `--on`을 보내지 않음. 대상이 `local`이 아니거나 이름이 없으면 차단. 원격 지정 환경 변수 3개가 있으면 차단. 다른 서버의 Worker 조회 결과는 거절 | Orca 창이 이 컴퓨터의 것인지 | SSH 작업 공간 등 로컬 Orca가 다른 호스트에서 실행하는 경우는 `target.kind`로 구분되지 않음 |
 | **지정 모델과 실제 모델** | 응답의 `model`·`settings`를 실제 모델의 증거로 쓰지 않음 | 실행 화면에서 모델 확인 | Terminal Worker의 실제 모델. Chat의 `settings.runtime`도 Orca가 접수한 값이며 Provider의 증명이 아님 |
-| **인증 변수와 API 과금** | 이 프로세스에 인증 변수가 있으면 이름만 보고 차단. 기준은 [아래](#인증접속-변수-차단-기준) 참고 | Provider의 구독 로그인, 추가 사용량·자동 충전 꺼짐. Claude 설정의 `apiKeyHelper`와 저장된 API 키 | Worker는 Orca 앱과 로그인 셸의 환경을 씀. 이 프로세스에 변수가 없다는 사실은 Worker의 과금 경로를 증명하지 못함 |
+| **인증 변수와 API 과금** | 보낼 Provider와 관계없이 이 프로세스에 Claude나 Codex의 인증 변수가 하나라도 있으면 이름만 보고 차단. 기준은 [아래](#인증접속-변수-차단-기준) 참고 | Provider의 구독 로그인, 추가 사용량·자동 충전 꺼짐. Claude 설정의 `apiKeyHelper`와 저장된 API 키 | Worker는 Orca 앱과 로그인 셸의 환경을 씀. 이 프로세스에 변수가 없다는 사실은 Worker의 과금 경로를 증명하지 못함 |
 
 ### 사람이 확인할 Orca 설정
 
@@ -82,7 +82,11 @@
 
 ### 인증·접속 변수 차단 기준
 
-목록은 [`AUTH_ENV_NAMES`](../src/orca_orchestrator/orca/dispatch.py) 하나로 관리한다. 그 변수만으로 구독 로그인을 대신하거나 접속 대상·청구 조직을 바꿀 수 있는 이름을 넣는다. 값은 읽지 않는다.
+목록은 [`AUTH_ENV_NAMES`](../src/orca_orchestrator/orca/dispatch.py) 하나로 관리한다. 그 변수만으로 구독 로그인을 대신하거나 접속 대상·청구 조직을 바꿀 수 있는 이름을 넣는다. 설정 여부만 보고 값은 출력하거나 기록하지 않는다.
+
+- **검사 범위:** Claude와 Codex 목록 전체를 함께 검사한다. `OPENAI_BASE_URL`만 있어도 Claude로 보내지 않고, `ANTHROPIC_PROFILE`만 있어도 Codex로 보내지 않는다.
+- **검사 시점:** 감독 모드에서 구현·리뷰·보완 Worker를 보내기 직전마다 검사한다. `loop start`도 지금 보낼 수 있는 Provider가 있으면 세션을 만들기 전에 같은 검사를 한다. 루프 프로세스가 물려받은 환경을 보므로, 다른 터미널에서 나중에 설정한 변수는 알 수 없다.
+- **관측 API:** `observe_auth_environment(provider)`는 이전처럼 Provider별 목록만 돌려준다. 전송 전 점검은 두 Provider의 이름을 모두 표시하고, 상태 화면은 변수가 속한 Provider 아래에 표시한다.
 
 | Provider | 추가한 이름 | 근거 |
 |---|---|---|
@@ -104,7 +108,7 @@
 |---|---|
 | `src/orca_orchestrator/orca/workers.py` | 전송 뒤 끊긴 `runtime_unavailable`을 결과 미확인으로 처리. 접수된 Dispatch ID 보존. `starting` 안내 문구. 다른 서버의 Worker 거절 |
 | `src/orca_orchestrator/orca/adapter.py` | `target.kind`와 `targetKind`를 모두 읽고, 서로 다르거나 타입이 틀리면 거절 |
-| `src/orca_orchestrator/orca/dispatch.py` | 로컬이 아니거나 이름 없는 대상, 원격 지정 변수(`ORCA_ENVIRONMENT`, `ORCA_PAIRING_CODE`, `ORCA_REMOTE_PAIRING`) 차단. 인증 변수 11개 추가. 후속 변경에서 [19개](#인증접속-변수-차단-기준)를 더 추가 |
+| `src/orca_orchestrator/orca/dispatch.py` | 로컬이 아니거나 이름 없는 대상, 원격 지정 변수(`ORCA_ENVIRONMENT`, `ORCA_PAIRING_CODE`, `ORCA_REMOTE_PAIRING`) 차단. 인증 변수 11개 추가. 후속 변경에서 [19개](#인증접속-변수-차단-기준)를 더 추가하고, 보낼 Provider의 목록만 보던 검사를 전체 목록으로 확대 |
 | `tests/test_orca_1_4_322_compat.py`, 전용 fixture | 계약, 필드 누락, 타입 오류, ID 불일치, 재전송 금지, 1.4.264 회귀 |
 | `tests/test_dispatch.py` | Codex 인증 변수의 기대 목록에 새 이름 추가. 전체 일치 비교는 그대로 유지 |
 
@@ -122,6 +126,8 @@
 | 수정 후 | 961 | 69 | 1 (같은 테스트) |
 
 후속 변경(설정 이름, 인증·접속 변수)은 PR #23, #24가 병합된 `a72f818`과 비교했다. 실행 972 → 976, 건너뜀 69 → 69이며 수정 후 실패는 아래 기존 실패 1건뿐이다. `a72f818`에서는 `test_loop_store`의 `SameScenarioTest`가 가끔 함께 실패했다. 시험용 `uuid4` 대역이 실행 ID에 쓰는 앞 6자리를 항상 `000000`으로 만들어, 두 실행이 같은 1초에 시작되면 ID가 겹쳤기 때문이다. 대역만 고쳤고 제품 코드와 판정 조건은 그대로다.
+
+이어서 검사를 두 Provider의 전체 목록으로 넓혔다(`tests/test_auth_environment_union.py`). 실행 976 → 987, 건너뜀 69 → 69, 실패는 같은 1건이다. 새 테스트 11개 중 7개는 수정 전 코드에서 실패하고, 나머지 4개(예외 변수, 관측 API, 정상 진행)는 기존 동작이 유지되는지 확인한다. 가짜 Worker만 사용했다.
 
 - 기존 실패: `test_store_x1a.IndependentCounterexampleTest.test_ind_01_folder_replaced_during_a_claim_cannot_take_the_start`. store 영역이므로 수정하지 않았다.
 - 건너뛴 테스트에는 `textual`이 없어 실행하지 못한 화면 테스트가 포함된다.

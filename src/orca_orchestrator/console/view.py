@@ -624,7 +624,7 @@ def dispatch_checklist(snap: s.Snapshot) -> list[Line]:
     grouped.append(("기타", [c for c in ordered if c not in known]))
     for name, codes in grouped:
         for i, code in enumerate(codes):
-            having = [p for p in providers if code in codes_by[p]]
+            having = r.reason_providers(snap, code)
             if len(having) == len(providers):
                 text = f"✗ {r._reason_label(snap, code, None)}"
             else:
