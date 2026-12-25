@@ -164,12 +164,32 @@ python -m orca_orchestrator.loop start --tasks C:\Users\lee\orca-loop\plan.json 
 |---|---|---|
 | `approval_pending` | 검증 통과 | 변경을 보고 `loop approve --note "..."` (승인 후 다음 작업을 이어서 실행, `--no-run`이면 기록만). `--providers` 세션은 `--models-checked "..."`도 필요 |
 | `blocked` | 두 번째 실패, `need-input`, HANDOFF 없음·형식 오류, 전송 조건 미충족 | 원인을 고친 뒤 `loop reset --note "..."` → `loop run` |
-| `reconcile` | 결과를 알 수 없음 (전송 응답 없음, 시간 초과, Worker 종료 미확인) | Orca에서 Worker를 확인하고 `loop reset --note "..."` (실행 기록에 종료 확인을 남김). 로컬 검증이 시간 초과된 경우에도 reset 뒤에는 검증만 다시 하지 않고 구현 지시부터 다시 보낸다 |
+| `reconcile` | 구현 완료 후 로컬 검증 시간 초과, 메시지에 `retry-checks` 표시 | 아래 절차로 검증 프로세스 종료를 확인한 뒤 검증만 다시 실행 |
+| `reconcile` | 전송 응답 누락, Worker 종료 미확인 등 | Orca에서 실행을 대조하고 종료 확인 후에만 `loop reset --note "..."` 사용. 이후 `run`은 구현을 다시 보낼 수 있다 |
 | `stopped` | 세션 상한 도달 또는 `loop stop` | 새 세션은 `loop start` |
 | `done` | 계획의 모든 작업 검증됨 | 기존 `review`로 최종 확인 후 `review --approve` |
 
 `loop status`는 현재 단계, Dispatch, 최근 기록 10개를 보여 준다. 알림은 터미널(벨 포함)과
 `notifications.log`에 남는다. 데스크톱 알림은 아직 없다.
+
+### 구현을 다시 보내지 않고 검증 재개하기
+
+구현 Worker의 종료와 완료 HANDOFF를 확인한 뒤 로컬 검증이 시간 초과되면 `run`은 계속 멈춰 있다.
+`status`에서 작업과 시간 초과된 검증을 확인한다. 원래 worktree와 상태 폴더를 사용한다.
+검증 프로세스와 모든 자식 프로세스가 끝났는지 직접 확인한다. 확인할 수 없으면 그대로 둔다.
+
+```sh
+python -m orca_orchestrator.loop retry-checks --note "검증 PID와 자식 프로세스의 종료를 확인한 근거를 입력"
+```
+
+- 유효한 세션에서 같은 구현 실행 ID, HANDOFF, 깨끗한 HEAD, 계획, 소스, 검증 정의·승인·입력을 대조한다.
+  직전 검증 실행이 이미 해소됐거나 기록이 맞지 않으면 새 검증을 시작하지 않는다.
+  이 기능 도입 전의 시간 초과 기록이나 Worker 자체의 시간 초과에는 사용할 수 없다.
+- 종료 확인과 새 로컬 실행 기록을 같은 잠금 안에서 저장한다. 해당 작업의 **모든 검증**을 기존 제한 시간으로 다시 실행한다.
+  재차 시간 초과되면 새 종료 확인을 기다린다. 검증 실패 시 `blocked`에서 멈추며 보완 지시도 자동으로 보내지 않는다.
+- 통과하면 단일 Provider는 `approval_pending`에서 기다린다. 교차 리뷰는 `review_ready`에서 멈추며
+  별도의 `loop run`으로 독립 리뷰를 진행한다. 리뷰 통과 후에도 사람이 모델을 확인하고 승인해야 한다.
+- `reset`은 현재 작업의 재개 정보를 지운다. 이후 `run`은 구현 지시를 다시 보낼 수 있다.
 
 ## 전송 조건 (감독 모드 게이트)
 

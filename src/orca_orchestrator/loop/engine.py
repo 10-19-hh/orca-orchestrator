@@ -77,7 +77,7 @@ from ..tasks.verification import (
 )
 from ..tasks.worker_runs import WORKER_CHECK, Send, SendRefused, WorkerProbe, record_worker_start
 from .providers import ADAPTERS
-from . import cross_review, gate, scheduler, worktree
+from . import cross_review, gate, scheduler, verification_retry, worktree
 from .instructions import build_instruction
 from .state import (
     HUMAN_PHASES,
@@ -774,9 +774,31 @@ class Loop:
 
     # --- verifying --------------------------------------------------------------------------------
 
-    def _verify(self, st: LoopState) -> None:
+    def retry_checks(self, note: str) -> LoopState:
+        """One explicit local attempt. Never enter run(), dispatch or automatic remediation."""
+        if not note.strip():
+            raise LoopRefused("검증 프로세스와 자식 프로세스의 종료 확인 근거를 --note로 남겨야 합니다")
+        with self._writing() as backend:
+            st = backend.read()
+            if (st.phase is not Phase.RECONCILE or not isinstance(st.verification_retry, dict)
+                    or not st.session or not st.task or not st.handoff_file or st.candidate):
+                raise LoopRefused("구현 완료 후 시간 초과된 로컬 검증 기록이 없습니다")
+            scheduler.validate(st.session)
+            problems = gate.session_problems(st.session, len(st.tasks_started), False, self.now())
+            problems += gate.worktree_problems(gate.read_config(self.home), Path(st.session.repo), self.cwd)
+            if problems:
+                raise LoopRefused(" · ".join(problems))
+            try:
+                self._verify(st, retry_note=note.strip())
+            except (VerificationSetupError, CheckConfigError, HandoffInvalid) as exc:
+                raise LoopRefused(f"검증 재개 조건을 확인할 수 없음 · {exc}") from None
+            return st
+
+    def _verify(self, st: LoopState, *, retry_note: str | None = None) -> None:
         plan_path, results_path, repo = self._paths(st)
         if st.session.providers and st.session.contract_digest != plan_fingerprint(plan_path):
+            if retry_note:
+                raise LoopRefused("승인한 계획이 바뀜")
             self._human(st, Phase.RECONCILE, "Worker 실행 중 승인한 계획이 바뀜")
             return
         if st.candidate:
@@ -786,9 +808,12 @@ class Loop:
             handoff = read_worker_handoff(repo / st.handoff_file, st.task, st.round_id,
                                           cross=bool(st.session.providers))
         except HandoffInvalid as exc:
-            handoff = None
+            if retry_note:
+                raise
             self._human(st, Phase.BLOCKED, f"HANDOFF 파일을 다시 읽을 수 없음: {exc}")
             return
+        if retry_note and (not handoff or handoff.status is not HandoffStatus.DONE):
+            raise LoopRefused("완료된 구현 HANDOFF를 확인할 수 없음")
         if handoff is None:
             self._human(st, Phase.BLOCKED, f"HANDOFF 파일이 사라짐 ({st.handoff_file})")
             return
@@ -810,36 +835,63 @@ class Loop:
         if basis.dirty is not False:
             problems.append("커밋하지 않은 변경이 남아 있음")
         if problems:
+            if retry_note:
+                raise LoopRefused(" · ".join(problems))
             self._failed(st, "HANDOFF와 저장소 상태가 맞지 않음: " + "; ".join(problems))
             return
         try:
             registry = self._registry(st)
         except CheckConfigError as exc:
+            if retry_note:
+                raise
             self._human(st, Phase.BLOCKED, f"검증 명령 목록을 쓸 수 없음 · {exc.message}")
             return
         extra = {"checks": registry} if registry is not None else {}  # without --checks every call is as before
         plan = load_plan(plan_path)
-        task = next(t for t in plan.tasks if t.task_id == st.task)
+        task = next((t for t in plan.tasks if t.task_id == st.task), None)
+        if task is None:
+            raise LoopRefused("검증 대상 작업이 계획에 없음")
+        inputs = verification_retry.fingerprint(st, handoff, plan, task, registry)
+        retry_after = None
+        if retry_note:
+            previous = verification_retry.previous(st, self._runs, inputs)
+            if not previous:
+                raise LoopRefused("구현 종료 기록, HANDOFF, 계획 또는 검증 입력이 일치하지 않음")
+            retry_after = (previous, retry_note)
         failures: list[str] = []
         try:
             claim = claim_task(plan_path, results_path, plan, st.task, tuple(c.check_id for c in task.checks),
-                               repo=repo, probe=self._probe(),
+                               repo=repo, probe=self._probe(), retry_after=retry_after,
                                **({"registry": registry} if registry is not None else {}))
         except ClaimRefused as exc:
+            if retry_note:
+                raise LoopRefused(exc.message) from None
             phase = Phase.RECONCILE if exc.kind == ClaimRefused.UNRESOLVED else Phase.BLOCKED
             self._human(st, phase, exc.message)
             return
         except VerificationSetupError as exc:
+            if retry_note:
+                raise
             self._human(st, Phase.BLOCKED, exc.message)
             return
         with claim:
+            if retry_note:
+                st.verification_retry, st.message = None, None
+                self._note(st, "retry-checks", retry_note)
             for check in task.checks:
                 try:
                     run = self.verify_fn(plan_path, results_path, st.task, check.check_id, repo=repo, claim=claim,
                                          timeout=st.session.check_timeout_seconds(), **extra)
                 except VerificationTimedOut as exc:
+                    # The Worker already exited. Keep its verifying reservation while the
+                    # loop waits for a person. Worker timeouts remain non-resumable.
+                    hint = ""
+                    if inputs:
+                        st.verification_retry = dict(attempt=claim.attempt_id, check=check.check_id, inputs=inputs)
+                        hint = "검증 프로세스 종료 확인 후 loop retry-checks --note로 검증만 재개 · "
                     self._human(st, Phase.RECONCILE, f"{check.check_id} 시간 초과 · {exc.message} · {TIMEOUT_HINT} · "
-                                "reset 뒤에는 검증만 다시 하지 않고 구현 지시부터 다시 보냄", run="timeout")
+                                f"{hint}reset 뒤에는 검증만 다시 하지 않고 구현 지시부터 다시 보냄",
+                                run="verifying" if inputs else "timeout")
                     return
                 except VerificationNotCompleted as exc:
                     failures.append(f"{check.check_id}: 결과를 기록하지 못함 ({exc.message})")
@@ -862,6 +914,9 @@ class Loop:
         except VerificationSetupError as exc:
             failures.append(f"변경 검토를 할 수 없음 ({exc.message})")
         if failures:
+            if retry_note:
+                self._human(st, Phase.BLOCKED, "\n".join(failures), run="failed")
+                return
             self._failed(st, "\n".join(failures))
             return
         if st.session.providers:

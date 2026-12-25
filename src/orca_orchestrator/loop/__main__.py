@@ -106,6 +106,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="교차 리뷰 세션에서 필수: 구현·리뷰 Worker의 실제 모델이 다름을 어떻게 확인했는지 "
                          "(HANDOFF의 모델 ID는 자기 보고)")
     ap.add_argument("--no-run", action="store_true", help="승인만 기록하고 루프는 이어서 돌리지 않음")
+    retry = sub.add_parser("retry-checks", help="구현 완료 후 시간 초과된 로컬 검증만 다시 실행")
+    retry.add_argument("--note", required=True, help="검증 프로세스와 자식 프로세스가 종료된 것을 확인한 근거")
     r = sub.add_parser("reset", help="blocked·reconcile 상태를 확인했다고 기록하고 대기 상태로")
     r.add_argument("--note", required=True, help="무엇을 확인했는지 (예: Orca에서 Worker 종료 확인)")
     st = sub.add_parser("stop", help="세션 종료")
@@ -137,6 +139,11 @@ def finish(st) -> int:
     if st.phase is Phase.APPROVAL_PENDING:
         models = " --models-checked \"...\"" if st.session and st.session.providers else ""
         print(f"다음: 변경을 확인한 뒤 python -m orca_orchestrator.loop approve --note \"...\"{models}")
+    elif st.phase is Phase.REVIEW_READY:
+        print("다음: python -m orca_orchestrator.loop run 으로 독립 리뷰 진행")
+        return EXIT_OK
+    elif st.phase is Phase.RECONCILE and st.verification_retry:
+        print('다음: 검증 프로세스 종료 확인 후 python -m orca_orchestrator.loop retry-checks --note "..."')
     elif st.phase in (Phase.BLOCKED, Phase.RECONCILE):
         print("다음: 원인을 확인한 뒤 python -m orca_orchestrator.loop reset --note \"...\" 후 run")
     return EXIT_OK if st.phase in (Phase.APPROVAL_PENDING, Phase.DONE) else EXIT_HUMAN
@@ -361,6 +368,8 @@ def main(argv: list[str] | None = None) -> int:
             st = loop.approve(args.note, args.models_checked)
             print("승인 기록함.")
             return finish(st) if args.no_run else finish(loop.run())
+        if args.command == "retry-checks":
+            return finish(loop.retry_checks(args.note))
         if args.command == "reset":
             return finish(loop.reset(args.note))
         if args.command == "stop":

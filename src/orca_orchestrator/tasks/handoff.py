@@ -542,6 +542,7 @@ def claim_task(
     lock_timeout: float = DEFAULT_LOCK_TIMEOUT_SECONDS,
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     registry=None,
+    retry_after: tuple[Attempt, str] | None = None,
 ) -> Claim:
     """Takes ``task_id`` for this session and records the attempt, or raises ClaimRefused.
 
@@ -549,6 +550,8 @@ def claim_task(
     ``probe`` (an executor status query; default: the last stored observation) confirms it ended.
     ``registry`` (``tasks.checks.CheckRegistry``) only changes how the remaining checks are
     judged when the attempt closes; what the attempt records keeps its meaning.
+    retry_after confirms exactly one local attempt and takes its place in the
+    same locked update. A changed or already resolved attempt refuses the retry.
     """
 
     plan_path, results_path = Path(plan_path), Path(results_path)
@@ -578,7 +581,20 @@ def claim_task(
 
         def change(docs: list[dict]) -> None:
             previous = last_attempts(tuple(parse_attempt(d) for d in docs)).get(task_id)
-            if _unresolved(previous) and probe.status(previous, previous.last_run) is ProbeState.EXITED:
+            if retry_after is not None:
+                expected, note = retry_after
+                if (previous != expected or not _unresolved(previous) or previous.executor != EXECUTOR_LOCAL
+                        or previous.state is not AttemptState.UNKNOWN or not note.strip()
+                        or not previous.source_digest or previous.source_digest != attempt.source_digest
+                        or not previous.plan_digest or previous.plan_digest != attempt.plan_digest
+                        or not previous.git_head or previous.git_head != attempt.git_head
+                        or previous.check_digests != attempt.check_digests):
+                    refused.append(ClaimRefused("이전 검증 기록 또는 입력이 달라 재개하지 않음",
+                                                ClaimRefused.UNRESOLVED, task_id))
+                    raise _Abort
+                prior = next(d for d in reversed(docs) if d.get("task") == task_id)
+                prior["resolved"] = {"at": _now_iso(now), "session": SESSION_ID, "note": note.strip()}
+            elif _unresolved(previous) and probe.status(previous, previous.last_run) is ProbeState.EXITED:
                 for d in docs:
                     if d.get("attempt") == previous.attempt_id:
                         d["resolved"] = {"at": _now_iso(now), "session": SESSION_ID, "note": "실행기 상태 조회로 종료 확인"}
