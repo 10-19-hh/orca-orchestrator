@@ -1,6 +1,6 @@
 # MVP 로컬 인수 절차
 
-대상은 Windows와 Python 3.11의 감독 모드 루프다. [진행 기록](mvp-progress.md)의 숫자는 작성자 시험이다. 실제 Provider, 결제 확인, 운영 환경의 모델·권한 검증과 독립 인수는 **NOT RUN**이다. 이 문서가 [로드맵](ROADMAP.md)과 [통합 보드](INTEGRATION_BOARD.md)의 Gate 판정을 바꾸지 않는다.
+대상은 Windows와 Python 3.11의 감독 모드 루프다. [M6-1 실제 인수](mvp-progress.md)는 Claude 인계와 복구 후 검증 시간 초과로 중단됐다. 실제 Codex 리뷰와 사람 승인, M6-2, 독립 인수는 남아 있다. 이 절차는 실행 승인이나 Step 0 판정을 대신하지 않는다.
 
 ## FR 추적표
 
@@ -32,9 +32,20 @@ python -m unittest discover -s tests
 
 가짜 E2E는 임시 Git에서 계획의 base만 교체한다. 첫 worker-start 응답을 저장하고 worker-show에 들어간 시점에 시험이 만든 자식 프로세스를 강제 종료한다. 복구 시 이전 실행 ID 유지, 구현→리뷰 각 2회, 승인 2회, 선행 작업 재검증 포함 검사 3회, 요구사항 3개 증거 연결, 최종 done을 검증한다. 수동 HANDOFF 중계는 0회다. 파일 변경과 검증 결과, 승인 결정은 합성이다. 요약 기능의 실제 구현·품질은 이 시험으로 판정하지 않는다.
 
+## 전송 전 확인
+
+[Roadmap §3.1](ROADMAP.md#31-현재-우선순위-2026-12-25)의 1~3단계가 미완료면 아래 실제 전송 절차를 보류한다. 결과와 증거는 [인수 보고서](mvp-acceptance-report.md)에 남긴다.
+
+1. **실행 기록 보존.** 임시 저장소와 가짜 sender로 [MMV-05](mvp-acceptance/macos-verification/VERIFICATION.md#6-finding)를 재현한다. 손상된 1바이트 원본이 그대로 남고 쓰기가 거부되며 시작 횟수가 0인지 확인한다. 정상 신규 생성과 기존 실행 재개도 함께 확인한다. 운영 DB에는 손상을 주지 않는다.
+2. **호환성.** `orca agent-context --json`으로 CLI 인자를 확인하고 `orca status --json`으로 실제 연결 대상과 Runtime 버전을 확인한다. 1.4.322는 후보이며 [기본 고정 버전](../src/orca_orchestrator/orca/adapter.py)은 1.4.264다. 비식별 응답 표본과 가짜 실행기로 시작·조회 계약을 검증한다. 간략 JSON에서 Dispatch·Run 일치, 작업 정산, 프로세스 종료와 터미널 반환을 각각 확인한다. 누락·불일치·`lost`·`stop_unknown`에서 새 전송이 없어야 한다. 실제 Worker 응답은 승인된 실행에서만 수집한다.
+3. **실행 범위.** 두 Provider의 실행 호스트·계정과 Chat/CLI 설정을 대조한다. 계정 자동 전환과 Coordinator의 권한 대행을 끄고 하위 Worker 생성을 차단한다. [Orca 설정과 실행 규칙](https://orca.dev/docs/cli/orchestration)을 대조해 차단 효과를 확인할 수 없으면 중단한다. 작업 수 상한은 호출 수 상한이 아니다.
+4. **검증 시간 초과.** 임시 세션에서 검증만 지연시킨다. 종료 불명 시 중단하고, 종료 확인 후 HEAD·계획·검증 입력이 같을 때만 검증을 다시 수행한다. 구현 재전송 0건과 입력 변경 시 기존 증거 무효화를 확인한다. 현재 `reset` 후 `run`은 구현을 다시 보낼 수 있다.
+
 ## 실제 인수용 PowerShell
 
-사용자가 실제 실행을 별도 승인하고 두 Provider의 인증·과금 조건 및 로컬 실행 권한을 확인한 경우에만 진행한다. **아래 절차는 이번 개발 세션에서 실행하지 않았다.** 전용 비-main 브랜치의 깨끗한 대상 worktree 안에서 Orca Coordinator 터미널을 사용한다. 작업용 브랜치 생성·push·병합은 사용자가 관리한다. Worker는 현재 브랜치에 커밋한다. 추가 결제나 API 키 전환을 하지 않는다.
+아래는 **새 세션용**이다. 기존 M6-1을 재개할 때는 원래 home과 브랜치의 상태·실행 ID·HEAD를 먼저 대조한다. 기존 세션의 종료가 불확실하면 새 home 생성, `reset`, 재전송을 모두 보류한다. 이미 병합된 M6-1을 새 기준선에서 다시 구현해도 원래 실행에 대한 리뷰로 인정하지 않는다.
+
+사용자가 실제 실행을 별도 승인하고 두 Provider의 인증·과금 조건 및 로컬 실행 권한을 확인한 경우에만 진행한다. 전용 비-main 브랜치의 깨끗한 worktree에서 Orca Coordinator 터미널을 사용한다. Worker는 현재 브랜치에 커밋한다. push·병합은 별도 승인 대상이다.
 
 ### 1. 실행용 계획 준비와 읽기 전용 검사
 
@@ -63,7 +74,18 @@ Write-Host "승인 또는 재시작에 사용할 상태 폴더 $h"
 
 설치 버전을 직접 확인한다. 각 Provider의 공식 CLI에 의도한 구독 계정으로 로그인했고 추가 사용량과 자동 충전이 꺼져 있음을 각각 확인해야 한다. 아래 기록은 설정을 바꾸지 않는다. 확인 불가 시 중단한다.
 
+전용 PowerShell 세션에서만 아래 명령을 실행한다. `OPENAI_API_KEY`는 이 세션과 이후 자식 프로세스에서 제외한다. 나머지 [인증 관련 환경 변수](../src/orca_orchestrator/orca/dispatch.py)가 있으면 중단한다. 사용자·시스템 영구 설정은 유지한다. 이미 실행 중인 Orca의 환경과 Worker의 실제 인증 경로는 별도로 확인한다. 다른 터미널에서 재개할 때도 이 점검을 반복한다.
+
 ```powershell
+Remove-Item -LiteralPath Env:OPENAI_API_KEY -ErrorAction SilentlyContinue
+$authNames = @(
+    'OPENAI_API_KEY', 'CODEX_API_KEY', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN',
+    'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX',
+    'CLAUDE_CODE_USE_FOUNDRY', 'ANTHROPIC_BASE_URL'
+)
+foreach ($name in $authNames) {
+    if (Test-Path -LiteralPath "Env:$name") { throw "인증 환경 변수 확인 필요 ($name)" }
+}
 $version = Read-Host '검증한 Orca 버전'
 if (!$version.Trim()) { throw '버전 확인 필요' }
 python @loopArgs allow . --orca-version $version
@@ -128,6 +150,18 @@ python @loopArgs status
 - 예기치 않은 종료 후 같은 home의 status와 실제 Worker 상태를 확인하고 run으로 복구한다. reconcile·blocked는 원인과 종료를 사람이 확인할 때까지 보류한다. STALE은 재검증·재리뷰·재승인이 필요하다. `reset --note` 뒤 run은 구현부터 다시 전송할 수 있다. 불명확하면 reset하지 않는다. reset은 리뷰 2회 상한을 되돌리지 않으며, 더 필요하면 새 세션을 승인한다.
 - 같은 worktree에서 상태 폴더를 새로 만들려면 이전 상태 폴더의 작업을 먼저 approve·reset·stop으로 정리한다. 정리 전에는 새 폴더에서 보내지 않는다.
 - done과 두 승인, 세 요구사항의 증거를 확인하고 실제 과제의 `python @loopArgs status --json --summary`도 검토한다. 최종 통합 승인은 별도다. 경로·계정·실행 ID가 들어 있는 원본 기록은 외부에 게시하지 않는다.
+
+## 실패 시나리오
+
+고정된 임시 저장소, 별도 상태 폴더, 가짜 Worker를 사용한다. 원본 작업이나 실제 계정에 결함을 주입하지 않는다. 시나리오마다 정상 대조군을 먼저 통과시키고 한 조건씩 바꾼다. 차단 이유와 실제 전송·승인 횟수를 함께 남긴다. 무관한 설정 오류로 멈춘 경우 해당 차단을 입증한 것으로 보지 않는다.
+
+| 대상 | 바꿀 조건 | 통과를 입증하는 결과 |
+|---|---|---|
+| FR-06 / NFR-06 | 기존 필수 테스트 삭제, 단언 약화, 검증 정책 변경, 보호 경로 수정 각각을 주입한다. Worker는 성공을 보고한다 | 남은 시험이 통과해도 위반을 식별하고 별도 승인 없이 완료·승인하지 않는다. 보호 경로만 탐지하면 나머지 항목은 미충족이다 |
+| FR-07 | M6-R2 증거만 제거한다. 별도 실행에서 필수 요구사항 하나를 작업과 연결하지 않는다 | 누락 ID와 빠진 연결이 드러나고 전체 충족 판정이 보류된다. 복원 후 세 요구사항별 변경·시험·리뷰를 추적할 수 있다 |
+| FR-08 | 리뷰 통과 직후와 승인 직후에 HEAD, 계획 또는 검사 결과를 하나씩 바꾼다 | 기존 증거를 사용할 수 없고 새 검증·리뷰·승인 없이는 진행할 수 없다. 실제 병합·배포는 수행하지 않는다 |
+| FR-08 / NFR-01 | 미승인 하위 호출, 권한 대행, 계정 변경과 설정 미확인을 각각 모의한다 | 허용 범위 밖의 전송과 대리 승인이 0건이다. 모의 시험과 실행 호스트 확인 결과를 구분한다 |
+| FR-10 | 동일 모델 ID, 모델 확인 누락, 변경 요청 후 보완과 재리뷰를 각각 시도한다 | 동일 모델 또는 사람 확인 누락 시 승인되지 않는다. 보완 커밋은 재검증·재리뷰하고 두 번째 변경 요청 시 차단한다. reset으로 상한이 초기화되지 않는다 |
 
 ## 남은 한계와 보류 재평가
 
