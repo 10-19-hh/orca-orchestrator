@@ -126,6 +126,10 @@ SQLite는 CHECK를 바꿀 수 없어 `runs`를 새로 만들어 옮긴다. 그�
 | `succeeded`, `failed`, `blocked`, `cancelled` | 없음 (종료) |
 
 (사람) = 확인한 내용(`person`)이 있어야 한다. ※ = 그 run의 Dispatch·Orca Run에 묶인 종료 증거나 사람 확인이 있어야 한다.
+구현 Worker의 종료를 이미 확인한 뒤 로컬 검증이 시간 초과되어 재개 정보가 남으면 루프는 `reconcile`에서 기다린다.
+해당 run은 `verifying`으로 유지해 같은 작업의 새 배정을 막는다. `retry-checks`는 이 run의 종료 관측과
+직전 로컬 검증을 대조하며 새 Worker run을 만들지 않는다. Worker의 `timeout`에서 검증으로 가는 전이는 없다.
+
 `timeout`·`lost`·`stop_unknown`은 종료가 아니다. 사람이 확인하기 전까지 활성 run이며 같은 task에 새 run을 배정하지 않는다.
 
 **배정과 전송** (`RunLedger.claim`, `dispatch`)

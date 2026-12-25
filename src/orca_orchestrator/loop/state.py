@@ -126,6 +126,8 @@ class LoopState:
     implementation: dict[str, Any] | None = None
     review_rounds: dict[str, int] = field(default_factory=dict)  # task -> reviews sent in this session; reset keeps it
 
+    verification_retry: dict[str, str] | None = None  # only a local check timeout after a completed HANDOFF
+
     def event(self, at: str, kind: str, text: str) -> None:
         self.events.append({"at": at, "kind": kind, "task": self.task, "round": self.round, "text": text})
         del self.events[:-MAX_EVENTS]
@@ -136,6 +138,7 @@ class LoopState:
         return max(self.review_rounds.get(self.task, 0), self.review_round)
 
     def clear_task(self) -> None:
+        self.verification_retry = None
         self.implementation = None
         self.candidate, self.review_hash, self.review_round = None, None, 0
         self.task, self.round, self.round_id, self.attempt = None, 0, None, None
@@ -153,6 +156,8 @@ def default_home(environ: dict[str, str] | None = None) -> Path:
 def state_document(st: LoopState) -> dict[str, Any]:
     doc = asdict(st)
     doc["phase"] = st.phase.value
+    if st.verification_retry is None:
+        del doc["verification_retry"]
     if not (st.session and st.session.providers):
         for key in ("candidate", "last_approval", "review_hash", "review_round", "implementation", "review_rounds"):
             del doc[key]
