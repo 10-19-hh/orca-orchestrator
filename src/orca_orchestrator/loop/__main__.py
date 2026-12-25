@@ -44,7 +44,7 @@ from ..tasks.verification import SUPPORTED_CHECKS, VerificationSetupError
 from ..store import StoreError
 from . import cross_review, gate, scheduler, usage
 from .engine import Loop, LoopRefused, iso
-from .state import Phase, Session, StateError, default_home, select_backend, state_document
+from .state import DEFAULT_CHECK_TIMEOUT_MINUTES, Phase, Session, StateError, default_home, select_backend, state_document
 
 EXIT_OK, EXIT_HUMAN, EXIT_REFUSED = 0, 1, 2
 WORKER_START_TIMEOUT_SECONDS = 120.0
@@ -86,6 +86,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="작업을 받을 Worker (기본 claude). 병렬로 돌릴 때는 worktree마다 --home을 따로 둔다")
     s.add_argument("--max-tasks", type=int, default=1, help="이 세션에서 보낼 작업 수 상한 (기본 1)")
     s.add_argument("--max-minutes", type=int, default=120, help="이 세션의 시간 상한 (기본 120분)")
+    s.add_argument("--check-timeout-minutes", type=int, metavar="N",
+                   help=f"로컬 검증 하나의 제한 시간 (기본 {DEFAULT_CHECK_TIMEOUT_MINUTES}분). --checks 목록의 검증은 "
+                        "목록에 적힌 timeout과 비교해 짧은 쪽을 씀")
     s.add_argument("--checks", metavar="ALLOWLIST_JSON",
                    help="사람이 승인한 추가 검증 명령 목록(check-allowlist@1). 세션에 절대 경로로 기록하고 작업 선택·검증·재확인에 "
                         "씀. 승인 기록이 없거나 맞지 않는 검증이 있는 작업은 보내기 전에 blocked. 없으면 내장 unit-tests만 씀")
@@ -315,7 +318,7 @@ def main(argv: list[str] | None = None) -> int:
                               str(Path(args.tasks).resolve()), str(Path(args.results).resolve()), str(repo),
                               args.max_tasks, args.max_minutes,
                               account_alias=account, max_retries=args.max_retries, max_wait_minutes=args.max_wait_minutes,
-                              providers=args.providers,
+                              providers=args.providers, check_timeout_minutes=args.check_timeout_minutes,
                               checks=str(registry.path) if registry is not None else None)
             scheduler.validate(session)
             preview = None
@@ -338,6 +341,7 @@ def main(argv: list[str] | None = None) -> int:
                 return EXIT_REFUSED
             print(f"감독 모드 세션: {repo}")
             print(f"  Provider {', '.join(scheduler.providers(session))} · 작업 최대 {args.max_tasks}개 · 최대 {args.max_minutes}분")
+            print(f"  검증 하나의 제한 시간 {session.check_timeout_seconds() / 60:g}분")
             if session.providers:
                 print("  검증 통과 후 다른 Provider에 리뷰를 전송합니다. 리뷰는 최대 2회입니다.")
             if registry is not None:

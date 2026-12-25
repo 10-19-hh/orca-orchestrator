@@ -32,6 +32,8 @@ from typing import Any, Iterator, Protocol
 from ..tasks.locks import hold
 from ..tasks.verification import write_json
 
+DEFAULT_CHECK_TIMEOUT_MINUTES = 30  # the full Windows suite takes about 10 minutes
+MAX_CHECK_TIMEOUT_MINUTES = 1440
 STATE_SCHEMA = "orca-orchestrator/loop-state@1"
 STATE_FILE = "loop-state.json"
 STORE_FILE = "store.db"
@@ -89,6 +91,10 @@ class Session:
     max_wait_minutes: int = 60
     providers: list[str] | None = None
     contract_digest: str | None = None
+    check_timeout_minutes: int | None = None  # one local check (loop start --check-timeout-minutes); None: the default
+
+    def check_timeout_seconds(self) -> float:
+        return 60.0 * (DEFAULT_CHECK_TIMEOUT_MINUTES if self.check_timeout_minutes is None else self.check_timeout_minutes)
 
 
 @dataclass
@@ -157,6 +163,8 @@ def state_document(st: LoopState) -> dict[str, Any]:
     if st.session and st.session.account_alias is None:
         for key in ("account_alias", "max_retries", "max_wait_minutes"):
             del doc["session"][key]
+    if doc["session"] is not None and doc["session"].get("check_timeout_minutes") is None:
+        del doc["session"]["check_timeout_minutes"]  # a session with the default is stored exactly as before
     if doc["session"] is not None and doc["session"].get("checks") is None:
         del doc["session"]["checks"]  # a session without --checks is stored exactly as before
     return {"schema": STATE_SCHEMA, **doc}

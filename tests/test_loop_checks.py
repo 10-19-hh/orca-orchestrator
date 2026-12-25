@@ -206,7 +206,7 @@ class WithoutChecksTest(unittest.TestCase):
 
 
 class StartCliTest(unittest.TestCase):
-    def run_start(self, env, checks_arg):
+    def run_start(self, env, checks_arg, *more):
         out, err = io.StringIO(), io.StringIO()
         cwd = os.getcwd()
         loop_cli_make, loop_cli.make_loop = loop_cli.make_loop, lambda home, poll=15.0: env.loop()
@@ -215,7 +215,7 @@ class StartCliTest(unittest.TestCase):
             with redirect_stdout(out), redirect_stderr(err):
                 code = loop_cli.main(["--home", str(env.home), "start", "--tasks", str(env.plan),
                                       "--results", str(env.results), "--repo", ".", "--yes", "--max-tasks", "1",
-                                      *(["--checks", checks_arg] if checks_arg else [])])
+                                      *(["--checks", checks_arg] if checks_arg else []), *more])
         finally:
             os.chdir(cwd)
             loop_cli.make_loop = loop_cli_make
@@ -238,6 +238,22 @@ class StartCliTest(unittest.TestCase):
         code, _, err = self.run_start(env, str(env.allow))
         self.assertEqual(code, loop_cli.EXIT_REFUSED)
         self.assertIn("검증 명령 목록", err)
+        self.assertFalse((env.home / "loop-state.json").exists())
+        self.assertEqual(env.worker.specs, [])
+
+    def test_start_records_and_shows_the_check_timeout(self):
+        env = Env(self, behaviours=[{}])
+        code, out, err = self.run_start(env, None, "--check-timeout-minutes", "45")
+        self.assertEqual(code, loop_cli.EXIT_OK, out + err)
+        self.assertIn("검증 하나의 제한 시간 45분", out)
+        self.assertEqual(read_state(env.home).session.check_timeout_minutes, 45)
+        self.assertEqual(env.checks.timeouts, [2700.0])
+
+    def test_start_refuses_an_unusable_check_timeout(self):
+        env = Env(self, behaviours=[{}])
+        code, _, err = self.run_start(env, None, "--check-timeout-minutes", "0")
+        self.assertEqual(code, loop_cli.EXIT_REFUSED)
+        self.assertIn("검증 제한 시간", err)
         self.assertFalse((env.home / "loop-state.json").exists())
         self.assertEqual(env.worker.specs, [])
 

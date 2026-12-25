@@ -158,12 +158,16 @@ class Checks:
     def __init__(self, outcomes):
         self.outcomes = list(outcomes)
         self.calls = []
+        self.timeouts = []  # the limit each run was given, in seconds
 
     def __call__(self, plan, results, task_id, check_id, **kw):
         self.calls.append(task_id)
         outcome = self.outcomes.pop(0) if self.outcomes else (0, OK_STDERR)
         runner = FakeVerifyRunner(outcome)
-        return verify(plan, results, task_id, check_id, runner_factory=runner.factory, python=PYTHON, **kw)
+        try:
+            return verify(plan, results, task_id, check_id, runner_factory=runner.factory, python=PYTHON, **kw)
+        finally:
+            self.timeouts += [timeout for _, timeout, _ in runner.calls]
 
 
 class Env:
@@ -412,6 +416,48 @@ class HumanPointTest(unittest.TestCase):
         self.assertEqual(st.phase, Phase.RECONCILE)
         with self.assertRaises(LoopRefused):
             loop.start(env.session())
+
+
+class CheckTimeoutTest(unittest.TestCase):
+    def test_default_leaves_room_for_a_ten_minute_suite(self):
+        env = Env(self, behaviours=[{}])
+        self.assertEqual(env.start().phase, Phase.APPROVAL_PENDING)
+        self.assertEqual(env.checks.timeouts, [1800.0])
+        raw = json.loads((env.home / "loop-state.json").read_text(encoding="utf-8"))
+        self.assertNotIn("check_timeout_minutes", raw["session"])  # stored as before the option existed
+
+    def test_session_value_is_used_for_checks_and_rechecks_after_a_restart(self):
+        env = Env(self, behaviours=[{}, {}])
+        env.start(check_timeout_minutes=45)
+        self.assertEqual(read_state(env.home).session.check_timeout_minutes, 45)
+        for _ in range(2):  # a new Loop reads the session again; the last run re-checks T-1
+            env.loop().approve("ok")
+            st = env.loop().run(max_steps=200)
+        self.assertEqual(st.phase, Phase.DONE)
+        self.assertEqual(env.checks.calls, ["T-1", "T-2", "T-1"])
+        self.assertEqual(env.checks.timeouts, [2700.0] * 3)
+
+    def test_timed_out_check_stops_for_the_person_and_sends_nothing(self):
+        env = Env(self, behaviours=[{}, {}], outcomes=[CommandTimeout()])
+        st = env.start()
+        self.assertEqual(st.phase, Phase.RECONCILE)
+        self.assertIn("제한 시간 1800초 초과", st.message)
+        self.assertIn("--check-timeout-minutes", st.message)
+        self.assertIn("구현 지시부터 다시 보냄", st.message)
+        self.assertEqual(len(env.worker.specs), 1)
+        self.assertEqual(json.loads(env.results.read_text(encoding="utf-8"))["results"]
+                         if env.results.exists() else [], [])
+        env.loop().reset("프로세스 종료 확인")  # what the message says about continuing
+        st = env.loop().run(max_steps=200)
+        self.assertEqual((st.phase, st.round, len(env.worker.specs)), (Phase.APPROVAL_PENDING, 1, 2))
+
+    def test_unusable_value_is_refused(self):
+        for value in (0, -1, 1441, 1.5, True, "30"):
+            with self.subTest(value=value):
+                env = Env(self, behaviours=[{}])
+                with self.assertRaises(StateError):
+                    env.start(check_timeout_minutes=value)
+                self.assertEqual(env.worker.specs, [])
 
 
 class GateTest(unittest.TestCase):
