@@ -38,7 +38,7 @@ python -m unittest discover -s tests
 
 1. **실행 기록 보존.** 임시 저장소와 가짜 sender로 [MMV-05](mvp-acceptance/macos-verification/VERIFICATION.md#6-finding)를 재현한다. 손상된 1바이트 원본이 그대로 남고 쓰기가 거부되며 시작 횟수가 0인지 확인한다. 정상 신규 생성과 기존 실행 재개도 함께 확인한다. 운영 DB에는 손상을 주지 않는다.
 2. **호환성.** `orca agent-context --json`으로 CLI 인자를 확인하고 `orca status --json`으로 실제 연결 대상과 Runtime 버전을 확인한다. 1.4.322는 후보이며 [기본 고정 버전](../src/orca_orchestrator/orca/adapter.py)은 1.4.264다. 비식별 응답 표본과 가짜 실행기로 시작·조회 계약을 검증한다. 간략 JSON에서 Dispatch·Run 일치, 작업 정산, 프로세스 종료와 터미널 반환을 각각 확인한다. 누락·불일치·`lost`·`stop_unknown`에서 새 전송이 없어야 한다. 실제 Worker 응답은 승인된 실행에서만 수집한다.
-3. **실행 범위.** 두 Provider의 실행 호스트·계정과 Chat/CLI 설정을 대조한다. 계정 자동 전환과 Coordinator의 권한 대행을 끄고 하위 Worker 생성을 차단한다. [Orca 설정과 실행 규칙](https://orca.dev/docs/cli/orchestration)을 대조해 차단 효과를 확인할 수 없으면 중단한다. 작업 수 상한은 호출 수 상한이 아니다.
+3. **실행 범위.** 두 Provider의 실행 호스트·계정과 Chat/CLI 설정을 대조한다. [설정표](orca-1.4.322-compatibility.md#사람이-확인할-orca-설정)의 순서대로 계정 자동 전환, 초기화 후 채팅 재개, Coordinator의 권한 대행을 끄고 Worker 중첩 제한을 1로 둔다. [Orca 설정과 실행 규칙](https://orca.dev/docs/cli/orchestration)을 대조해 차단 효과를 확인할 수 없으면 중단한다. 작업 수 상한은 호출 수 상한이 아니다.
 4. **검증 시간 초과.** 임시 세션에서 구현 HANDOFF 이후 검증만 지연시킨다. `reconcile`과 일반 `run`의 정지를 확인한다. 검증 프로세스 트리 종료 확인 후 `loop retry-checks --note "..."`를 실행한다. HEAD·계획·검증 입력이 같을 때만 검증을 다시 수행하고 구현 재전송 0건, 입력 변경 시 재개 거부, 교차 리뷰와 사람 승인 유지를 확인한다. `reset` 후 `run`은 구현을 다시 보낼 수 있다.
 
 ## 실제 인수용 PowerShell
@@ -74,15 +74,12 @@ Write-Host "승인 또는 재시작에 사용할 상태 폴더 $h"
 
 설치 버전을 직접 확인한다. 각 Provider의 공식 CLI에 의도한 구독 계정으로 로그인했고 추가 사용량과 자동 충전이 꺼져 있음을 각각 확인해야 한다. 아래 기록은 설정을 바꾸지 않는다. 확인 불가 시 중단한다.
 
-전용 PowerShell 세션에서만 아래 명령을 실행한다. `OPENAI_API_KEY`는 이 세션과 이후 자식 프로세스에서 제외한다. 나머지 [인증 관련 환경 변수](../src/orca_orchestrator/orca/dispatch.py)가 있으면 중단한다. 사용자·시스템 영구 설정은 유지한다. 이미 실행 중인 Orca의 환경과 Worker의 실제 인증 경로는 별도로 확인한다. 다른 터미널에서 재개할 때도 이 점검을 반복한다.
+전용 PowerShell 세션에서만 아래 명령을 실행한다. `OPENAI_API_KEY`는 이 세션과 이후 자식 프로세스에서 제외한다. 나머지 [인증·접속 환경 변수](orca-1.4.322-compatibility.md#인증접속-변수-차단-기준)와 원격 지정 변수가 있으면 중단한다. 사용자·시스템 영구 설정은 유지한다. 이미 실행 중인 Orca의 환경과 Worker의 실제 인증 경로는 별도로 확인한다. 다른 터미널에서 재개할 때도 이 점검을 반복한다.
 
 ```powershell
 Remove-Item -LiteralPath Env:OPENAI_API_KEY -ErrorAction SilentlyContinue
-$authNames = @(
-    'OPENAI_API_KEY', 'CODEX_API_KEY', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN',
-    'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX',
-    'CLAUDE_CODE_USE_FOUNDRY', 'ANTHROPIC_BASE_URL'
-)
+$authNames = @(python -c 'from orca_orchestrator.orca.dispatch import AUTH_ENV_NAMES as A, REMOTE_TARGET_ENV_NAMES as R; print(*R, *(n for v in A.values() for n in v), sep=chr(10))')
+if ($LASTEXITCODE -ne 0 -or $authNames -notcontains 'OPENAI_API_KEY') { throw '인증 변수 목록 확인 실패' }
 foreach ($name in $authNames) {
     if (Test-Path -LiteralPath "Env:$name") { throw "인증 환경 변수 확인 필요 ($name)" }
 }

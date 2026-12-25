@@ -253,6 +253,25 @@ class AuthEnvironmentTest(unittest.TestCase):
                 self.assertIn(Reason.API_KEY_ENVIRONMENT_PRESENT, decision.reason_codes, name)
                 self.assertNotIn("secret-value", repr(decision))
 
+    def test_sign_in_and_endpoint_overrides_are_listed(self):
+        for provider, names in (
+                (Provider.CLAUDE, ("ANTHROPIC_PROFILE", "ANTHROPIC_CONFIG_DIR", "ANTHROPIC_FEDERATION_RULE_ID",
+                                   "CLAUDE_CODE_OAUTH_REFRESH_TOKEN", "CLAUDE_CODE_CUSTOM_OAUTH_URL",
+                                   "CLAUDE_CODE_SESSION_ACCESS_TOKEN", "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
+                                   "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+                                   "CLAUDE_CODE_WEBSOCKET_AUTH_FILE_DESCRIPTOR",
+                                   "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST")),
+                (Provider.CODEX, ("OPENAI_BASE_URL", "OPENAI_ORGANIZATION", "OPENAI_PROJECT",
+                                  "OPENAI_WORKLOAD_IDENTITY_CONTEXT", "CODEX_REFRESH_TOKEN_URL_OVERRIDE",
+                                  "CODEX_AUTHAPI_BASE_URL", "CODEX_AGENT_IDENTITY_AUTHAPI_BASE_URL",
+                                  "CODEX_AGENT_IDENTITY_JWKS_BASE_URL", "CODEX_APP_SERVER_LOGIN_ISSUER"))):
+            self.assertLessEqual(set(names), set(AUTH_ENV_NAMES[provider]))
+
+    def test_account_folders_orca_sets_do_not_block(self):
+        for provider, name in ((Provider.CLAUDE, "CLAUDE_CONFIG_DIR"), (Provider.CODEX, "CODEX_HOME")):
+            decision = guard_decision(status_with(), {name: "folder"}, provider)
+            self.assertNotIn(Reason.API_KEY_ENVIRONMENT_PRESENT, decision.reason_codes)
+
 
 class SupervisedLoopTest(unittest.TestCase):
     """The loop itself is unchanged; these run it against the new replies."""
@@ -270,6 +289,21 @@ class SupervisedLoopTest(unittest.TestCase):
             env = Env(self, behaviours=[{}], environ=environ)
             env.start()
             self.assertEqual(env.worker.specs, [])
+
+    def test_sign_in_and_endpoint_variables_send_nothing(self):
+        for name in AUTH_ENV_NAMES[Provider.CLAUDE]:
+            with self.subTest(name):
+                env = Env(self, behaviours=[{}], environ={**BOUND_ENV, name: "x"})
+                env.start()
+                self.assertEqual(env.worker.specs, [])
+        for name in AUTH_ENV_NAMES[Provider.CODEX]:
+            with self.subTest(name):
+                env = Env(self, behaviours=[{}], environ={**BOUND_ENV, name: "x"})
+                gate.record_confirmation(env.home,
+                                         gate.BillingConfirmation("codex", True, True, True, NOW.isoformat(), "test"))
+                state = env.start(provider="codex")
+                self.assertIn(name, state.message)
+                self.assertEqual(env.worker.specs, [])
 
     def test_candidate_version_sends_nothing_without_the_persons_approval(self):
         env = Env(self, behaviours=[{}])
