@@ -38,6 +38,7 @@ from ..orca.workers import (
     WorkerPhase,
     WorkerStartReceipt,
     WorkerStartRequest,
+    is_run_id,
     parse_worker_start,
     worker_start_args,
 )
@@ -148,7 +149,7 @@ class WorkerProbe:
         except ValueError as exc:
             return Reading(ProbeState.UNKNOWN, f"worker-show 조회 불가 ({exc}) · {UNCONFIRMABLE}", True)
         state = PHASE_TO_PROBE[seen.phase()]
-        if state is ProbeState.EXITED and run.orca_run and seen.run_id != run.orca_run:
+        if state is ProbeState.EXITED and (not is_run_id(run.orca_run) or seen.run_id != run.orca_run):
             # an end has to name the Run, as in RunLedger.observe; "still running" without it blocks either way
             return Reading(ProbeState.UNKNOWN, f"worker-show 응답의 Orca Run ID가 없거나 다름 · {UNCONFIRMABLE}", True)
         return Reading(state, seen.text())

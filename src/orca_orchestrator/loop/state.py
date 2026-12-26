@@ -126,6 +126,7 @@ class LoopState:
     implementation: dict[str, Any] | None = None
     review_rounds: dict[str, int] = field(default_factory=dict)  # task -> reviews sent in this session; reset keeps it
 
+    verified_target: str | None = None  # single-provider approval must match the verified inputs
     verification_retry: dict[str, str] | None = None  # only a local check timeout after a completed HANDOFF
 
     def event(self, at: str, kind: str, text: str) -> None:
@@ -138,6 +139,7 @@ class LoopState:
         return max(self.review_rounds.get(self.task, 0), self.review_round)
 
     def clear_task(self) -> None:
+        self.verified_target = None
         self.verification_retry = None
         self.implementation = None
         self.candidate, self.review_hash, self.review_round = None, None, 0
@@ -156,6 +158,8 @@ def default_home(environ: dict[str, str] | None = None) -> Path:
 def state_document(st: LoopState) -> dict[str, Any]:
     doc = asdict(st)
     doc["phase"] = st.phase.value
+    if st.verified_target is None:
+        del doc["verified_target"]
     if st.verification_retry is None:
         del doc["verification_retry"]
     if not (st.session and st.session.providers):

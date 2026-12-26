@@ -105,7 +105,9 @@ python -m orca_orchestrator.loop start --tasks C:\Users\lee\orca-loop\plan.json 
 2. 작업 계약으로 지시문을 만들어 `worker-start`로 보낸다. 지시문에는 요구사항·수락 기준·경로·보호 경로,
    금지 사항(push·merge·브랜치 변경·과금 설정), HANDOFF 파일 경로와 형식이 들어간다.
    보내기 **전에** 전송 의도를 상태 파일에 쓰고, 응답이 없거나 불분명하면 다시 보내지 않는다.
-3. `.orca-loop/handoff/<작업>-<round_id>.json`(`worker-handoff@1`)과 `worker-show`를 15초마다 확인한다.
+3. 새 `worker-start`의 `ready` 응답에 유효한 Dispatch ID와 Orca Run ID가 모두 있어야 한다.
+   Run ID가 없거나 잘못된 경우에는 `reconcile`에서 기다린다. 나중에 조회한 Run ID로 누락된 값을 채우지 않는다.
+   `.orca-loop/handoff/<작업>-<round_id>.json`(`worker-handoff@1`)과 `worker-show`를 15초마다 확인한다.
    HANDOFF가 유효하고 Orca가 Worker 종료(정산·프로세스 종료·터미널 반환)를 보고하면 검증으로 넘어간다.
 4. 현재 HEAD가 HANDOFF의 `head_sha`와 같고 커밋하지 않은 변경이 없을 때만, 그 커밋에서 작업의
    검증 조건(`unit-tests`)을 실행하고 보호 경로 변경을 확인한다. HANDOFF의 자기 보고는 근거로 쓰지 않는다.
@@ -184,12 +186,24 @@ python -m orca_orchestrator.loop retry-checks --note "검증 PID와 자식 프�
 
 - 유효한 세션에서 같은 구현 실행 ID, HANDOFF, 깨끗한 HEAD, 계획, 소스, 검증 정의·승인·입력을 대조한다.
   직전 검증 실행이 이미 해소됐거나 기록이 맞지 않으면 새 검증을 시작하지 않는다.
+  시작할 때 Orca Run ID가 기록되지 않은 실행은 조회 결과만으로 종료를 확정하거나 검증을 재개할 수 없다.
   이 기능 도입 전의 시간 초과 기록이나 Worker 자체의 시간 초과에는 사용할 수 없다.
 - 종료 확인과 새 로컬 실행 기록을 같은 잠금 안에서 저장한다. 해당 작업의 **모든 검증**을 기존 제한 시간으로 다시 실행한다.
   재차 시간 초과되면 새 종료 확인을 기다린다. 검증 실패 시 `blocked`에서 멈추며 보완 지시도 자동으로 보내지 않는다.
 - 통과하면 단일 Provider는 `approval_pending`에서 기다린다. 교차 리뷰는 `review_ready`에서 멈추며
   별도의 `loop run`으로 독립 리뷰를 진행한다. 리뷰 통과 후에도 사람이 모델을 확인하고 승인해야 한다.
 - `reset`은 현재 작업의 재개 정보를 지운다. 이후 `run`은 구현 지시를 다시 보낼 수 있다.
+
+### 검증 도중 저장소가 바뀐 경우
+
+첫 검증과 `retry-checks` 모두 각 검증 실행 전, 결과 파일을 교체하기 전, 검증 종료 뒤에
+구현 HANDOFF와 HEAD, 작업 트리, 계획, 검증 입력을 다시 확인한다. 결과를 저장하기 전에 차이를 발견하면
+해당 결과를 쓰지 않는다. 이미 기록된 개별 결과가 있어도 검증 대상이 바뀌면 승인이나 독립 리뷰로 넘어가지 않는다.
+결과 파일 잠금은 외부 Git 명령을 막지 않으므로 검증과 승인 사이에 같은 worktree에서 다른 작업을 하지 않는다.
+
+단일 Provider의 `approve`는 검증 때 저장한 `verified_target`과 현재 대상을 다시 대조한다.
+파일 내용이 같은 새 커밋도 다른 대상으로 본다. 이전 버전에서 이미 승인 대기 중이던 기록에 이 값이 없다면
+승인하지 않는다. 원본 기록을 보존하고 실행 ID와 작업 상태를 확인한다. `reset` 후에는 구현이 다시 전송될 수 있다.
 
 ## 전송 조건 (감독 모드 게이트)
 

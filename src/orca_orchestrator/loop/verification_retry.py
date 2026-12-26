@@ -8,12 +8,12 @@ from ..tasks.handoff import EXECUTOR_LOCAL, AttemptState, RunEnd, last_attempts,
 from .cross_review import sha
 
 
-def fingerprint(st, handoff, plan, task, registry):
-    """Capture before the first check. The claim also records HEAD, plan and source digests."""
+def fingerprints(st, handoff, plan, task, registry) -> tuple[str | None, str | None]:
+    """Bind retries to their session, and approval to the HANDOFF, plan and effective checks."""
     plan_path, results, repo = map(Path, (st.session.plan, st.session.results, st.session.repo))
     digest = plan_fingerprint(plan_path)
     if not digest or not st.attempt or not st.dispatch_id:
-        return None
+        return None, None
     inputs = []
     if registry is not None:
         context = check_context(registry, plan, plan_path, results, repo)
@@ -24,11 +24,13 @@ def fingerprint(st, handoff, plan, task, registry):
             definition = context.check_digest(task, check)
             source = context.source(cid)
             if not context.approved(cid) or not definition or not source or not source.digest:
-                return None
+                return None, None
             inputs.append([cid, definition, source.digest])
-    return sha([asdict(st.session), st.task, st.round, st.round_id, st.attempt, st.dispatch_id,
-                st.orca_run, st.base_sha, st.handoff_file, asdict(handoff), st.implementation,
-                st.review_rounds, digest, inputs])
+    target = sha([st.dispatch_id, st.orca_run, st.base_sha, asdict(handoff), digest, inputs])
+    retry = sha([asdict(st.session), st.task, st.round, st.round_id, st.attempt, st.dispatch_id,
+                 st.orca_run, st.base_sha, st.handoff_file, asdict(handoff), st.implementation,
+                 st.review_rounds, digest, inputs])
+    return retry, target
 
 
 def previous(st, ledger, fingerprint):

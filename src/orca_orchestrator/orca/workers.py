@@ -20,6 +20,7 @@ and a reply is trusted only for the Dispatch (and Run) it names.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any
@@ -49,6 +50,14 @@ NOT_SENT_ERROR_CODES = frozenset({
     "runtime_unavailable",
     "incompatible_runtime",
 })
+
+
+# Same Run identifiers as run-current. Dispatch identifiers remain opaque.
+RUN_ID_PATTERN = re.compile(r"^run_[A-Za-z0-9]+$")
+
+
+def is_run_id(value: object) -> bool:
+    return isinstance(value, str) and RUN_ID_PATTERN.fullmatch(value) is not None
 
 
 def is_dispatch_id(value: object) -> bool:
@@ -257,6 +266,9 @@ def _may_have_started(error: dict[str, Any]) -> str | None:
         return "error.data 타입 오류"
     if data.get("dispatchId") is not None:
         return "Dispatch가 이미 있음"
+    for flag in ("requestSent", "effectsApplied"):
+        if flag in data and not isinstance(data[flag], bool):
+            return f"error.data.{flag} 타입 오류"
     if data.get("requestSent") is True or data.get("effectsApplied") is True:
         return "요청이 이미 전달됨"
     if data.get("requestSent") is False or data.get("effectsApplied") is False:
@@ -273,9 +285,8 @@ START_FIELDS = ("dispatchId", "taskId", "runId", "state", "mode", "failedStage",
 def parse_worker_start(result: CommandResult, expected_run: str | None = None) -> WorkerStartReceipt:
     """Reads a worker-start reply. Never raises: anything not clearly ready or refused is UNKNOWN.
 
-    Ready counts as started only with a usable ``dispatchId``, string-typed
-    fields and, when ``expected_run`` (the ``--run`` sent) is given, no other
-    Run named in the reply. Text in the reply (an echoed marker, a message)
+    Ready requires both IDs, including when Orca chose the Run. An explicit
+    ``expected_run`` must match. Text in the reply (an echoed marker, a message)
     is never read as proof of anything.
     """
 
@@ -304,7 +315,10 @@ def parse_worker_start(result: CommandResult, expected_run: str | None = None) -
     if dispatch is None and "dispatchId 타입 오류" not in problems:
         problems.append("dispatchId 없음" if raw in (None, "") else "dispatchId 사용 불가")
     run = _s(body, "runId")
-    if expected_run and run and run != expected_run:
+    if dispatch and body.get("state") == "ready" and not is_run_id(run):
+        problems.append("runId가 없거나 형식이 잘못됨")
+        run = None
+    elif expected_run and run and run != expected_run:
         problems.append(f"Run 불일치 (보낸 Run {expected_run} · 응답 {run})")
     state = _s(body, "state")
     started = (state == "ready" and payload["ok"] is True and result.exit_code == 0 and not problems)

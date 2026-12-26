@@ -116,6 +116,14 @@
 
 이 변경은 1.4.264에도 적용된다. 대상 이름이 없는 `status` 응답과 새 인증 변수는 이제 전송을 막는다.
 
+### 시작 응답의 추가 확인
+
+- `ready`에는 Dispatch ID와 `run-current` 형식의 Run ID가 둘 다 필요하다. `--run`을 생략해 Orca가 Run을 만든 경우에도 적용한다.
+  Run ID가 빠진 시작 응답은 Dispatch ID를 보존하고 결과 미확인으로 처리한다. 같은 Dispatch를 나중에 조회해도
+  원래 Run과 대조할 수 없으므로 자동으로 종료를 인정하지 않는다.
+- `runtime_unavailable` 등의 오류에서 `error.data.requestSent`와 `effectsApplied`는 응답에 있을 때 JSON 불리언이어야 한다.
+  문자열, 숫자, `null` 등은 전송 거절의 근거로 쓰지 않는다. 다른 필드가 `false`여도 결과 미확인으로 멈춘다.
+
 ## 5. 테스트 결과
 
 같은 컨테이너(Linux, Python 3.13)에서 수정 전후 전체 회귀를 같은 방식으로 실행했다.

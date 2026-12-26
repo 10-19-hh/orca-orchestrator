@@ -254,6 +254,7 @@ def save_result(
     *,
     lock_timeout: float = DEFAULT_LOCK_TIMEOUT_SECONDS,
     recheck: Callable[[TaskPlan], str | None] | None = None,
+    target_matches: Callable[[str | None], bool] | None = None,
 ) -> tuple[int, bool]:
     """Read latest, validate, merge and replace, one process at a time.
 
@@ -286,6 +287,8 @@ def save_result(
                 raise VerificationNotRecorded(
                     f"검증하는 동안 작업 정의의 검증 조건이 바뀜 ({plan_path.name})", result
                 )
+            if target_matches is not None and not target_matches(result.git_head):
+                raise VerificationNotRecorded("저장 직전 검증 대상이 바뀌어 결과를 기록하지 않음", result)
             try:
                 write_results(results_path, merged)
             except OSError as exc:
@@ -378,6 +381,7 @@ def verify(
     claim=None,
     checks=None,
     check_runner_factory: Callable[..., object] | None = None,
+    target_matches: Callable[[str | None], bool] | None = None,
 ) -> VerificationRun:
     """Runs one check once and records it.
 
@@ -385,6 +389,9 @@ def verify(
     allowlist checks; a check ID it lists runs through :func:`_verify_allowlisted`
     (``check_runner_factory``, default ``ProcessTreeRunner``). Without it, or for
     ``unit-tests``, nothing differs from before.
+
+    A supervised loop may pin its target with ``target_matches(HEAD)``. Check it
+    before launch and again under the results lock before publishing the outcome.
 
     ``claim`` is the caller's hold on the task (the flow keeps one per task);
     without it this call takes the task itself, so a task another session is
@@ -398,7 +405,7 @@ def verify(
     if checks is not None and checks.get(check_id) is not None:
         return _verify_allowlisted(plan_path, results_path, task_id, check_id, checks, repo=repo, timeout=timeout,
                                    lock_timeout=lock_timeout, environ=environ, runner_factory=check_runner_factory,
-                                   now=now, git=git, claim=claim)
+                                   now=now, git=git, claim=claim, target_matches=target_matches)
     plan_path, results_path, repo = Path(plan_path), Path(results_path), Path(repo).resolve()
     plan, command, digest = prepare(plan_path, results_path, task_id, check_id, repo)
     own_files = tool_files(plan_path, results_path)
@@ -406,6 +413,8 @@ def verify(
     if before.digest is None:
         raise VerificationSetupError(before.error or "검증 대상 파일을 확인할 수 없음")
     basis = code_basis(repo, own_files, git)
+    if target_matches is not None and not target_matches(basis.head):
+        raise VerificationSetupError("실행 직전 검증 대상이 바뀜")
     python = python if python is not None else sys.executable
     if not python:
         raise VerificationSetupError("Python 실행 파일 경로를 알 수 없어 실행하지 않음")
@@ -415,7 +424,7 @@ def verify(
         try:
             run = _execute(plan_path, results_path, task_id, check_id, repo, command, digest, before, basis,
                            own_files, python, timeout, lock_timeout, environ, runner_factory, now,
-                           lambda pid: held.executor_started(check_id, f"pid:{pid}"))
+                           lambda pid: held.executor_started(check_id, f"pid:{pid}"), target_matches)
         except VerificationTimedOut as exc:
             held.run_ended(check_id, RunEnd.UNKNOWN, message=exc.message)
             raise
@@ -443,7 +452,7 @@ def verify(
 
 
 def _execute(plan_path, results_path, task_id, check_id, repo, command, digest, before, basis, own_files, python,
-             timeout, lock_timeout, environ, runner_factory, now, on_start) -> VerificationRun:
+             timeout, lock_timeout, environ, runner_factory, now, on_start, target_matches) -> VerificationRun:
     runner = runner_factory(child_environment(repo, os.environ if environ is None else environ))
     started = now()
     extra = {"on_start": on_start} if getattr(runner, "reports_start", False) else {}
@@ -474,7 +483,8 @@ def _execute(plan_path, results_path, task_id, check_id, repo, command, digest, 
         task_id, check_id, outcome, output.exit_code, f"{command.display} · {stamp} · {summary.text}", digest,
         before.digest, basis.head, basis.dirty,
     )
-    kept, replaced = save_result(plan_path, results_path, result, lock_timeout=lock_timeout)
+    kept, replaced = save_result(plan_path, results_path, result, lock_timeout=lock_timeout,
+                                 target_matches=target_matches)
     return VerificationRun(result, command, output, summary.text, kept, replaced)
 
 
@@ -581,7 +591,7 @@ def _still_same(registry, spec, before, repo: Path, own_files, environ, git):
 
 
 def _verify_allowlisted(plan_path, results_path, task_id: str, check_id: str, registry, *, repo, timeout: float,
-                        lock_timeout: float, environ, runner_factory, now, git, claim) -> VerificationRun:
+                        lock_timeout: float, environ, runner_factory, now, git, claim, target_matches) -> VerificationRun:
     from .checks import executable_path
     from .handoff import RunEnd, claim_task  # handoff imports this module
 
@@ -592,6 +602,8 @@ def _verify_allowlisted(plan_path, results_path, task_id: str, check_id: str, re
     own_files = tool_files(plan_path, results_path)
     legacy = source_state(repo, own_files)  # kept in the handoff attempt as before; never judges this check
     basis = code_basis(repo, (*own_files, *registry.own_files()), git)
+    if target_matches is not None and not target_matches(basis.head):
+        raise VerificationSetupError("실행 직전 검증 대상이 바뀜")
     command = AllowlistedCommand(check_id, spec.label, spec.display, spec)
     argv = [str(executable_path(spec)), *spec.argv[1:]]
     limit = min(timeout, spec.timeout)
@@ -599,7 +611,7 @@ def _verify_allowlisted(plan_path, results_path, task_id: str, check_id: str, re
     def body(on_start) -> VerificationRun:
         return _execute_allowlisted(plan_path, results_path, task_id, check_id, registry, spec, before, digest,
                                     basis, own_files, repo, cwd, argv, limit, command, lock_timeout, env_now,
-                                    runner_factory, now, git, on_start)
+                                    runner_factory, now, git, on_start, target_matches)
 
     def execute(held) -> VerificationRun:
         held.run_started(check_id)
@@ -634,7 +646,7 @@ def _verify_allowlisted(plan_path, results_path, task_id: str, check_id: str, re
 
 def _execute_allowlisted(plan_path, results_path, task_id, check_id, registry, spec, before, digest, basis,
                          own_files, repo, cwd, argv, limit, command, lock_timeout, environ, runner_factory, now, git,
-                         on_start) -> VerificationRun:
+                         on_start, target_matches) -> VerificationRun:
     from .check_runner import ProcessTreeRunner, TreeEndUnknown
     from .checks import child_environment, effective_digest, judge, redact
 
@@ -676,6 +688,7 @@ def _execute_allowlisted(plan_path, results_path, task_id, check_id, registry, s
             return f"검증하는 동안 작업 정의의 검증 조건이 바뀜 ({plan_path.name})"
         return None
 
-    kept, replaced = save_result(plan_path, results_path, result, lock_timeout=lock_timeout, recheck=recheck)
+    kept, replaced = save_result(plan_path, results_path, result, lock_timeout=lock_timeout, recheck=recheck,
+                                 target_matches=target_matches)
     shown = CommandResult(tuple(argv), output.exit_code, redact(output.stdout, environ), redact(output.stderr, environ))
     return VerificationRun(result, command, shown, verdict.summary, kept, replaced)
