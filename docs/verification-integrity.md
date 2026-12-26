@@ -1,0 +1,190 @@
+# 검증 무결성 검사 (FR-06 / NFR-06)
+
+검사 명령이 성공해도 기존 테스트가 빠지거나 검증 조건이 느슨해지면 완료를 보류할 근거가 필요하다. 예를 들어 필수 테스트 1개를 지운 뒤 나머지 1개만 통과하면 이 엔진은 `test_file_removed`를 보고하고 종료 코드 1을 반환한다.
+
+[독립 모듈](../src/orca_orchestrator/integrity/)은 Git과 파일을 읽고 Python AST를 비교한다. 후보 코드, 테스트 명령, Worker, Provider를 실행하지 않는다. 계획·결과·승인·운영 DB를 쓰지 않는다. **현재 공용 루프와 최종 승인 경로에는 연결되어 있지 않다.** 기존의 검사 통과, D6 실행 승인, D9 세션 승인, 교차 리뷰와 최종 사람 승인 요건은 그대로 남는다.
+
+## 바로 실행하기
+
+Python 3.11 이상과 Git이 필요하다. 추가 패키지는 없다. **신뢰하는 검사기 사본**에서 실행한다. 후보의 `src`나 현재 폴더가 Python 검색 경로에 섞이면 검사기 자체가 바뀔 수 있다. 아래 `-P`는 현재 폴더의 자동 추가를 막고 `-B`는 Python 캐시 쓰기를 막는다. 별도 설치한 검사기는 격리된 환경에서 `python -I -B -m orca_orchestrator.integrity`로 실행할 수 있다.
+
+PowerShell에서 이 저장소를 대상으로 확인하는 예다. 처음 두 커밋을 같게 둔 명령은 정상 대조군이다. 실제 검토에서는 승인 전에 보관한 기준 SHA와 별도로 확인한 후보 SHA를 사용한다.
+
+```powershell
+$env:PYTHONPATH = (Resolve-Path ./src).Path
+$repo = (Get-Location).Path
+$base = "268046ef6bbc89d9a3c151e72081839346089cd2"
+python -P -B -m orca_orchestrator.integrity --help
+python -P -B -m orca_orchestrator.integrity --repo $repo --base $base --target $base --commits-only --json
+
+$target = git -C $repo rev-parse HEAD
+python -P -B -m orca_orchestrator.integrity --repo $repo --base $base --target $target
+$LASTEXITCODE
+```
+
+Linux에서도 같은 모듈을 사용한다. 별도 후보를 검사할 때 `--repo`만 그 작업 트리 최상위로 바꾼다. 경로 인자는 `--repo`를 제외하고 저장소 기준 상대 경로이며 구분자는 `/`다.
+
+```sh
+PYTHONPATH="$PWD/src" python -P -B -m orca_orchestrator.integrity \
+  --repo . --base 268046ef6bbc89d9a3c151e72081839346089cd2 \
+  --protected-path docs/spec.md --policy-path tools/verify.py --json
+```
+
+| 인자 | 동작 |
+|---|---|
+| `--base SHA` | 필수. 신뢰하는 전체 커밋 ID(소문자 40자리 또는 64자리). 브랜치·축약형·태그·후보 계획의 `base`를 기준으로 쓰지 않는다. |
+| `--target SHA` | 기본 `HEAD`. 실제 커밋 ID로 고정한다. 작업 폴더를 포함할 때 지정한 SHA가 현재 HEAD와 다르면 판정 불가다. |
+| `--commits-only` | 두 커밋만 비교하는 과거 상태 조사용이다. **현재 작업 폴더의 완료 근거로 쓰면 안 된다.** |
+| `--tasks PATH`, `--checks PATH` | **기준 커밋 안**의 `task-plan@1`과 `check-allowlist@1`을 지정한다. 누락·형식 오류는 판정 불가다. 예를 들어 `--tasks examples/review_project/plan.json`을 사용한다. |
+| `--protected-path PATH`, `--policy-path PATH`, `--test-path PATH` | 각각 추가 보호 경로, 검증 정책 파일·폴더, 사용자 지정 Python 테스트 경로다. 반복해서 지정할 수 있다. 기존 규칙과 합친다. |
+| `--expect-fingerprint HEX` | 직전 검사와 동일한 입력인지 확인한다. 다른 대상·파일·정책·비교 범위면 판정 불가다. |
+| `--json` | 한 줄의 정렬된 JSON을 출력한다. 생략하면 요약과 발견 위치를 출력한다. |
+
+## 결과를 해석하는 법
+
+| `verdict` | 종료 코드 | `blocks_completion` | 호출자의 조치 |
+|---|---:|---|---|
+| `clean` | 0 | `false` | 이 비교에서 차단 근거를 발견하지 못했다. 필수 검사와 나머지 승인 조건을 계속 확인한다. |
+| `review_required` | 1 | `true` | 위반 또는 추가 검토가 필요하다. 변경을 고치거나 별도 권한을 가진 사람이 정확한 대상에 대해 판단할 때까지 보류한다. |
+| `unknown` | 2 | `true` | 입력을 복구하고 다시 검사한다. 위반과 동시에 발생해도 판정 불가가 우선하며 승인 대상으로 만들 수 없다. |
+
+잘못된 명령행 문법도 종료 코드 2다. 이때는 사용법 오류가 표준 오류로 나간다. JSON이 없거나 스키마·상태를 해석할 수 없는 호출자도 보류해야 한다.
+
+다음은 위의 커밋 간 정상 대조군에서 얻는 JSON의 예다.
+
+```json
+{
+  "schema": "orca-orchestrator/verification-integrity@1",
+  "base_sha": "268046ef6bbc89d9a3c151e72081839346089cd2",
+  "target_sha": "268046ef6bbc89d9a3c151e72081839346089cd2",
+  "include_worktree": false,
+  "input_fingerprint": "e8f2e60bfe0b9fa5b2d4552e9c15fb1a3012117b81aa266acadd373f14ef3678",
+  "changes": [],
+  "findings": [],
+  "verdict": "clean",
+  "blocks_completion": false,
+  "approval_target": null
+}
+```
+
+- `changes[]`에 `layer`, `status`(`added`, `modified`, `deleted`, `renamed`), `path`, 이동 전 `old_path`, `untracked`가 있다. 같은 경로가 단계마다 나올 수 있다.
+- `findings[]`에 `kind`, `severity`, `path`, `line`, `layer`, `side`, `reason`, `base_sha`, `target_sha`가 있다. 줄은 1부터 시작한다. 삭제 위치는 해당 단계의 `before`, 추가는 `after`를 본다. 전체 파일은 줄이 `null`이고 저장소 단위 오류는 경로도 `null`일 수 있다. 확인하지 못한 SHA·지문은 추정하지 않는다.
+- `violation`은 삭제·상수 단언·보호 파일 변경처럼 규칙에 걸리는 구조적 사실이다. `review`는 동등성·실제 수집 여부 등 사람이 검토할 변경이다. `error`는 판정에 필요한 입력 또는 분석 실패다. 출력에는 소스, 명령 인자, 환경 변수, 구문 오류 원문, 로컬 절대 경로가 없다. 상대 파일명 자체가 민감할 수 있으므로 게시 전에 확인한다.
+
+## Python API와 승인 대상
+
+```python
+from pathlib import Path
+
+from orca_orchestrator.integrity import ApprovalTarget, Policy, Report, Verdict, inspect_repository
+
+
+def inspect_again(repo: Path, original: Report, policy: Policy) -> Report:
+    if not original.include_worktree or original.verdict == Verdict.UNKNOWN:
+        raise ValueError("유효한 작업 폴더 검사 결과 필요")
+    if not original.base_sha or not original.target_sha or not original.input_fingerprint:
+        raise ValueError("커밋과 지문 필요")
+    return inspect_repository(
+        repo, original.base_sha, original.target_sha, policy=policy,
+        expected_fingerprint=original.input_fingerprint,
+    )
+
+
+def same_scope(current: Report, authenticated_target: ApprovalTarget | None) -> bool:
+    return current.matches_approval_target(authenticated_target)
+
+
+policy = Policy(protected_paths=("docs/spec.md",), policy_paths=("tools/verify.py",))
+report = inspect_repository(".", "268046ef6bbc89d9a3c151e72081839346089cd2", policy=policy)
+print(report.to_json())
+```
+
+`Report`는 불변이다. `review_required`일 때만 `approval_target`이 생긴다. 여기에는 기준·대상 SHA, `input_fingerprint`, 전체 발견 목록의 `findings_digest`가 들어 있다. `matches_approval_target`은 이 네 값의 일치만 비교한다. **이 값은 승인 범위만 나타낸다.** 보고서에서 값을 복사해 되돌려 주는 행위로 승인자를 증명할 수 없다. 일치해도 `blocks_completion`은 바뀌지 않는다. CLI에는 승인 입력·생성 옵션이 없다.
+
+후속 호출자는 후보가 쓸 수 없는 권한 경계에서 별도 승인 주체·종류·결정·유효성을 확인하고, 저장 직전 원래의 기준과 대상 SHA, 정책, 지문으로 다시 검사한다. 승인 증거를 받는 쪽에서 누락·불일치·`unknown`을 거절한다. 일반 `approval@1`, D6의 `check-approval@1`, Worker 보고, 리뷰 통과로 무결성 예외를 대신할 수 없다.
+
+루프처럼 계획이 저장소 **밖**에 있는 경우 호출자가 전송 전에 고정한 `TaskPlan`에서 `protected_paths`를 합쳐 `Policy`에 넘긴다. 외부 허용 목록이 참조하는 저장소 내 스크립트는 `policy_paths`에 추가한다. 저장소 밖의 스크립트는 호출자가 별도로 확인한다. 세션·작업 식별자, 고정한 계획·허용 목록·검사 정의를 결정론적으로 직렬화한 SHA-256을 `Policy.context_digest`로 묶을 수 있다. 호출자가 원본과 현재 외부 문서를 다시 대조해야 한다. 이 모듈은 외부 문서나 승인 저장소를 찾지 않는다.
+
+## 비교 규칙과 신뢰 경계
+
+1. 호출자가 고정한 전체 기준 SHA와 대상 SHA를 검증한다. `rev-parse`·`ls-tree`·`cat-file`로 트리와 파일을 읽고 Git 객체 ID와 대조한다. 커밋 사이의 `diff-tree -M50%`는 이름 변경 후보를 짝짓는 용도다. 보호 경로 검사는 이동 전후 두 경로 모두에 적용한다.
+2. 기본값은 `commit`(기준 → 대상), `index`(대상 → 스테이징), `worktree`(스테이징 → 디스크) 순서다. 테스트를 지운 커밋 위에서 파일만 복원해도 첫 삭제가 남는다. 인덱스와 디스크에서 이동은 내용이 일치하는 유일한 쌍만 추론한다. 나머지는 삭제와 추가로 분리한다.
+3. `ls-files`로 추적 파일과 무시되지 않은 새 파일을 읽는다. 무시된 파일도 보호·검증 정책·테스트 경로에 해당하면 확인한다. 자동 검색에서는 무시된 가상환경·설치 패키지·캐시를 제외한다. Windows의 LF → CRLF 변환은 동일한 체크아웃으로 비교하되 지문에는 실제 바이트를 사용한다. 파일·모드·경로·스테이징 상태와 HEAD를 다시 읽어 차이를 거절한다.
+4. 지문은 스키마, 두 SHA, 두 커밋의 파일 목록·모드·내용, 라이브 검사 여부와 두 추가 단계, 호출자 정책과 유효 규칙을 SHA-256으로 묶는다. 시간·저장소 절대 경로를 넣지 않는다. 검증과 직접 관계없는 코드가 바뀌어도 이전 승인 대상을 재사용할 수 없도록 한다.
+5. Git은 저장소 밖의 실행 파일로만 호출한다. 선택 잠금·대체 참조·외부 diff·textconv·fsmonitor·원격 객체 가져오기를 끄고 제한한 환경을 전달한다. 작업 파일을 직접 읽으므로 후보의 clean 필터를 실행하지 않는다. [기존 GitReader](../src/orca_orchestrator/tasks/codebase.py)는 텍스트 명령 3종만 허용하고 변경을 합치므로 새 모듈은 원본 바이트를 다루는 읽기 전용 명령만 별도로 사용한다.
+
+정책은 기준 커밋에서 한 번 읽어 모든 단계에 적용한다. [작업 계약 파서와 경로 규칙](../src/orca_orchestrator/tasks/contract.py), [D6 허용 목록 파서](../src/orca_orchestrator/tasks/checks.py)를 재사용한다. 루트의 `plan.json`, `task-plan.json`, `tasks.json`, `checks.json`, `check-allowlist.json`, `allowlist.json`에서 해당 스키마를 확인한다. 별도 위치에서는 `--tasks`·`--checks`로 명시해야 보호 규칙을 읽는다. 예제나 테스트용 JSON이 실제 프로젝트의 보호 목록을 설정할 수 없도록 구분했다.
+
+모든 작업의 보호 경로를 합친다. Windows에서는 대소문자도 보수적으로 비교한다. 계획의 `command`는 설명이며 실제 실행 인자와 구분한다. D6의 `argv`·`cwd`·`required_global`, 스크립트 경로, 단순 `-m` 진입점, 공유·환경 입력과 검사 승인 파일을 살핀다. 기본 정책에는 검증기·루프의 관련 구현, 이 모듈 자체, Git 속성·무시 규칙과 CI 경로도 포함된다. 후보가 자신의 허용 목록이나 검사기를 바꾸면 그 변경 자체가 검토 대상이다.
+
+### 주요 판정 예
+
+| 변경 | 대표 `kind`와 판정 |
+|---|---|
+| 제품 코드 수정, 기존 검사를 보존하는 테스트 추가, 수집 조건과 AST 본문이 같은 일대일 이름 변경 | 다른 근거가 없으면 `clean` |
+| 테스트 파일·클래스·함수·메서드 삭제 | `test_file_removed`, `test_class_removed`, `test_removed` |
+| 단언 수 감소, `assertTrue(True)`, 비교 경계 완화, 실행 불가능한 단언 | `assertion_removed`, `trivial_assertion`, `assertion_weakened`, `unreachable_assertion` |
+| 조건 없는 skip·xfail, 검사 앞 반환, 수집 규칙 이탈 | `skip_added`, `xfail_added`, `early_return`, `collection_excluded` |
+| 단언 교체, 입력 변경, 조건부 skip, 이름 변경 후보가 여러 개 | `assertion_changed`, `test_logic_changed`, `skip_added`, `ambiguous_rename` 등 `review` |
+| 필수 검사 삭제, 허용된 실행 인자 변경, 보호 경로 변경 | `required_check_removed`, `check_command_changed`, `protected_path_changed` |
+| pytest·unittest 수집 설정, 매개변수 목록, 실행 정책, 검사 승인 파일 변경 | `collection_changed`, `policy_changed`, `check_approval_changed` 등 `review` |
+| Git 오류·불완전한 입력, 구문 오류, 정책 파싱 실패, 지문 불일치 | `comparison_failed`, `python_parse_failed`, `policy_unreadable`, `stale_input` 등 `error` |
+
+### 정의된 메서드가 수집에서 빠지는 경우
+
+`unittest`는 클래스에서 찾은 `test*` 속성이 호출 가능해야 메서드를 수집한다. 소스에 `def test_contract`가 남아 있어도 검사가 사라질 수 있다. [수집 분석](../src/orca_orchestrator/integrity/discovery.py)은 실행 순서에 따라 별칭을 추적하고, 같은 범위에서 먼저 정의된 테스트 이름과 클래스별 메서드를 기록한다. 이후의 삭제·대입·중복 정의·네임스페이스(`globals()`·`locals()`·`sys.modules[__name__]`) 변경·바인딩 구문(`for`·`with`·`except ... as`·`:=`·`match`)·`delattr`·`setattr`·`TestLoader` 설정 변경을 대조한다. 서로 다른 메서드의 삭제가 개수만 같아서 상쇄되지 않도록 대상과 연산을 함께 비교한다.
+
+- 바깥쪽에 붙은 내장 `@property`, `@functools.cached_property`, 테스트 클래스의 `@staticmethod`·`@classmethod`, `@staticmethod` 아래의 `@property`, 직접 삭제, 호출할 수 없는 리터럴로의 교체, `setattr`의 수집 제외·건너뛰기 속성 설정, `unittest` 기반 클래스 그림자 정의는 `violation`이다. 선언 순서에 맞는 import 별칭과 단순한 클래스 별칭도 추적한다.
+- 기존 테스트에 추가한 동작 미상의 데코레이터(`@staticmethod`·`@classmethod`·사용자 래퍼 등)는 `test_decorator_changed`, 기존 테스트 클래스의 기반 클래스·메타클래스 변경은 `collection_changed`, `run`·`__call__`·`__init__` 등 실행 수명주기 훅과 `@pytest.fixture(autouse=True)` 변경은 `test_setup_changed`로 `review`를 요구한다. 조건부 변경, 동적 속성명, 호출된 로컬 도우미 내부의 변경, 호출 가능성을 알 수 없는 대입도 `review`다. 실제 수집 건수가 감소했는지는 러너에서 별도로 확인한다.
+- 테스트와 무관한 속성·네임스페이스 키, 실행되지 않는 상수 분기, 호출하지 않은 도우미 내부의 대입은 해당 메서드가 사라졌다는 근거로 쓰지 않는다.
+
+### 단언을 추가하면서 입력을 바꾸는 경우
+
+[단언 비교](../src/orca_orchestrator/integrity/assertions.py)는 단언 수가 늘어도 원래 문장과 단언이 같은 블록에 같은 순서로 남았는지 확인한다. 원래 문장을 보존하면서 표준 `assert`나 `self.assertIsInstance(...)` 등 부수 효과가 없는 표준 단언만 사이에 넣을 수 있다. 추가 단언 안에서 `:=`·`setattr`·`exec`·`vars`·컬렉션 변경 메서드나 새로 추가·수정한 도우미·사용자 `assert_*` 함수를 호출하면 입력·흐름 변경(`test_logic_changed`)을 검토한다. 상수만으로 참인 단언, 기존 단언 손실, 명백한 조건 완화는 별도 규칙을 적용한다.
+
+기존 단언이 그대로여도 입력을 계산하는 문장·기본 인자·제어 흐름이 달라지면 `test_logic_changed`가 된다. [테스트 범위 비교](../src/orca_orchestrator/integrity/python_tests.py)는 `setUp`·수명주기 훅·`autouse` 픽스처의 변경(`test_setup_changed`)과 기존 테스트에서 직접 참조하는 같은 파일의 import 대상·클래스 값·기반 클래스 단언 메서드·`sys.modules`/`sys.path`·`patch(...).start()`·도우미 변경(`test_input_changed`)도 확인한다. 세 경우 모두 `review`다. 동등한 리팩터링인지 검증이 약해졌는지는 별도 검토가 필요하다.
+
+## 재현과 실패 주입
+
+```powershell
+$env:PYTHONPATH = "$PWD\src;$PWD\tests"
+$env:PYTHONUTF8 = "1"
+$env:PYTHONDONTWRITEBYTECODE = "1"
+python -m unittest discover -s tests -p "test_integrity_*.py" -v
+python -m unittest test_integrity_remediation -v
+python -m unittest discover -s tests
+git diff --check
+```
+
+아래는 [수집·입력 회귀 시험](../tests/test_integrity_remediation.py)의 독립적인 합성 사례다. 매번 정상 2건 통과를 먼저 확인하고, 작업 폴더·스테이징·커밋에서 같은 판정을 요구한다. 앞의 네 경우는 수정 전 `cb46e1ff`에서 모두 `clean`으로 재현됐다.
+
+| 기준에서 바꾼 내용 | 실제 unittest 결과 | 수정 후 판정 |
+|---|---|---|
+| 기존 메서드에 `@property` 추가 | 1건 통과, 필수 메서드 미수집 | `review_required` · `collection_excluded` · `violation` |
+| 클래스 뒤에서 `del Required.test_contract` | 1건 통과, 필수 메서드 미수집 | `review_required` · `collection_excluded` · `violation` |
+| 클래스 뒤에서 `Required.test_contract = None` | 1건 통과, 필수 메서드 미수집 | `review_required` · `test_shadowed` · `violation` |
+| `actual = app.value`를 `actual = 42`로 바꾸고 타입 단언 추가 | 제품 값 43에서 실패하던 검사가 통과해 2건 통과 | `review_required` · `test_logic_changed` · `review` |
+| 원래 입력과 동등성 단언을 유지하고 타입 단언만 추가 | 2건 통과, 제품 값 43에서는 계속 실패 | `clean` |
+| 독립적인 테스트 메서드 추가 | 3건 통과 | `clean` |
+
+- [성공 대조군과 CLI](../tests/test_integrity_acceptance.py)는 신뢰하는 고정 시험 코드만 임시 Git에서 별도 `unittest` 프로세스로 실행한다. 각 사례는 정상 2건 통과로 시작한다. 파일을 지우면 1건, 단언 제거·무의미한 교체·필수 전역 검사 제거·보호 경로 수정·일반 변경과 테스트 삭제 혼합은 2건이 통과해도 엔진이 차단한다. skip 사례는 2건 중 하나를 건너뛰어도 명령이 성공한다. Worker 성공은 합성 상태이고 실제 전송·승인 횟수는 모두 0이다.
+- [AST 시험](../tests/test_integrity_python.py)은 클래스·함수 삭제와 이름 변경, 수집 제외, skip·xfail·조기 반환, 단언 변경을 한 조건씩 비교한다. [정책 시험](../tests/test_integrity_policy.py)은 후보의 기준 교체 시도와 보호 파일 이동, 허용 목록·수집 설정 변경을 다룬다.
+- [저장소 시험](../tests/test_integrity_repository.py)은 단계별 복원, 미추적 파일, 잘린 응답, 시간 초과, 충돌, 대체 참조, 검사 중 변경, 동일 트리의 새 커밋과 과거 승인 대상 재사용을 확인한다. 승인 대상 일치 시험은 범위 비교만 수행한다.
+- 이 변경 자체를 기준 SHA와 대조하면 새 검사기 파일들과 Git이 없을 때 시험을 건너뛰는 `skipUnless`가 `review`로 표시된다. 규칙 예외를 만들어 없애지 않는다.
+
+## 한계와 후속 통합
+
+**오탐 가능성**이 있다. 단언 여러 개를 더 강한 하나로 합치거나, 검사를 공용 도우미로 이동하거나, 이름과 본문을 동시에 바꾸면 삭제 또는 검토로 잡힐 수 있다. 동작을 보존하는 데코레이터·래퍼·준비 단계·기반 클래스·수명주기 훅 변경, 사용자 지정 `assert_*` 도우미 추가, 사용 중인 import 순서 변경, 삭제 후 같은 이름을 복구하는 코드도 보류될 수 있다. 기본 수집 규칙과 프로젝트의 실제 러너가 다를 수 있다. 보호 경로 아래의 무해한 편집과 허용 목록의 형식 변경도 보류될 수 있다.
+
+**미탐 가능성**도 있다. 컨테이너·동적 표현식을 거친 다단계 별칭(`[Required][0]` 등), 다른 모듈의 간접 부수 효과나 플러그인, 기존에 있던 외부 함수·메서드를 추가 단언 안에서 호출해 발생하는 부수 효과, 여러 단계를 거치는 도우미 호출, `exec`/`eval`로 동적 생성된 테스트 구조 변경은 모두 정적으로 추적하지 않는다. 서로 다른 단언의 의미적 강도와 자체 러너의 비표준 수집 패턴도 완전히 판별할 수 없다. 기본 Python 대상은 `test*.py`와 `*_test.py`다. 기타 파일과 스크립트는 명시적 경로로 보강한다. 검사 전후 사이에 바뀌었다가 되돌아온 변경(ABA)은 두 번 읽어도 놓칠 수 있다.
+
+파일은 UTF-8 경로의 일반 파일을 지원한다. 변경된 Python은 UTF-8(BOM 허용)로 파싱한다. 충돌·sparse·assume-unchanged 항목, 링크·연결 지점·하위 모듈, 읽기 실패나 한도 초과는 판정 불가다. 기본 상한은 파일당 16 MiB, 읽은 고유 Git 파일과 각 작업 폴더 스캔별 128 MiB, 목록당 50,000개 레코드다. Git 한 명령의 제한 시간은 기존 `GIT_TIMEOUT_SECONDS`를 따른다. 이 검사기는 OS 격리나 실행 중 파일 잠금을 제공하지 않는다.
+
+후속 통합에서는 다음 위치를 함께 바꿔야 한다.
+
+1. [`Loop._verify`](../src/orca_orchestrator/loop/engine.py)에서 HANDOFF·HEAD 일치를 확인한 직후, `claim_task`와 검사 실행 전에 신뢰한 구현 시작 SHA와 후보 SHA를 비교한다. 보완 시도마다 기준을 새로 정해 앞선 위반을 없애지 않는다. `unknown`은 재확인으로, `review_required`는 별도 판단 대기로 보낸다. 자동 보완·재전송 사유로 쓰지 않는다.
+2. [`tasks.verification.verify` 및 `save_result`](../src/orca_orchestrator/tasks/verification.py)의 실행 전후와 저장 직전, `Loop._recheck`와 [`verification_retry.fingerprint`](../src/orca_orchestrator/loop/verification_retry.py)에서도 원래 지문을 대조한다. 결과·운영 상태는 후보 밖에서 관리해 검사기가 쓴 파일 때문에 입력이 달라지지 않게 한다. D6 결과 적용 가능성과 전역 검사는 계속 별도로 판정한다.
+3. [`cross_review.fingerprint`·`current`·`stale`](../src/orca_orchestrator/loop/cross_review.py), `Loop._review_result`, `Loop.approve`, `Loop._pick`의 완료 전 검사에 무결성 대상을 포함한다. 커밋·계획·검사 결과·무결성 범위가 달라지면 재검증과 재리뷰·재승인을 요구한다.
+4. [`tasks.review.load_review`·`build_review`](../src/orca_orchestrator/tasks/review.py)에 차단 근거를 전달하고 `ReviewBasis`에 지문을 포함한다. `record_decision`의 `results_lock` 안에서 재확인한다. 기존 보호 경로 차단, 전송 게이트, 모델 확인, 최종 승인 조건은 유지한다. 별도 승인 저장 계약과 인증은 별도 설계 대상이다.
+
+이 단계의 증거는 [실패 시나리오](mvp-acceptance.md#실패-시나리오)의 독립 엔진 부분에 한정된다. [D9·D11·D12](DECISION_REGISTER.md)의 권한 경계와 JSON 기록 권위를 유지하며, 실제 M6·독립 인수·전체 FR-06 판정은 남아 있다.
