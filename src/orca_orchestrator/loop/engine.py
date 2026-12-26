@@ -71,6 +71,7 @@ from ..tasks.review import load_review
 from ..tasks.verification import (
     SUPPORTED_CHECKS,
     VerificationNotCompleted,
+    VerificationNotRecorded,
     VerificationSetupError,
     VerificationTimedOut,
     load_plan,
@@ -372,16 +373,18 @@ class Loop:
             if st.session.contract_digest != plan_fingerprint(plan_path):
                 self._human(st, Phase.BLOCKED, "승인한 계획이 바뀌어 중단")
                 return
-            # An imported result, or a failed review followed by reset, is never an approval.
-            missing = next((tp for tp in view.progress.tasks
-                            if tp.state is TaskState.VERIFIED and tp.task.task_id not in st.approved), None)
-            if missing:
-                if self._blocked_by_checks(st, missing.task, registry, view.checks):
-                    return
-                st.clear_task()
-                st.task = missing.task.task_id
-                self._dispatch(st, 1, registry=registry, context=view.checks)
+        # A passing result is never an approval. A task this session sent (cross review: any task, so also an
+        # imported result) goes out again after a refused approval and reset; nothing that follows it is sent first.
+        missing = next((tp for tp in view.progress.tasks
+                        if tp.state is TaskState.VERIFIED and tp.task.task_id not in st.approved
+                        and (st.session.providers or tp.task.task_id in st.tasks_started)), None)
+        if missing:
+            if self._blocked_by_checks(st, missing.task, registry, view.checks):
                 return
+            st.clear_task()
+            st.task = missing.task.task_id
+            self._dispatch(st, 1, registry=registry, context=view.checks)
+            return
         if view.all_verified:
             self._human(st, Phase.DONE, "계획의 모든 작업이 검증됨 · review로 최종 확인 후 승인")
             return
@@ -900,15 +903,28 @@ class Loop:
         def target_matches(head: str | None) -> bool:
             return head == basis.head and self._target_matches(st, target)
 
+        def run_check(check_id: str):
+            def once():
+                return self.verify_fn(plan_path, results_path, st.task, check_id, repo=repo, claim=claim,
+                                      timeout=st.session.check_timeout_seconds(), target_matches=target_matches,
+                                      **extra)
+            try:
+                return once()
+            except VerificationNotRecorded as exc:
+                # A pass that was not stored, on a target that is as it was: one more local run, never a Worker.
+                # A failing outcome is not run again: a second run must not hide it.
+                if exc.result.outcome is not Outcome.PASSED or not self._target_matches(st, target):
+                    raise
+                self._note(st, "check", f"{check_id} 통과 결과를 기록하지 못함 · {exc.message} · 로컬 검증만 한 번 더 실행")
+            return once()
+
         with claim:
             if retry_note:
                 st.verification_retry, st.message = None, None
                 self._note(st, "retry-checks", retry_note)
             for check in task.checks:
                 try:
-                    run = self.verify_fn(plan_path, results_path, st.task, check.check_id, repo=repo, claim=claim,
-                                         timeout=st.session.check_timeout_seconds(), target_matches=target_matches,
-                                         **extra)
+                    run = run_check(check.check_id)
                 except VerificationTimedOut as exc:
                     # The Worker already exited. Keep its verifying reservation while the
                     # loop waits for a person. Worker timeouts remain non-resumable.
@@ -919,6 +935,13 @@ class Loop:
                     self._human(st, Phase.RECONCILE, f"{check.check_id} 시간 초과 · {exc.message} · {TIMEOUT_HINT} · "
                                 f"{hint}reset 뒤에는 검증만 다시 하지 않고 구현 지시부터 다시 보냄",
                                 run="verifying" if inputs else "timeout")
+                    return
+                except VerificationNotRecorded as exc:
+                    # The check ran, but its outcome was refused (target moved, lock, disk). That says nothing
+                    # about the Worker's code, so it is never a reason to send a remediation.
+                    self._human(st, Phase.BLOCKED, "\n".join([
+                        f"{check.check_id} 결과를 기록하지 못함 · {exc.message} · 검증 실패로 보지 않아 보완 지시를 보내지 않음 · "
+                        "원인 확인 후 loop reset --note (이후 run은 구현 지시를 다시 보냄)", *failures]))
                     return
                 except VerificationNotCompleted as exc:
                     failures.append(f"{check.check_id}: 결과를 기록하지 못함 ({exc.message})")
