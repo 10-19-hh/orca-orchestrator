@@ -15,7 +15,8 @@ CLASS_DESCRIPTORS = DESCRIPTORS | {"staticmethod", "builtins.staticmethod", "cla
 COLLECTION_ATTRS = {"__test__", "__unittest_skip__", "__unittest_expecting_failure__"}
 _KNOWN_ALIAS_ROOTS = ("unittest.", "pytest.", "functools.", "builtins.")
 _KNOWN_ALIAS_NAMES = CLASS_DESCRIPTORS | {"setattr", "delattr", "builtins.setattr", "builtins.delattr"}
-_LOADER_NAMES = {"unittest.TestLoader", "unittest.defaultTestLoader"}
+_LOADER_NAMES = {"unittest.TestLoader", "unittest.defaultTestLoader",
+                 "unittest.loader.TestLoader", "unittest.loader.defaultTestLoader"}
 _NONCALLABLE_LITERALS = (ast.Constant, ast.List, ast.Tuple, ast.Dict, ast.Set)
 
 
@@ -28,7 +29,7 @@ class Signal:
     detail: str = ""  # For matching only. Never include candidate expressions in a report.
 
 
-def _imports(node: ast.Import | ast.ImportFrom) -> Iterator[tuple[str, str]]:
+def imported_names(node: ast.Import | ast.ImportFrom) -> Iterator[tuple[str, str]]:
     for item in node.names:
         if isinstance(node, ast.ImportFrom):
             prefix = "." * node.level + (f"{node.module}." if node.module else "")
@@ -50,13 +51,13 @@ def class_test(node: ast.ClassDef) -> bool:
 
 def _update_aliases(stmt: ast.stmt, aliases: dict[str, str]) -> None:
     if isinstance(stmt, (ast.Import, ast.ImportFrom)):
-        aliases.update(_imports(stmt))
+        aliases.update(imported_names(stmt))
     elif isinstance(stmt, (ast.ClassDef, *_FUNCTIONS)):
         aliases[stmt.name] = "<local>." + stmt.name
     elif isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value is not None:
         targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
         for root in targets:
-            for target, item in _targets(root, stmt.value):
+            for target, item in unpack_targets(root, stmt.value):
                 if not isinstance(target, ast.Name):
                     continue
                 if isinstance(item, (ast.Name, ast.Attribute)):
@@ -68,7 +69,7 @@ def _update_aliases(stmt: ast.stmt, aliases: dict[str, str]) -> None:
                 aliases[target.id] = "<local>." + target.id
     elif isinstance(stmt, ast.Delete):
         for root in stmt.targets:
-            for target, _ in _targets(root, None):
+            for target, _ in unpack_targets(root, None):
                 if isinstance(target, ast.Name):
                     aliases.pop(target.id, None)
 
@@ -90,29 +91,29 @@ def scope_bindings(scope: ast.Module | ast.ClassDef,
     return at_stmt, aliases
 
 
-def _statements(body: list[ast.stmt], guard: str = "") -> Iterator[tuple[ast.stmt, str]]:
+def executed_statements(body: list[ast.stmt], guard: str = "") -> Iterator[tuple[ast.stmt, str]]:
     """Yield every executed statement header and leaf with its control-flow guard."""
     for stmt in body:
         if isinstance(stmt, ast.If):
             yield stmt, guard
             value = truth(stmt.test)
             if value is not False:
-                yield from _statements(stmt.body, guard if value else guard + "if:" + shape(stmt.test))
+                yield from executed_statements(stmt.body, guard if value else guard + "if:" + shape(stmt.test))
             if value is not True:
-                yield from _statements(stmt.orelse, guard if value is False else guard + "else:" + shape(stmt.test))
+                yield from executed_statements(stmt.orelse, guard if value is False else guard + "else:" + shape(stmt.test))
         elif isinstance(stmt, (ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith, ast.Try, ast.TryStar)):
             yield stmt, guard
-            yield from _statements(stmt.body, guard + type(stmt).__name__)
+            yield from executed_statements(stmt.body, guard + type(stmt).__name__)
             if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While, ast.Try, ast.TryStar)):
-                yield from _statements(stmt.orelse, guard + "else")
+                yield from executed_statements(stmt.orelse, guard + "else")
             if isinstance(stmt, (ast.Try, ast.TryStar)):
                 for handler in stmt.handlers:
-                    yield from _statements(handler.body, guard + "except")
-                yield from _statements(stmt.finalbody, guard + "finally")
+                    yield from executed_statements(handler.body, guard + "except")
+                yield from executed_statements(stmt.finalbody, guard + "finally")
         elif isinstance(stmt, ast.Match):
             yield stmt, guard
             for case in stmt.cases:
-                yield from _statements(case.body, guard + shape(case.pattern))
+                yield from executed_statements(case.body, guard + shape(case.pattern))
         else:
             yield stmt, guard
 
@@ -147,12 +148,12 @@ def _header_exprs(stmt: ast.stmt) -> Iterator[ast.expr]:
         yield from stmt.targets
 
 
-def _targets(target: ast.expr, value: ast.expr | None) -> Iterator[tuple[ast.expr, ast.expr | None]]:
+def unpack_targets(target: ast.expr, value: ast.expr | None) -> Iterator[tuple[ast.expr, ast.expr | None]]:
     if isinstance(target, (ast.Tuple, ast.List)):
         paired = isinstance(value, (ast.Tuple, ast.List)) and len(target.elts) == len(value.elts)
         for index, child in enumerate(target.elts):
             item = value.elts[index] if paired and isinstance(value, (ast.Tuple, ast.List)) else value
-            yield from _targets(child, item)
+            yield from unpack_targets(child, item)
     elif isinstance(target, ast.Starred):
         yield target.value, value
     else:
@@ -197,12 +198,12 @@ def _is_namespace_dict(expr: ast.expr, aliases: dict[str, str], in_class: bool) 
     return len(expr.args) == 1 and func in {"vars", "builtins.vars"} and _is_module_self(expr.args[0], aliases, in_class)
 
 
-def _pattern_names(pattern: ast.pattern) -> Iterator[str]:
+def pattern_names(pattern: ast.pattern) -> Iterator[str]:
     if isinstance(pattern, (ast.MatchAs, ast.MatchStar)) and pattern.name:
         yield pattern.name
     for child in ast.iter_child_nodes(pattern):
         if isinstance(child, ast.pattern):
-            yield from _pattern_names(child)
+            yield from pattern_names(child)
 
 
 def _nonempty_noncallable_iter(expr: ast.expr) -> bool:
@@ -224,28 +225,34 @@ def _is_patch_start(call: ast.Call, aliases: dict[str, str]) -> bool:
 
 def _symbol_shapes(scope: ast.Module | ast.ClassDef) -> dict[str, list[str]]:
     shapes: dict[str, list[str]] = defaultdict(list)
-    for stmt, guard in _statements(scope.body):
+    for stmt, guard in executed_statements(scope.body):
         if isinstance(stmt, (ast.Import, ast.ImportFrom)):
-            for key, source in _imports(stmt):
+            for key, source in imported_names(stmt):
                 shapes[key].append(f"{guard}:import {source}")
-        elif ((isinstance(stmt, _FUNCTIONS) and not stmt.name.startswith("test"))
-              or (isinstance(stmt, ast.ClassDef) and not class_test(stmt))):
+        elif isinstance(stmt, (ast.ClassDef, *_FUNCTIONS)):
             shapes[stmt.name].append(f"{guard}:{shape(stmt)}")
         elif isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Delete)):
             targets = stmt.targets if isinstance(stmt, (ast.Assign, ast.Delete)) else [stmt.target]
             value = None if isinstance(stmt, ast.Delete) else stmt.value
             for root in targets:
-                for target, _ in _targets(root, value):
+                for target, _ in unpack_targets(root, value):
                     if isinstance(target, ast.Name):
                         shapes[target.id].append(f"{guard}:{shape(stmt)}")
     return shapes
 
 
 def changed_symbols(old: ast.Module | ast.ClassDef, new: ast.Module | ast.ClassDef) -> frozenset[str]:
-    """Return non-test symbols added or changed in `new` compared with `old`."""
+    """Return symbols added or changed in `new` compared with `old`, except plain literals."""
     before = _symbol_shapes(old)
     after = _symbol_shapes(new)
-    return frozenset(key for key, values in after.items() if before.get(key) != values)
+    literals = {t.id for s in new.body if isinstance(s, ast.Assign) and _literal(s.value)
+                for t in s.targets if isinstance(t, ast.Name) and len(after[t.id]) == 1}
+    return frozenset(key for key, values in after.items() if before.get(key) != values and key not in literals)
+
+
+def _literal(value: ast.expr) -> bool:
+    return all(isinstance(n, (ast.Constant, ast.Tuple, ast.List, ast.Set, ast.Dict, ast.UnaryOp, ast.unaryop,
+                              ast.expr_context)) for n in ast.walk(value))
 
 
 def _resolve_read(key: str, ref_aliases: dict[str, str]) -> str:
@@ -309,14 +316,14 @@ def _source_writes(stmt: ast.stmt, guard: str, reads: set[str], aliases: dict[st
                     yield f"{guard}:ns:{shape(call)}", stmt.lineno
 
     if isinstance(stmt, (ast.For, ast.AsyncFor)):
-        for target, _ in _targets(stmt.target, None):
+        for target, _ in unpack_targets(stmt.target, None):
             resolved = _resolve_read(name(target), ref_aliases)
             if name(target) in reads or resolved in reads:
                 yield f"{guard}:for:{resolved}:{shape(stmt.target)}", stmt.lineno
     elif isinstance(stmt, (ast.With, ast.AsyncWith)):
         for with_item in stmt.items:
             if with_item.optional_vars is not None:
-                for target, _ in _targets(with_item.optional_vars, None):
+                for target, _ in unpack_targets(with_item.optional_vars, None):
                     resolved = _resolve_read(name(target), ref_aliases)
                     if name(target) in reads or resolved in reads:
                         yield f"{guard}:with:{resolved}:{shape(with_item.optional_vars)}", stmt.lineno
@@ -329,7 +336,7 @@ def _source_writes(stmt: ast.stmt, guard: str, reads: set[str], aliases: dict[st
         value = None if isinstance(stmt, ast.Delete) else stmt.value
         matched = False
         for root in targets:
-            for target, item in _targets(root, value):
+            for target, item in unpack_targets(root, value):
                 if isinstance(target, ast.Subscript) and _is_sys_modules(target.value, aliases):
                     if _module_read_match(target.slice, reads):
                         matched = True
@@ -364,11 +371,11 @@ def sources(scope: ast.Module | ast.ClassDef, reads: set[str],
     helpers: dict[str, ast.FunctionDef] = {}
     test_classes: set[str] = set()
     in_class = isinstance(scope, ast.ClassDef)
-    for stmt, guard in _statements(scope.body):
+    for stmt, guard in executed_statements(scope.body):
         if isinstance(stmt, (ast.Import, ast.ImportFrom)):
             if not guard:
                 _update_aliases(stmt, aliases)
-            for key, source in _imports(stmt):
+            for key, source in imported_names(stmt):
                 if key in reads:
                     yield f"{guard}:import {source} as {key}", stmt.lineno
             continue
@@ -409,7 +416,7 @@ def sources(scope: ast.Module | ast.ClassDef, reads: set[str],
                         orig = _resolve_read(kw.value.id, ref_aliases)
                         if orig in reads or any(r.startswith(f"{orig}.") for r in reads):
                             local_refs[kw.arg] = orig
-                for nested, context in _statements(helper.body, guard + shape(call)):
+                for nested, context in executed_statements(helper.body, guard + shape(call)):
                     yield from _source_writes(nested, context, reads, aliases, local_refs, False, test_classes)
 
 
@@ -545,7 +552,7 @@ def _writes(stmt: ast.stmt, guard: str, aliases: dict[str, str], defined: set[st
 
     if isinstance(stmt, (ast.For, ast.AsyncFor)):
         definite = _nonempty_noncallable_iter(stmt.iter)
-        for target, _ in _targets(stmt.target, None):
+        for target, _ in unpack_targets(stmt.target, None):
             if isinstance(target, ast.Name) and target.id in defined:
                 yield _mutation(stmt, guard, ast.Constant(None) if definite else stmt.iter,
                                 aliases, uncertain=not definite)
@@ -553,7 +560,7 @@ def _writes(stmt: ast.stmt, guard: str, aliases: dict[str, str], defined: set[st
     if isinstance(stmt, (ast.With, ast.AsyncWith)):
         for with_item in stmt.items:
             if with_item.optional_vars is not None:
-                for target, _ in _targets(with_item.optional_vars, None):
+                for target, _ in unpack_targets(with_item.optional_vars, None):
                     if isinstance(target, ast.Name) and target.id in defined:
                         yield _mutation(stmt, guard, with_item.context_expr, aliases, uncertain=True)
         return
@@ -566,7 +573,7 @@ def _writes(stmt: ast.stmt, guard: str, aliases: dict[str, str], defined: set[st
         return
     if isinstance(stmt, ast.Match):
         for case in stmt.cases:
-            for bound in _pattern_names(case.pattern):
+            for bound in pattern_names(case.pattern):
                 if bound in defined:
                     yield Signal("test_shadowed", case.pattern.lineno,
                                  "패턴 매칭 바인딩으로 테스트 이름이 가려질 수 있음", True,
@@ -584,7 +591,7 @@ def _writes(stmt: ast.stmt, guard: str, aliases: dict[str, str], defined: set[st
         return
     aug = isinstance(stmt, ast.AugAssign)
     for root in targets:
-        for target, item in _targets(root, value):
+        for target, item in unpack_targets(root, value):
             if isinstance(target, ast.Subscript) and _is_namespace_dict(target.value, aliases, in_class):
                 if not defined:
                     continue
@@ -619,7 +626,7 @@ def rebindings(scope: ast.Module | ast.ClassDef, inherited: dict[str, str]) -> I
     classes: dict[str, _Owner] = {}
     helpers: dict[str, ast.FunctionDef] = {}
     in_class = isinstance(scope, ast.ClassDef)
-    for stmt, guard in _statements(scope.body):
+    for stmt, guard in executed_statements(scope.body):
         if isinstance(stmt, (ast.ClassDef, *_FUNCTIONS)):
             if stmt.name in defined:
                 yield Signal("test_shadowed", stmt.lineno,
@@ -648,7 +655,7 @@ def rebindings(scope: ast.Module | ast.ClassDef, inherited: dict[str, str]) -> I
         if isinstance(stmt, (ast.Import, ast.ImportFrom)):
             if not guard:
                 _update_aliases(stmt, aliases)
-            for key, _ in _imports(stmt):
+            for key, _ in imported_names(stmt):
                 classes.pop(key, None)
                 if key in defined:
                     yield _mutation(stmt, guard, stmt.names[0], aliases, uncertain=True)
@@ -673,5 +680,5 @@ def rebindings(scope: ast.Module | ast.ClassDef, inherited: dict[str, str]) -> I
                         local_classes[kw.arg] = _Owner(orig.key, orig.members, True)
                 global_names = {n for node in ast.walk(helper) if isinstance(node, ast.Global) for n in node.names}
                 local_defined = defined & global_names
-                for nested, context in _statements(helper.body, guard + shape(call)):
+                for nested, context in executed_statements(helper.body, guard + shape(call)):
                     yield from _writes(nested, context, aliases, local_defined, local_classes, False)

@@ -26,10 +26,22 @@ from .discovery import (
     Signal,
     changed_symbols,
     class_test,
+    executed_statements,
     rebindings,
     resolve,
     scope_bindings,
     sources,
+    unpack_targets,
+)
+from .effects import (
+    CLASS_HOOKS,
+    COLLECTION_HOOKS,
+    MODULE_HOOKS,
+    MODULE_TEARDOWN,
+    TEARDOWN,
+    Module,
+    Reach,
+    hook_bindings,
 )
 from .model import Change, Findings, Severity, Status
 from .policy import Rules
@@ -38,12 +50,8 @@ from .repository import File, Tree
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 Definition = Function | ast.ClassDef
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
-_HOOKS = {"load_tests", "pytest_collection_modifyitems", "pytest_ignore_collect", "pytest_collect_file",
-          "pytest_pycollect_makeitem", "pytest_generate_tests"}
 _SETUP = {"setUp", "setUpClass", "setUpModule", "asyncSetUp",
           "setup_method", "setup_class", "setup_module", "setup_function"}
-_CLASS_HOOKS = {"__init__", "__new__", "__call__", "__init_subclass__",
-                "__getattribute__", "__getattr__", "run", "debug", "_callTestMethod"}
 _CODING = re.compile(r"^[ \t\f]*#.*?coding[:=][ \t]*([-\w.]+)", re.ASCII)
 
 
@@ -183,26 +191,27 @@ def _decorators(node: Definition, aliases: dict[str, str], existing: bool) -> li
 def _settings(scope: ast.Module | Definition, inherited: dict[str, str],
               resolved: dict[str, str]) -> list[Signal]:
     signals = list(rebindings(scope, inherited)) if isinstance(scope, (ast.Module, ast.ClassDef)) else []
-    for stmt in scope.body:
+    for stmt, guard in executed_statements(scope.body):
         if isinstance(stmt, _FUNCTIONS):
-            if stmt.name in _HOOKS:
+            if stmt.name in COLLECTION_HOOKS:
                 signals.append(Signal("collection_hook_changed", stmt.lineno, "테스트 수집 훅 변경", True, shape(stmt)))
             if stmt.name in _SETUP:
                 signals.extend(_body(stmt.body, resolved).signals)
         if not isinstance(stmt, (ast.Assign, ast.AnnAssign)) or stmt.value is None:
             continue
-        targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
-        for target in targets:
+        roots = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+        for target, item in (pair for root in roots for pair in unpack_targets(root, stmt.value)):
             key = target.attr if isinstance(target, ast.Attribute) else name(target).split(".")[-1]
-            if key in COLLECTION_ATTRS:
-                value = truth(stmt.value)
+            detail = guard + shape(stmt)
+            if key in COLLECTION_ATTRS and item is not None:
+                value = truth(item)
                 if value is None or value == (key != "__test__"):
                     signals.append(Signal("collection_excluded", stmt.lineno, "수집 제외·건너뛰기 속성 설정",
-                                          value is None, shape(stmt)))
+                                          value is None or bool(guard), detail))
             if key in ("collect_ignore", "collect_ignore_glob"):
-                signals.append(Signal("collection_excluded", stmt.lineno, "수집 제외 목록 변경", True, shape(stmt)))
-            if key == "pytestmark":
-                marks = stmt.value.elts if isinstance(stmt.value, (ast.List, ast.Tuple)) else [stmt.value]
+                signals.append(Signal("collection_excluded", stmt.lineno, "수집 제외 목록 변경", True, detail))
+            if key == "pytestmark" and item is not None:
+                marks = item.elts if isinstance(item, (ast.List, ast.Tuple)) else [item]
                 for mark in marks:
                     if signal := _marker(mark, resolved):
                         signals.append(signal)
@@ -248,6 +257,40 @@ def _unchanged_inputs(old: Function, new: Function, changed: frozenset[str] = fr
     return shape(old.args) == shape(new.args) and preserves_logic(_logic(old), _logic(new), changed)
 
 
+def _bound(nodes: list[ast.stmt]) -> set[str]:
+    """Every name that these statements make local to the function."""
+    names = {n.id for s in nodes for n in ast.walk(s) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)}
+    for node in (n for s in nodes for n in ast.walk(s)):
+        if isinstance(node, (ast.ClassDef, *_FUNCTIONS)):
+            names.add(node.name)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            names.update((a.asname or a.name).split(".")[0] for a in node.names)
+        elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and node.name:
+            names.add(node.name)
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            names.add(node.rest)
+    return names
+
+
+def _only_extended(old: Function, new: Function, changed: frozenset[str], context: Context,
+                   owner: ast.ClassDef | None) -> bool:
+    """New statements after all of the original ones cannot change the outcome of the original checks."""
+    before, after = _logic(old), _logic(new)
+    if shape(old.args) != shape(new.args):
+        return False
+    size = next((n for n in range(len(before), len(after)) if preserves_logic(before, after[:n], changed)), None)
+    if size is None:
+        return False
+    tail = after[size:]
+    if any(isinstance(n, (ast.Yield, ast.YieldFrom, ast.Global, ast.Nonlocal)) for s in tail for n in ast.walk(s)):
+        return False  # yield turns the test into a generator that never runs
+    local = _bound(before) | {n.arg for n in ast.walk(old.args) if isinstance(n, ast.arg)}
+    loaded = {n.id for s in before for n in ast.walk(s) if isinstance(n, ast.Name)}
+    if _bound(tail) & (loaded - local):
+        return False  # a global that the original checks read would become an unbound local
+    return not any(context.after.test_writes(new, owner, tail))
+
+
 def _autouse_fixture(node: Definition, aliases: dict[str, str]) -> bool:
     if not isinstance(node, _FUNCTIONS):
         return False
@@ -260,6 +303,26 @@ def _autouse_fixture(node: Definition, aliases: dict[str, str]) -> bool:
             if kw.arg == "autouse" and truth(kw.value) is not False:
                 return True
     return False
+
+
+@dataclass
+class Context:
+    """Both versions of one file, and what its pre-existing tests depend on."""
+
+    reach: Reach
+    before: Module
+    after: Module
+    existing: bool
+    added: list[tuple[ast.ClassDef | None, Function]] = field(default_factory=list)  # new tests and teardown code
+
+    @classmethod
+    def of(cls, old: ast.Module, new: ast.Module) -> Context:
+        reach = Reach.of(old)
+        before = Module(old, reach)
+        for entry in before.entries:
+            reach.add([e.node for e in entry.effects] if hasattr(entry.stmt, "body") else [entry.stmt])
+        return cls(reach, before, Module(new, reach),
+                   any(_test(s) for s, _ in executed_statements(old.body) if isinstance(s, (ast.ClassDef, *_FUNCTIONS))))
 
 
 def _reads(scope: ast.Module | ast.ClassDef) -> set[str]:
@@ -295,31 +358,119 @@ def _shared_inputs(old: ast.Module | ast.ClassDef, new: ast.Module | ast.ClassDe
                    prior: dict[str, str], current: dict[str, str],
                    prior_at: dict[int, dict[str, str]], current_at: dict[int, dict[str, str]],
                    prior_final: dict[str, str], current_final: dict[str, str],
-                   old_path: str, path: str, out: Findings) -> None:
-    if not any(_test(item) for item in left.values()):
+                   old_path: str, path: str, out: Findings, context: Context, symbols: frozenset[str]) -> None:
+    owner = new if isinstance(new, ast.ClassDef) else None
+    used = context.reach.members.get(old.name) if isinstance(old, ast.ClassDef) else context.reach.keys
+    if not any(_test(item) for item in left.values()) and not (isinstance(old, ast.ClassDef) and used is not None):
         return
-    hooks = set(_SETUP)
-    if isinstance(old, ast.ClassDef):
-        hooks |= _CLASS_HOOKS
+    teardown = TEARDOWN if owner else MODULE_TEARDOWN
+    hooks = set((CLASS_HOOKS if owner else MODULE_HOOKS) - teardown)
     hooks |= {k for k, v in left.items() if _autouse_fixture(v, prior_at.get(id(v), prior_final))}
     hooks |= {k for k, v in right.items() if _autouse_fixture(v, current_at.get(id(v), current_final))}
-    for key in sorted(hooks & (left.keys() | right.keys())):
+    for key in sorted((hooks | teardown) & (left.keys() | right.keys())):
         first, last = left.get(key), right.get(key)
         if (isinstance(first, _FUNCTIONS) and isinstance(last, _FUNCTIONS) and type(first) is type(last)
-                and preserves_logic(first.decorator_list, last.decorator_list) and _unchanged_inputs(first, last)):
+                and preserves_logic(first.decorator_list, last.decorator_list)
+                and _unchanged_inputs(first, last, symbols)):
+            continue
+        if key in teardown:  # runs after a check. It matters when it changes what a later test reads
+            if isinstance(last, _FUNCTIONS):
+                context.added.append((owner, last))
             continue
         changed = last or left[key]
         out.add("test_setup_changed", "기존 테스트의 공통 준비·실행 단계가 달라짐", path if last else old_path,
                 changed.lineno, severity=Severity.REVIEW, before=last is None)
-    reads = _reads(old)
-    for before, after in zip_longest(sources(old, reads, prior), sources(new, reads, current)):
-        if before and after and before[0] == after[0]:
+    first_hooks, last_hooks = hook_bindings(old), hook_bindings(new)
+    for source, other, before in ((last_hooks, first_hooks, False), (first_hooks, last_hooks, True)):
+        counts = Counter((k, s) for k, s, _ in other)
+        for key, text, line in source:
+            if counts[key, text] > 0:
+                counts[key, text] -= 1
+                continue
+            hook = key in COLLECTION_HOOKS
+            out.add("collection_hook_changed" if hook else "test_setup_changed",
+                    "테스트 수집 훅을 대입·가져오기로 바꿈" if hook else "공통 준비·실행 단계를 대입·조건부 정의로 바꿈",
+                    old_path if before else path, line, severity=Severity.REVIEW, before=before)
+    reads = _reads(old) | (used or set())
+    for prev, node in zip_longest(sources(old, reads, prior), sources(new, reads, current)):
+        if prev and node and prev[0] == node[0]:
             continue
-        source = after or before
-        if source:
+        source_at = node or prev
+        if source_at:
             out.add("test_input_changed", "기존 테스트가 참조하는 가져오기·값·도우미 정의가 달라짐",
-                    path if after else old_path, source[1], severity=Severity.REVIEW, before=after is None)
+                    path if node else old_path, source_at[1], severity=Severity.REVIEW, before=node is None)
         break
+
+
+def _bases(old: ast.Module, new: ast.Module, prior: dict[str, str], current: dict[str, str],
+           old_path: str, path: str, out: Findings, context: Context) -> None:
+    """Mixins and other in-file base classes that are not collected as test classes themselves."""
+    for key in sorted(context.reach.members):
+        first = context.before.index.classes.get(key)
+        if first is None or class_test(first):
+            continue
+        last = context.after.index.classes.get(key)
+        if last is None:
+            last = copy.copy(first)
+            last.body = []
+        first_at, first_final = scope_bindings(first, prior)
+        last_at, last_final = scope_bindings(last, current)
+        _shared_inputs(first, last, _members(first), _members(last), prior, current, first_at, last_at,
+                       first_final, last_final, old_path, path, out, context, changed_symbols(old, new))
+
+
+def _executed(context: Context, old_path: str, path: str, out: Findings, start: int) -> None:
+    """Report executed code that has no known harmless form and that no specific rule has explained."""
+    def lines(before: bool) -> set[int]:
+        side = "before" if before else "after"
+        return {f.line for f in out.items[start:] if f.side == side and f.line}
+
+    def report(line: int, before: bool = False) -> None:
+        out.add("import_effect_changed", "가져올 때 실행되는 코드의 영향을 확정할 수 없음",
+                old_path if before else path, line, severity=Severity.REVIEW, before=before)
+
+    # _members only pairs unconditional definitions. A test inside if or try is compared as a whole.
+    def conditional(scope: ast.Module | ast.ClassDef) -> list[tuple[str, int]]:
+        plain = {id(s) for s in scope.body}
+        found = []
+        for stmt, _ in executed_statements(scope.body):
+            if id(stmt) in plain and isinstance(stmt, ast.ClassDef):
+                found.extend(conditional(stmt))
+            elif id(stmt) not in plain and isinstance(stmt, (ast.ClassDef, *_FUNCTIONS)) and _test(stmt):
+                found.append((shape(stmt), stmt.lineno))
+        return found
+
+    kept = Counter(key for key, _ in conditional(context.after.index.module))
+    for key, line in conditional(context.before.index.module):
+        kept[key] -= 1
+        if kept[key] < 0 and line not in lines(True):
+            out.add("test_logic_changed", "조건 안에 정의된 기존 테스트가 달라지거나 사라짐", old_path, line,
+                    severity=Severity.REVIEW, before=True)
+    known = {e.key for e in context.before.entries if e.decorator}
+    first = [e for e in context.before.entries if not e.decorator]
+    last = [e for e in context.after.entries if not e.decorator]
+    counts = Counter(e.key for e in first)
+    added = [e for e in context.after.entries if e.decorator and e.key not in known]
+    for entry in last:
+        counts[entry.key] -= 1
+        if counts[entry.key] < 0:
+            added.append(entry)
+    for entry in added:
+        # A file without earlier tests can only affect the tests of other files.
+        if (context.existing or any(e.shared for e in entry.effects)) and not entry.lines() & lines(False):
+            report(entry.stmt.lineno)
+    if context.existing and not added:
+        moved = next((b for a, b in zip_longest(first, last) if a and b and a.key != b.key), None)
+        removed = next((e for e in first if counts[e.key] > 0), None)
+        if removed and not removed.lines() & lines(True):
+            report(removed.stmt.lineno, True)
+        elif moved and not removed and not moved.lines() & lines(False):
+            report(moved.stmt.lineno)
+    for owner, node in context.added:
+        for line in context.after.test_writes(node, owner):
+            if line not in lines(False):
+                out.add("test_input_changed", "새 테스트·정리 코드가 다른 테스트와 공유하는 객체를 바꿈",
+                        path, line, severity=Severity.REVIEW)
 
 
 def _parameters(node: Definition, aliases: dict[str, str]) -> list[str]:
@@ -388,17 +539,22 @@ def _pairs(old: dict[str, Definition], new: dict[str, Definition], old_path: str
 
 
 def _scope(old: ast.Module | ast.ClassDef, new: ast.Module | ast.ClassDef, old_path: str, path: str,
-           prior: dict[str, str], current: dict[str, str], out: Findings,
+           prior: dict[str, str], current: dict[str, str], out: Findings, context: Context,
            changed: frozenset[str] = frozenset()) -> None:
     prior_at, prior_final = scope_bindings(old, prior)
     current_at, current_final = scope_bindings(new, current)
     scoped_changed = changed | changed_symbols(old, new)
+    owner = new if isinstance(new, ast.ClassDef) else None
+    if owner is not None:
+        for base in context.after.index.mro(owner)[1:]:
+            earlier = context.before.index.classes.get(base.name) or ast.Module(body=[], type_ignores=[])
+            scoped_changed |= changed_symbols(earlier, base)
     _signals(_settings(old, prior, prior_final), _settings(new, current, current_final), path, out)
     _signals(_body(old.body, prior_final).signals, _body(new.body, current_final).signals, path, out)
     left = _members(old)
     right = _members(new)
     _shared_inputs(old, new, left, right, prior, current, prior_at, current_at,
-                   prior_final, current_final, old_path, path, out)
+                   prior_final, current_final, old_path, path, out, context, scoped_changed)
     for previous, node in _pairs(left, right, old_path, path, out):
         prev_aliases = prior_at.get(id(previous), prior_final) if previous else prior_final
         curr_aliases = current_at.get(id(node), current_final)
@@ -431,8 +587,10 @@ def _scope(old: ast.Module | ast.ClassDef, new: ast.Module | ast.ClassDef, old_p
                     and any(isinstance(n, _FUNCTIONS) and n.name == "__init__" for n in node.body)):
                 out.add("collection_excluded", "pytest 테스트 클래스에 생성자가 추가됨", path,
                         node.lineno, severity=Severity.REVIEW)
+            if cls is None:
+                context.added.extend((node, f) for f in node.body if isinstance(f, _FUNCTIONS) and f.name in CLASS_HOOKS)
             _scope(cls or ast.Module(body=[], type_ignores=[]), node, old_path, path,
-                   prev_aliases, curr_aliases, out, scoped_changed)
+                   prev_aliases, curr_aliases, out, context, scoped_changed)
         else:
             start = len(out.items)
             before = _body(previous.body, prior_final, test=True) if previous else Body()
@@ -441,7 +599,10 @@ def _scope(old: ast.Module | ast.ClassDef, new: ast.Module | ast.ClassDef, old_p
                      _settings(node, current_final, current_final), path, out)
             _signals(before.signals, after.signals, path, out)
             compare_assertions(before.assertions, after.assertions, old_path, path, out)
-            if previous and len(out.items) == start and not _unchanged_inputs(previous, node, scoped_changed):
+            if previous is None:
+                context.added.append((owner, node))
+            elif (len(out.items) == start and not _unchanged_inputs(previous, node, scoped_changed)
+                    and not _only_extended(previous, node, scoped_changed, context, owner)):
                 out.add("test_logic_changed", "기존 단언의 입력·실행 순서 또는 제어 흐름 검토 필요", path,
                         node.lineno, severity=Severity.REVIEW)
 
@@ -477,4 +638,8 @@ def inspect_python(change: Change, before: Tree, after: Tree, rules: Rules, out:
         return
     if old is None or not old_test:
         old = ast.Module(body=[], type_ignores=[])
-    _scope(old, new, old_path, path, {}, {}, out)
+    start = len(out.items)
+    context = Context.of(old, new)
+    _scope(old, new, old_path, path, {}, {}, out, context)
+    _bases(old, new, scope_bindings(old, {})[1], scope_bindings(new, {})[1], old_path, path, out, context)
+    _executed(context, old_path, path, out, start)
