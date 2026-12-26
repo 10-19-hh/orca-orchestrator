@@ -20,7 +20,7 @@
 | **D6 Multi-Check & Plan Bootstrap** | 프로젝트 allowlist 기반 복수 검증·보수적 Scoped/Global Digest, 최소 계획 초안 생성 | **Stage A 필수 범위** | D6 `INTEGRATED` (`main` `b5a6f28c`, 루프 M2-2-1 경유, 사후 승인 D10) · Windows 일부 실측 확인 (`6173b243`, `REAPPROVE`·프로세스 귀속·GUI·POSIX·독립 검수 `NOT RUN`, 계약/Graph Blocker 유지) · Plan Bootstrap `INTEGRATED` (`main` `b6508c83`, 사후 승인 D10, 최종 `d46479a7`, macOS 플랫폼 인수 PASS, Linux `NOT RUN`, Windows W4 결과 미보존) |
 | **GUI Foundation / G3-R1 / G3-R2a / G3-R2b** | Walnut Pixel Studio + Goal-Anchored Graph-First 3탭 GUI + 정식 Graph Adapter + `ADR-005` Local Read Bridge | **Stage A 필수 범위** | `G3-R2a Part 1 IMPLEMENTED` (`25ed2833`, 공식 HANDOFF 미확보 · 독립 인수 `NOT RUN`) · `Part 2`/`R2b` `BLOCKED` |
 | **Phase 2 (Core 저장소) / EX0 · EX1 · E1** | SQLite 권위 실행 저장소, 불변 Evidence Ledger, Artifact/Candidate identity, 멱등 command receipt | **Stage B 핵심 기반** | `EX0-R1 BLOCKED` (Gate H FAIL, `9b02eade`) · `EX1-P0`/`E0` `PROPOSED` |
-| **감독 모드 루프 MVP (M1–M6-1)** | 감독 모드 루프(지시 → 구현 → HANDOFF → 검증 → 승인), SQLite store, 사용량 스케줄링, 다중 Provider 배정, 교차 리뷰 ([loop-m1](loop-m1.md), [MVP 인수 절차](mvp-acceptance.md)) | **Stage A 보조 도구 (Dogfooding)** · M4-3 다중 Provider·M5 교차 리뷰는 Stage C의 감독 모드 한정 선행 구현 · store는 루프 전용 비권위 ([D9](DECISION_REGISTER.md#d9--supervised-loop-gate-decided-2026-12-20--integrated-in-main), [D11](DECISION_REGISTER.md#d11--loop-sqlite-store-boundary--m4-3m5-stage-decided-2026-12-20)) | `INTEGRATED` (`main` `d162b9f9`, 직접 병합분은 사후 승인 D10) · `AUTHOR VERIFIED` (Windows, 가짜 Worker) · 독립 인수 `NOT RUN` · M6 실제 인수 미완주 (M6-1 구현 뒤 검증 시간 초과로 중단, PR #15) · **재개 전 안전성 점검 필요** ([§3.1](#31-현재-우선순위-2026-12-25)) |
+| **감독 모드 루프 MVP (M1–M6-1)** | 감독 모드 루프(지시 → 구현 → HANDOFF → 검증 → 승인), SQLite store, 사용량 스케줄링, 다중 Provider 배정, 교차 리뷰 ([loop-m1](loop-m1.md), [MVP 인수 절차](mvp-acceptance.md)) | **Stage A 보조 도구 (Dogfooding)** · M4-3 다중 Provider·M5 교차 리뷰는 Stage C의 감독 모드 한정 선행 구현 · store는 루프 전용 비권위 ([D9](DECISION_REGISTER.md#d9--supervised-loop-gate-decided-2026-12-20--integrated-in-main), [D11](DECISION_REGISTER.md#d11--loop-sqlite-store-boundary--m4-3m5-stage-decided-2026-12-20)) | `INTEGRATED` (`main` `d162b9f9`, 직접 병합분은 사후 승인 D10) · `AUTHOR VERIFIED` (Windows, 가짜 Worker) · 독립 인수 `NOT RUN` · M6 실제 인수 미완주 (M6-1 구현 뒤 검증 시간 초과로 중단, PR #15) · **재개 전 PR #26·#27, 무결성 검사 연결, 설정 확인 필요** ([§3.1](#31-현재-우선순위-2026-12-25)) |
 | **Phase 3 & Phase 4 / `X1-B` / Multi-Provider** | 실제 Worker Dispatch, Goal Decomposition, Context Routing, Verified Binding, 정밀 Change Impact, Early Cutoff, Replanning, 모델별 Routing 평가 | **Stage C 장기 목표** | `BLOCKED` / `DEFERRED` (`Worker Dispatch Gate CLOSED`; 루프 M4-3·M5는 감독 모드 한정 선행 구현으로 Stage C 충족 아님 — D11) |
 
 ---
@@ -83,16 +83,35 @@
 
 ### 3.1 현재 우선순위 (2026-12-25)
 
+**개정 2026-12-26:** [PRD v0.4.1](PRD.md)의 인수 조건과 `main` `268046ef`, 열린 PR #26·#27을 대조해 순서를 고쳤다. PRD의 요구사항과 인수 조건은 그대로다.
+
 [Decision Register D12](DECISION_REGISTER.md#d12--focus-on-verification-and-approval-decided-2026-12-25)에 따라 Orca가 제공하지 않는 핵심 요구사항 FR-06(NFR-06 포함)·FR-07·FR-08·FR-10의 인수를 우선한다. 아래 표는 감독 모드 인수 순서이며 §4는 제품 전체의 통합 의존 관계다. 두 경로의 승인과 판정은 분리한다. 기능별 분담은 [PRD §04](PRD.md#orca-제공-기능과의-분담-2026-12-25)에 있다.
 
-| 순서 | 할 일 | 완료 조건 |
+**`main`에 반영된 선행 작업**
+
+| 항목 | 반영 | 남은 확인 |
 |---|---|---|
-| 1 | 중복 전송 방지 결함 [MMV-05](mvp-acceptance/macos-verification/VERIFICATION.md#6-finding) 수정 | 1바이트로 잘린 기존 `store.db`를 보존하고 쓰기·전송을 거부한다. 정상 생성·재개 회귀와 가짜 Worker 시작 0건을 확인한다. macOS 두 APFS 유형에서 재현·수정 결과를 대조하고 Windows·Linux 결과도 별도로 기록한다 |
-| 2 | [Orca 호환성과 위임 범위 확인](mvp-acceptance.md#전송-전-확인) | 1.4.322를 후보로 CLI·Runtime과 `worker-start`·`worker-show` 계약, 계정·환경 변수, 자동 전환·하위 Worker·권한 대행 차단을 대조한다. 확인한 버전만 허용한다 |
-| 3 | 검증 시간 초과 처리 | [PR #20](https://github.com/10-19-hh/orca-orchestrator/pull/20)의 제한 시간 조정과 검증만 재개하는 기능을 구분한다. Windows 전체 회귀 소요 시간과 제한값을 기록한다. 강제 시간 초과 시 미완료로 남기고, 종료 확인 및 동일 커밋·계획·검증 입력 대조 후 검증만 재개한다. 구현 재전송은 0건이어야 한다 |
-| 4 | Windows에서 M6 실제 인수 | 1~3의 근거와 D9 승인을 확인하고 M6-1·M6-2 각각 검증 → 실제 Codex 교차 리뷰 → 사람 승인을 거친다. 선행 작업 재검증, 세 요구사항 증거, `done`과 `loop status --json --summary` 출력을 확인한다 |
-| 5 | [실패 시나리오](mvp-acceptance.md#실패-시나리오) 판정 | 검증 약화, 요구사항 누락, 승인 대상 변경, 동일 모델 리뷰와 변경 요청을 각각 재현한다. 정상 흐름과 별도로 차단 결과를 기록한다 |
-| 6 | [인수 보고](mvp-acceptance-report.md) | FR-06·07·08·10별 판정과 미확인 범위, Review r1 재리뷰 결과를 남긴다. 증거가 없는 항목은 통과로 집계하지 않는다 |
+| [MMV-05](mvp-acceptance/macos-verification/VERIFICATION.md#6-finding) 잘린 `store.db` 보존 | [PR #22](https://github.com/10-19-hh/orca-orchestrator/pull/22) | macOS 두 APFS 유형 재실행 (7단계) |
+| 검증 제한 30분·세션 옵션, 검증만 재개 | [PR #20](https://github.com/10-19-hh/orca-orchestrator/pull/20), [PR #23](https://github.com/10-19-hh/orca-orchestrator/pull/23) | 검증 대상 결합 결함 (1단계), Windows 실제 소요 시간 (7단계) |
+| Orca 1.4.322 응답 해석, 인증·접속 변수 차단 | [PR #24](https://github.com/10-19-hh/orca-orchestrator/pull/24), [PR #25](https://github.com/10-19-hh/orca-orchestrator/pull/25) | 실제 호스트 확인 (6단계). 1.4.322는 후보 버전이다 |
+
+**남은 순서**
+
+| 순서 | 할 일 | PRD | 완료 조건 |
+|---|---|---|---|
+| 1 | [PR #26](https://github.com/10-19-hh/orca-orchestrator/pull/26) 보완·병합 | FR-08·09 | 독립 검수(`4fef21f0`)의 P1 두 건을 고친다. ① 통과한 검증을 저장하지 못했을 때 보완 Worker를 보내지 않는다. ② 승인되지 않은 작업을 `reset`과 `run`으로 건너뛰고 다음 작업을 보내지 않는다. 같은 반례로 재검수한 뒤 병합한다 |
+| 2 | [PR #27](https://github.com/10-19-hh/orca-orchestrator/pull/27) 독립 검수·병합 | FR-06·NFR-06 | 읽기 전용 검증 무결성 엔진(`e00c86ba`)을 작성자와 다른 Provider가 검수한다. 1단계와 병행할 수 있다. 병합해도 루프는 아직 이 엔진을 쓰지 않는다 |
+| 3 | 무결성 검사를 루프와 승인에 연결 | FR-06·08·NFR-06 | [후속 통합 위치](https://github.com/10-19-hh/orca-orchestrator/blob/e00c86ba38630a15af54a0322fd8473e0a84c07a/docs/verification-integrity.md#한계와-후속-통합)를 따른다. 검증 전후, 검증 재개, 교차 리뷰, 최종 승인에서 판정한다. 위반이나 판정 불가면 별도 승인 없이 완료하지 않으며, 이를 이유로 보완 Worker를 자동으로 보내지 않는다. 예외 승인의 저장 방식은 구현 전에 정한다. PR #26 검수의 P2(승인이 검증 결과 내용에 묶이지 않음)와 P3(실행 중 계획의 검사를 빼도 승인됨)도 여기서 고친다 |
+| 4 | Orca 설정 확인을 전송 조건에 추가 | FR-08·NFR-01 | [설정 4개](orca-1.4.322-compatibility.md#사람이-확인할-orca-설정)와 Orca 버전을 사람이 확인한 기록이 없으면 전송하지 않는다. 버전이 바뀌면 기록을 무효로 한다. 현재 게이트는 이 기록을 요구하지 않는다. 설정값을 자동으로 읽거나 차단 효과를 증명하는 기능은 아니다 |
+| 5 | [실패 시나리오](mvp-acceptance.md#실패-시나리오) 판정 | FR-06·07·08·10 | 1~4단계가 병합된 한 커밋에서 가짜 Worker로 전부 재현한다. 정상 대조군과 차단 결과, 전송·승인 횟수를 기록한다 |
+| 6 | [Orca 호스트 확인](orca-1.4.322-compatibility.md#7-windows와-macos에서-필요한-실측) | FR-02·08·NFR-05 | 1~4항(버전, `status`, 명령 스키마, 설정)은 읽기 전용이라 지금 시작할 수 있다. 최소 Worker 실행(6항)과 1.4.322 허용 여부는 각각 사람이 승인한다 |
+| 7 | 플랫폼 회귀 | NFR-03 | 5단계와 같은 커밋의 전체 시험을 Windows에서 실행해 소요 시간과 제한값을 남긴다. MMV-05는 macOS 두 APFS 유형과 Linux에서 대조한다 |
+| 8 | Windows에서 M6 실제 인수 | FR-06·07·08·10 | 1~7의 근거와 D9 세션 승인을 확인한다. M6-1·M6-2 각각 검증 → 실제 Codex 교차 리뷰 → 사람 승인을 거친다. 선행 작업 재검증, 세 요구사항 증거, `done`과 `loop status --json --summary` 출력을 확인한다 |
+| 9 | [인수 보고](mvp-acceptance-report.md) | 전체 | FR-06·07·08·10별 판정과 미확인 범위, Review r1 재리뷰 결과를 남긴다. 증거가 없는 항목은 통과로 집계하지 않는다 |
+
+**순서를 바꾼 이유:** 이전 순서는 실제 인수 뒤에 실패 시나리오를 판정했다. 무결성 검사와 설정 확인이 루프에 없어 FR-06과 FR-08 시나리오는 지금 코드로 통과할 수 없다. 실제 인수를 먼저 하면 코드를 고친 뒤 실제 Worker를 다시 써야 한다. 그래서 고칠 것을 먼저 병합하고, 과금이 없는 시험을 앞에 둔다.
+
+**M6-1 재실행 방법 (`PROPOSED`, 8단계 전에 사용자 결정):** 기존 세션에는 검증 재개용 지문이 없어 이어갈 수 없다. M6-1 결과물(`loop/summary.py`)은 이미 `main`에 있어 같은 계획을 새로 돌리면 구현할 내용이 없다. 전용 인수 브랜치에서만 M6-1 구현과 시험(`src/orca_orchestrator/loop/summary.py`, `tests/test_loop_summary.py`)을 제거하고, 그 커밋을 계획의 `base`로 삼아 M6-1·M6-2를 새 세션으로 완주하는 방법을 권한다. PRD와 계획을 바꾸지 않고 구현부터 리뷰까지 확인할 수 있다.
 
 **추가 개발 중단 (`DEFERRED`):** 픽셀 마당(YARD), 자체 사용량 화면(FR-03), 복구 기능 확장(FR-09). 기존 기능과 결함 수정은 유지하며, 인수 보고 뒤에 재개 여부를 다시 정한다.
 

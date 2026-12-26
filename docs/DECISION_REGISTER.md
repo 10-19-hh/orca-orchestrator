@@ -2,8 +2,8 @@
 
 이 문서는 Orca Orchestrator의 제품 방향, UX, 실행 안전성, 검증, 저장소 및 Provider 정책에 대한 **단일 권위 의사결정 기록**이다.
 
-- **기준 제품 `main` SHA:** `33d387c7d3cb01a4cc5c9549479d54ee127a729d` (PR #19, 2026-12-25). 제품 코드는 `d162b9f9`와 같다. 각 결정의 당시 기준선은 유지한다.
-- **정합화 기준일:** 2026-12-25 (직전 2026-12-20)
+- **기준 제품 `main` SHA:** `268046ef6bbc89d9a3c151e72081839346089cd2` (PR #25, 2026-12-26). 제품 코드는 `d162b9f9` 이후 PR #20·#22·#23·#24·#25로 바뀌었다. 각 결정의 당시 기준선은 유지한다.
+- **정합화 기준일:** 2026-12-26 (직전 2026-12-25)
 - **관계 문서:** 제품 목표·요구사항은 [PRD](PRD.md), 단계별 목표·종료 기준은 [Roadmap](ROADMAP.md), 후보별 최신 SHA·검증·Blocker 현황은 [Integration Board](INTEGRATION_BOARD.md), 공개 계약은 [Snapshot v1](snapshot-v1.md) 및 [Workspace Topology v1](workspace-topology-v1.md)을 따른다.
 - **원칙:** 정책 채택(`DECIDED`)은 구현 완료(`IMPLEMENTED`)나 제품 통합(`INTEGRATED`)을 의미하지 않는다. 사용자 승인이 확인되지 않은 항목은 `PROPOSED` 또는 `PENDING APPROVAL`로 기록하며, 이번 문서 정합화는 기존 Gate·승인 정책·공개 계약·제품 코드를 변경하거나 Worker 실행을 승인하지 않는다. 2026-12-20의 D9~D11도 제품 코드와 Step 0 판정을 바꾸지 않으며, D9는 개별 Worker 실행을 승인하지 않는다(전송마다 사람의 세션 승인이 필요하다).
 
@@ -43,7 +43,7 @@ Orca의 장기 제품 방향은 단순한 Multi-Agent Terminal Manager 또는 Ag
 
 | 논리적 그래프 | 책임 범위 | 현재 구현·저장 관계 (과장 금지) |
 |---|---|---|
-| **1. Goal / Requirement Graph** | 사용자 목표, 요구사항 ID, 수락 기준 및 충족 추적 | `main`(`33d387c7`): `task-plan@1` JSON의 요구사항–작업 매핑과 Plan Bootstrap의 `task-plan@1` 호환 초안 생성(`b6508c83`). 자동 Goal Decomposition은 장기 목표(`Stage C`). |
+| **1. Goal / Requirement Graph** | 사용자 목표, 요구사항 ID, 수락 기준 및 충족 추적 | `main`(`268046ef`): `task-plan@1` JSON의 요구사항–작업 매핑과 Plan Bootstrap의 `task-plan@1` 호환 초안 생성(`b6508c83`). 자동 Goal Decomposition은 장기 목표(`Stage C`). |
 | **2. Task / Execution Graph** | Task 의존 DAG, 준비/대기/실패 상태, 실행 시도·잠금·종료 근거 | `main`: 정적 DAG 검증·순차 로컬 검증·`handoff@1` 실행 기록·`orchestrator-graph@1` 읽기 전용 투영, 감독 모드 루프의 사람 승인 세션 안 Worker 전송(D9). 비감독 경로(`preflight`·`WorkDispatcher`)의 Worker 실행과 Stage C Multi-Agent 실행은 `BLOCKED` (`Worker Dispatch Gate CLOSED`). |
 | **3. Artifact / Lineage Graph** | 변경 파일, `base` 대비 diff, 보호 경로, 향후 Candidate/Artifact 입력·산출 계보 | `main`: Git `base` 대비 변경 파일·`Task.paths` 매핑 및 도달성(`DEPENDENCY_IMPACT`) 표시만 존재. 정밀 Artifact Lineage·Early Cutoff는 `Stage B/C`. |
 | **4. Evidence / Approval Graph** | 검증 체크 결과, digest 적용성, 독립 리뷰, 사용자 `ReviewBasis` CAS 승인 | `main`: 최신 1슬롯 `verification-results@1` + `approval@1` CAS, D6 Multi-Check(`b5a6f28c`). 루프 store의 `reviews`·`approvals`·`evidence` 표는 루프 운영 기록이며 권위가 아니다(D11). 불변 이력 원장(`E1`) 및 독립 교차 리뷰는 `Stage B/C` (M5 교차 리뷰는 감독 모드 한정 선행 구현, D11). |
@@ -243,3 +243,4 @@ GUI 통합은 아래 4단계로 엄격히 분리하며 각 단계는 별도 승�
 | 2026-12-20 | 기준 `main`을 `450de414`로 갱신하고 §2 표를 현행화. D9 감독 모드 루프 게이트(8-A), D10 PR 없는 `main` 반영 9건 묶음별 사후 승인(9-B·M-2), D11 루프 SQLite store 경계와 M4-3·M5 Stage(10-A·S-1) 기록. Gate·제품 코드·Step 0 판정 무변경 | 사용자 결정 2026-12-20, [C-8·C-9·C-10 선택지](integration/C8_C10_OPTIONS.md), Board C-8~C-10 |
 | 2026-12-25 | D12 기록: Orca 제공 기능과의 분담에 따라 FR-06·07·08·10 실제 인수를 우선하고 픽셀 마당·사용량 화면·복구 기능 확장을 보류. PRD §04 분담 표와 Roadmap §3.1 추가. Gate·제품 코드·Step 0 판정 무변경 | 사용자 결정 2026-12-25, [PRD §04](PRD.md#orca-제공-기능과의-분담-2026-12-25) |
 | 2026-12-25 | D12 후속 인수 기준을 구체화했다. MMV-05, 위임 범위와 검증 시간 초과를 먼저 확인하고, 정상 완료와 실패 차단을 따로 판정한다. D9·D11·Step 0 및 Stage 종료 조건은 유지한다 | [Roadmap §3.1](ROADMAP.md#31-현재-우선순위-2026-12-25), [인수 절차](mvp-acceptance.md) |
+| 2026-12-26 | PRD v0.4.1과 대조해 Roadmap §3.1의 순서를 고쳤다. 무결성 검사 연결과 Orca 설정 확인을 추가하고 실패 시나리오를 실제 인수 앞으로 옮겼다. M6-1 재실행 방법은 `PROPOSED`. D1~D12, PRD 인수 조건, Gate, Step 0 및 Stage 종료 조건은 유지한다 | 사용자 요청 2026-12-26, [Roadmap §3.1](ROADMAP.md#31-현재-우선순위-2026-12-25) |

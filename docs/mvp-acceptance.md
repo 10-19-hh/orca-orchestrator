@@ -34,7 +34,7 @@ python -m unittest discover -s tests
 
 ## 전송 전 확인
 
-[Roadmap §3.1](ROADMAP.md#31-현재-우선순위-2026-12-25)의 1~3단계가 미완료면 아래 실제 전송 절차를 보류한다. 결과와 증거는 [인수 보고서](mvp-acceptance-report.md)에 남긴다.
+[Roadmap §3.1](ROADMAP.md#31-현재-우선순위-2026-12-25)의 1~7단계가 미완료면 아래 실제 전송 절차를 보류한다. 실패 시나리오(5단계)를 실제 인수(8단계)보다 먼저 판정한다. 결과와 증거는 [인수 보고서](mvp-acceptance-report.md)에 남긴다.
 
 1. **실행 기록 보존.** 임시 저장소와 가짜 sender로 [MMV-05](mvp-acceptance/macos-verification/VERIFICATION.md#6-finding)를 재현한다. 손상된 1바이트 원본이 그대로 남고 쓰기가 거부되며 시작 횟수가 0인지 확인한다. 정상 신규 생성과 기존 실행 재개도 함께 확인한다. 운영 DB에는 손상을 주지 않는다.
 2. **호환성.** `orca agent-context --json`으로 CLI 인자를 확인하고 `orca status --json`으로 실제 연결 대상과 Runtime 버전을 확인한다. 1.4.322는 후보이며 [기본 고정 버전](../src/orca_orchestrator/orca/adapter.py)은 1.4.264다. 비식별 응답 표본과 가짜 실행기로 시작·조회 계약을 검증한다. 간략 JSON에서 Dispatch·Run 일치, 작업 정산, 프로세스 종료와 터미널 반환을 각각 확인한다. 누락·불일치·`lost`·`stop_unknown`에서 새 전송이 없어야 한다. 실제 Worker 응답은 승인된 실행에서만 수집한다.
@@ -43,7 +43,7 @@ python -m unittest discover -s tests
 
 ## 실제 인수용 PowerShell
 
-아래는 **새 세션용**이다. 기존 M6-1을 재개할 때는 원래 home과 브랜치의 상태·실행 ID·HEAD를 먼저 대조한다. 기존 세션의 종료가 불확실하면 새 home 생성, `reset`, 재전송을 모두 보류한다. 이미 병합된 M6-1을 새 기준선에서 다시 구현해도 원래 실행에 대한 리뷰로 인정하지 않는다.
+아래는 **새 세션용**이다. 기존 M6-1을 재개할 때는 원래 home과 브랜치의 상태·실행 ID·HEAD를 먼저 대조한다. 기존 세션의 종료가 불확실하면 새 home 생성, `reset`, 재전송을 모두 보류한다. 이미 병합된 M6-1을 새 기준선에서 다시 구현해도 원래 실행에 대한 리뷰로 인정하지 않는다. 새 세션의 판정은 새 실행의 증거로만 한다. 시작 기준은 [Roadmap §3.1의 M6-1 재실행 방법](ROADMAP.md#31-현재-우선순위-2026-12-25)을 사용자가 정한 뒤 확정한다.
 
 사용자가 실제 실행을 별도 승인하고 두 Provider의 인증·과금 조건 및 로컬 실행 권한을 확인한 경우에만 진행한다. 전용 비-main 브랜치의 깨끗한 worktree에서 Orca Coordinator 터미널을 사용한다. Worker는 현재 브랜치에 커밋한다. push·병합은 별도 승인 대상이다.
 
