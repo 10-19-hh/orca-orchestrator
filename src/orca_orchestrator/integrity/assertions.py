@@ -8,6 +8,34 @@ from dataclasses import dataclass
 
 from .model import Findings, Severity
 
+_UNITTEST_ASSERTS = frozenset({
+    "assertEqual", "assertNotEqual", "assertTrue", "assertFalse",
+    "assertIs", "assertIsNot", "assertIsNone", "assertIsNotNone",
+    "assertIn", "assertNotIn", "assertIsInstance", "assertNotIsInstance",
+    "assertAlmostEqual", "assertNotAlmostEqual",
+    "assertGreater", "assertGreaterEqual", "assertLess", "assertLessEqual",
+    "assertRegex", "assertNotRegex", "assertCountEqual",
+    "assertMultiLineEqual", "assertSequenceEqual", "assertListEqual",
+    "assertTupleEqual", "assertSetEqual", "assertDictEqual",
+    "assertRaises", "assertRaisesRegex", "assertWarns", "assertWarnsRegex",
+    "assertLogs", "assertNoLogs",
+    "assertEquals", "assertNotEquals", "assertAlmostEquals", "assertNotAlmostEquals",
+    "assertRegexpMatches", "assertNotRegexpMatches", "assertItemsEqual",
+})
+_MOCK_ASSERTS = frozenset({
+    "assert_called", "assert_called_once", "assert_called_with",
+    "assert_called_once_with", "assert_any_call", "assert_has_calls",
+    "assert_not_called", "assert_awaited", "assert_awaited_once",
+    "assert_awaited_with", "assert_awaited_once_with",
+    "assert_any_await", "assert_has_awaits", "assert_not_awaited",
+})
+_IMPURE_CALLS = frozenset({
+    "setattr", "delattr", "__setattr__", "__delattr__", "__setitem__", "__delitem__",
+    "exec", "eval", "compile", "__import__", "globals", "locals", "vars",
+    "update", "pop", "popitem", "clear", "setdefault",
+    "append", "extend", "insert", "remove", "sort", "reverse",
+})
+
 
 def shape(node: ast.AST) -> str:
     return ast.dump(node, include_attributes=False)
@@ -17,7 +45,8 @@ def name(node: ast.AST) -> str:
     if isinstance(node, ast.Name):
         return node.id
     if isinstance(node, ast.Attribute):
-        return name(node.value) + "." + node.attr
+        base = name(node.value)
+        return f"{base}.{node.attr}" if base else ""
     return ""
 
 
@@ -59,7 +88,7 @@ def assertion(node: ast.AST, guarded: bool) -> Assertion | None:
         return Assertion(shape(node.test), node.lineno, node.test, truth(node.test) is True, guarded)
     if not isinstance(node, ast.Call):
         return None
-    method = name(node.func).split(".")[-1]
+    method = node.func.attr if isinstance(node.func, ast.Attribute) else name(node.func)
     if not (method.startswith("assert") or method in ("raises", "warns", "fail")):
         return None
     args = node.args
@@ -73,6 +102,68 @@ def assertion(node: ast.AST, guarded: bool) -> Assertion | None:
           and isinstance(args[0], ast.Constant) and isinstance(args[1], ast.Constant)):
         trivial = (args[0].value == args[1].value) == (method == "assertEqual")
     return Assertion(shape(node), node.lineno, expr, trivial, guarded)
+
+
+def _standard_assertion_call(call: ast.Call, changed_symbols: frozenset[str]) -> bool:
+    full = name(call.func)
+    if not full or "." not in full:
+        return False
+    root, _, tail = full.partition(".")
+    method = full.rsplit(".", 1)[-1]
+    if root in ("self", "cls"):
+        return "." not in tail and method in _UNITTEST_ASSERTS and method not in changed_symbols
+    return method in _MOCK_ASSERTS and root not in changed_symbols and full not in changed_symbols
+
+
+def _extra_check(node: object, changed_symbols: frozenset[str] = frozenset()) -> bool:
+    """Only recognized, side-effect-free assertion statements can be inserted."""
+    if isinstance(node, ast.Assert):
+        check: ast.AST = node
+    elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+        if not _standard_assertion_call(node.value, changed_symbols):
+            return False
+        check = node.value
+    else:
+        return False
+    # An assertion can itself rebind an input, invoke a newly added helper, or mutate state.
+    for child in ast.walk(check):
+        if isinstance(child, (ast.NamedExpr, ast.Yield, ast.YieldFrom, ast.Await)):
+            return False
+        if isinstance(child, ast.Call) and child is not check:
+            callee = name(child.func)
+            if not callee:
+                return False
+            root = callee.split(".", 1)[0]
+            tail = callee.rsplit(".", 1)[-1]
+            if tail in _IMPURE_CALLS:
+                return False
+            if root in changed_symbols or callee in changed_symbols:
+                return False
+            if root in ("self", "cls") and tail in changed_symbols:
+                return False
+    return True
+
+
+def preserves_logic(old: object, new: object, changed_symbols: frozenset[str] = frozenset()) -> bool:
+    """Match the original AST in order, allowing extra checks in the same block.
+
+    Keep existing assertions as anchors. Dropping them from both trees would
+    allow a check to move across a reassignment or into a different branch.
+    """
+    if type(old) is not type(new):
+        return False
+    if isinstance(old, ast.AST):
+        return all(preserves_logic(value, getattr(new, key), changed_symbols)
+                   for key, value in ast.iter_fields(old))
+    if isinstance(old, list) and isinstance(new, list):
+        index = 0
+        for item in new:
+            if index < len(old) and preserves_logic(old[index], item, changed_symbols):
+                index += 1
+            elif not _extra_check(item, changed_symbols):
+                return False
+        return index == len(old)
+    return old == new
 
 
 def _weaker(old: ast.expr | None, new: ast.expr | None) -> bool:

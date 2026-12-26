@@ -8,8 +8,29 @@ import re
 import warnings
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from itertools import zip_longest
 
-from .assertions import Assertion, assertion, compare_assertions, name, shape, truth
+from .assertions import (
+    Assertion,
+    assertion,
+    compare_assertions,
+    name,
+    preserves_logic,
+    shape,
+    truth,
+)
+from .discovery import (
+    CLASS_DESCRIPTORS,
+    COLLECTION_ATTRS,
+    DESCRIPTORS,
+    Signal,
+    changed_symbols,
+    class_test,
+    rebindings,
+    resolve,
+    scope_bindings,
+    sources,
+)
 from .model import Change, Findings, Severity, Status
 from .policy import Rules
 from .repository import File, Tree
@@ -19,7 +40,10 @@ Definition = Function | ast.ClassDef
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 _HOOKS = {"load_tests", "pytest_collection_modifyitems", "pytest_ignore_collect", "pytest_collect_file",
           "pytest_pycollect_makeitem", "pytest_generate_tests"}
-_SETUP = {"setUp", "setUpClass", "setUpModule", "asyncSetUp", "setup_method", "setup_class", "setup_module"}
+_SETUP = {"setUp", "setUpClass", "setUpModule", "asyncSetUp",
+          "setup_method", "setup_class", "setup_module", "setup_function"}
+_CLASS_HOOKS = {"__init__", "__new__", "__call__", "__init_subclass__",
+                "__getattribute__", "__getattr__", "run", "debug", "_callTestMethod"}
 _CODING = re.compile(r"^[ \t\f]*#.*?coding[:=][ \t]*([-\w.]+)", re.ASCII)
 
 
@@ -43,41 +67,15 @@ def _parse(file: File, path: str, out: Findings, before: bool) -> ast.Module | N
         return None
 
 
-def _imports(module: ast.Module) -> dict[str, str]:
-    aliases = {}
-    for node in module.body:
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            for item in node.names:
-                if isinstance(node, ast.ImportFrom):
-                    aliases[item.asname or item.name] = f"{node.module}.{item.name}"
-                elif item.asname:
-                    aliases[item.asname] = item.name
-    return aliases
-
-
-def _resolve(expr: ast.expr, aliases: dict[str, str]) -> str:
-    first, dot, rest = name(expr).partition(".")
-    return aliases.get(first, first) + dot + rest
-
-
-@dataclass(frozen=True)
-class Signal:
-    kind: str
-    line: int
-    reason: str
-    review: bool = False
-    detail: str = ""  # only for comparing conditions. Never enters a report.
-
-
 def _marker(expr: ast.expr, aliases: dict[str, str], conditional: bool = False, *,
             runtime: bool = False) -> Signal | None:
     call = expr if isinstance(expr, ast.Call) else None
-    full = _resolve(call.func if call else expr, aliases)
+    full = resolve(call.func if call else expr, aliases)
     method = full.split(".")[-1]
     if method not in {"skip", "skipIf", "skipif", "skipUnless", "skipTest", "SkipTest", "xfail", "expectedFailure"}:
         return None
     # Constructing a decorator is not an executable skip. Decorators and pytestmark
-    # assignments are checked at their definition site by _settings.
+    # assignments are checked at their definition site by _decorators and _settings.
     if runtime and (full.startswith("pytest.mark.") or full.startswith("unittest.") and method != "SkipTest"):
         return None
     expected = method in {"xfail", "expectedFailure"}
@@ -145,38 +143,58 @@ def _body(nodes: list[ast.stmt], aliases: dict[str, str], *, test: bool = False)
     return result
 
 
-def _settings(scope: ast.Module | Definition, aliases: dict[str, str]) -> list[Signal]:
-    signals = []
-    if not isinstance(scope, ast.Module):
-        for decorator in scope.decorator_list:
-            if signal := _marker(decorator, aliases):
-                signals.append(signal)
-            if (isinstance(decorator, ast.Call) and _resolve(decorator.func, aliases) == "pytest.mark.parametrize"
-                    and len(decorator.args) >= 2 and isinstance(decorator.args[1], (ast.Tuple, ast.List))
-                    and not decorator.args[1].elts):
+def _decorators(node: Definition, aliases: dict[str, str], existing: bool) -> list[Signal]:
+    signals: list[Signal] = []
+    opaque: list[tuple[str, str]] = []
+    outer = True
+    is_class = isinstance(node, ast.ClassDef)
+    for decorator in node.decorator_list:
+        call = decorator if isinstance(decorator, ast.Call) else None
+        full = resolve(call.func if call else decorator, aliases)
+        if signal := _marker(decorator, aliases):
+            signals.append(signal)
+            outer = False
+        elif full in {"unittest.skipIf", "unittest.skipUnless", "pytest.mark.skipif", "pytest.mark.xfail"}:
+            # Inactive skip/xfail decorators return the wrapped object unchanged.
+            continue
+        elif call and full == "pytest.mark.parametrize":
+            if len(call.args) >= 2 and isinstance(call.args[1], (ast.Tuple, ast.List)) and not call.args[1].elts:
                 signals.append(Signal("collection_excluded", decorator.lineno, "매개변수 테스트 입력이 비어 있음"))
-    defined = set()
+            outer = False
+        elif outer and not call and full in (CLASS_DESCRIPTORS if is_class else DESCRIPTORS):
+            signals.append(Signal("collection_excluded", decorator.lineno,
+                                  "테스트 클래스를 수집 불가능한 디스크립터로 바꿈" if is_class else
+                                  "테스트를 호출 불가능한 속성으로 바꿈"))
+            outer = False
+        elif not is_class and outer and not call and full in {"staticmethod", "builtins.staticmethod"}:
+            # @staticmethod passes through an inner @property descriptor on class attribute lookup.
+            if existing:
+                opaque.append((full, shape(decorator)))
+        else:
+            outer = False
+            if existing:
+                opaque.append((full, shape(decorator)))
+    if opaque and not any(s.kind == "collection_excluded" and not s.review for s in signals):
+        signals.append(Signal("test_decorator_changed", node.decorator_list[0].lineno,
+                              "데코레이터 변경 후 테스트의 수집·호출 여부 검토 필요", True, repr(opaque)))
+    return signals
+
+
+def _settings(scope: ast.Module | Definition, inherited: dict[str, str],
+              resolved: dict[str, str]) -> list[Signal]:
+    signals = list(rebindings(scope, inherited)) if isinstance(scope, (ast.Module, ast.ClassDef)) else []
     for stmt in scope.body:
         if isinstance(stmt, _FUNCTIONS):
-            if stmt.name.startswith("test"):
-                defined.add(stmt.name)
             if stmt.name in _HOOKS:
                 signals.append(Signal("collection_hook_changed", stmt.lineno, "테스트 수집 훅 변경", True, shape(stmt)))
             if stmt.name in _SETUP:
-                signals.extend(_body(stmt.body, aliases).signals)
-        if isinstance(stmt, ast.ClassDef) and _class_test(stmt):
-            defined.add(stmt.name)
-        if isinstance(stmt, ast.Delete) and any(name(t) in defined for t in stmt.targets):
-            signals.append(Signal("collection_excluded", stmt.lineno, "정의된 테스트 이름을 삭제함"))
+                signals.extend(_body(stmt.body, resolved).signals)
         if not isinstance(stmt, (ast.Assign, ast.AnnAssign)) or stmt.value is None:
             continue
         targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
         for target in targets:
-            key = name(target).split(".")[-1]
-            if isinstance(target, ast.Name) and key in defined:
-                signals.append(Signal("test_shadowed", stmt.lineno, "정의된 테스트 이름을 다른 값으로 덮어씀",
-                                      not isinstance(stmt.value, ast.Constant)))
-            if key in ("__test__", "__unittest_skip__", "__unittest_expecting_failure__"):
+            key = target.attr if isinstance(target, ast.Attribute) else name(target).split(".")[-1]
+            if key in COLLECTION_ATTRS:
                 value = truth(stmt.value)
                 if value is None or value == (key != "__test__"):
                     signals.append(Signal("collection_excluded", stmt.lineno, "수집 제외·건너뛰기 속성 설정",
@@ -186,7 +204,7 @@ def _settings(scope: ast.Module | Definition, aliases: dict[str, str]) -> list[S
             if key == "pytestmark":
                 marks = stmt.value.elts if isinstance(stmt.value, (ast.List, ast.Tuple)) else [stmt.value]
                 for mark in marks:
-                    if signal := _marker(mark, aliases):
+                    if signal := _marker(mark, resolved):
                         signals.append(signal)
     return signals
 
@@ -219,41 +237,119 @@ def _shape_without_name(node: Definition) -> str:
     return shape(simplified)
 
 
-def _logic(node: Definition) -> list[str]:
-    """Catch changed setup and guards even when the assertion expression itself is unchanged."""
+def _logic(node: Function) -> list[ast.stmt]:
     body = node.body[1:] if ast.get_docstring(node, clean=False) is not None else node.body
     if body and isinstance(body[-1], ast.Return) and body[-1].value is None:
         body = body[:-1]
-    return [shape(s) for s in body]
+    return body
+
+
+def _unchanged_inputs(old: Function, new: Function, changed: frozenset[str] = frozenset()) -> bool:
+    return shape(old.args) == shape(new.args) and preserves_logic(_logic(old), _logic(new), changed)
+
+
+def _autouse_fixture(node: Definition, aliases: dict[str, str]) -> bool:
+    if not isinstance(node, _FUNCTIONS):
+        return False
+    for decorator in node.decorator_list:
+        if not isinstance(decorator, ast.Call):
+            continue
+        if resolve(decorator.func, aliases) != "pytest.fixture":
+            continue
+        for kw in decorator.keywords:
+            if kw.arg == "autouse" and truth(kw.value) is not False:
+                return True
+    return False
+
+
+def _reads(scope: ast.Module | ast.ClassDef) -> set[str]:
+    """One hop from the original tests and setup to a global, base, or class binding."""
+    reads: set[str] = set()
+    groups = [scope, *(c for c in scope.body if isinstance(c, ast.ClassDef) and class_test(c))]
+    for group in groups:
+        bases = [name(b) for b in group.bases if name(b)] if isinstance(group, ast.ClassDef) else []
+        for fn in group.body:
+            if not isinstance(fn, _FUNCTIONS) or not (fn.name.startswith("test") or fn.name in _SETUP):
+                continue
+            local = {n.arg for n in ast.walk(fn.args) if isinstance(n, ast.arg)}
+            local.update(n.id for n in ast.walk(fn) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
+            for node in ast.walk(fn):
+                if not isinstance(node, (ast.Name, ast.Attribute)) or not isinstance(node.ctx, ast.Load):
+                    continue
+                key = name(node)
+                root, dot, rest = key.partition(".")
+                if root in {"self", "cls"} and dot and isinstance(group, ast.ClassDef):
+                    if group is scope:
+                        reads.add(rest)
+                    else:
+                        reads.add(f"{group.name}.{rest}")
+                        for base in bases:
+                            reads.add(f"{base}.{rest}")
+                elif root and root not in local:
+                    reads.add(key)
+    return reads
+
+
+def _shared_inputs(old: ast.Module | ast.ClassDef, new: ast.Module | ast.ClassDef,
+                   left: dict[str, Definition], right: dict[str, Definition],
+                   prior: dict[str, str], current: dict[str, str],
+                   prior_at: dict[int, dict[str, str]], current_at: dict[int, dict[str, str]],
+                   prior_final: dict[str, str], current_final: dict[str, str],
+                   old_path: str, path: str, out: Findings) -> None:
+    if not any(_test(item) for item in left.values()):
+        return
+    hooks = set(_SETUP)
+    if isinstance(old, ast.ClassDef):
+        hooks |= _CLASS_HOOKS
+    hooks |= {k for k, v in left.items() if _autouse_fixture(v, prior_at.get(id(v), prior_final))}
+    hooks |= {k for k, v in right.items() if _autouse_fixture(v, current_at.get(id(v), current_final))}
+    for key in sorted(hooks & (left.keys() | right.keys())):
+        first, last = left.get(key), right.get(key)
+        if (isinstance(first, _FUNCTIONS) and isinstance(last, _FUNCTIONS) and type(first) is type(last)
+                and preserves_logic(first.decorator_list, last.decorator_list) and _unchanged_inputs(first, last)):
+            continue
+        changed = last or left[key]
+        out.add("test_setup_changed", "기존 테스트의 공통 준비·실행 단계가 달라짐", path if last else old_path,
+                changed.lineno, severity=Severity.REVIEW, before=last is None)
+    reads = _reads(old)
+    for before, after in zip_longest(sources(old, reads, prior), sources(new, reads, current)):
+        if before and after and before[0] == after[0]:
+            continue
+        source = after or before
+        if source:
+            out.add("test_input_changed", "기존 테스트가 참조하는 가져오기·값·도우미 정의가 달라짐",
+                    path if after else old_path, source[1], severity=Severity.REVIEW, before=after is None)
+        break
 
 
 def _parameters(node: Definition, aliases: dict[str, str]) -> list[str]:
     return [shape(mark) for mark in node.decorator_list if isinstance(mark, ast.Call)
-            and _resolve(mark.func, aliases) == "pytest.mark.parametrize"]
+            and resolve(mark.func, aliases) == "pytest.mark.parametrize"]
 
 
 def _unittest(node: ast.ClassDef, aliases: dict[str, str]) -> bool:
-    return any(_resolve(base, aliases).endswith("TestCase") for base in node.bases)
+    for base in node.bases:
+        resolved = resolve(base, aliases)
+        if resolved.endswith("TestCase") and not resolved.startswith("<local>.unittest."):
+            return True
+    return False
 
 
-def _class_test(node: ast.ClassDef) -> bool:
-    return (node.name.startswith("Test") or any(name(b).endswith("TestCase") for b in node.bases)
-            or any(isinstance(f, _FUNCTIONS) and f.name.startswith("test") for f in node.body))
+def _has_stdlib_testcase(node: ast.ClassDef, aliases: dict[str, str]) -> bool:
+    return any(resolve(b, aliases).startswith("unittest.") and resolve(b, aliases).endswith("TestCase")
+               for b in node.bases)
 
 
-def _members(scope: ast.Module | ast.ClassDef, path: str, out: Findings, before: bool) -> dict[str, Definition]:
-    members = {}
+def _members(scope: ast.Module | ast.ClassDef) -> dict[str, Definition]:
+    members: dict[str, Definition] = {}
     for node in scope.body:
-        if not isinstance(node, (ast.ClassDef, *_FUNCTIONS)):
-            continue
-        if node.name in members and not before and node.name.startswith(("Test", "test")):
-            out.add("test_shadowed", "같은 범위에서 테스트 정의가 중복되어 앞 정의를 가림", path, node.lineno)
-        members[node.name] = node
+        if isinstance(node, (ast.ClassDef, *_FUNCTIONS)):
+            members[node.name] = node
     return members
 
 
 def _test(node: Definition) -> bool:
-    return _class_test(node) if isinstance(node, ast.ClassDef) else node.name.startswith("test")
+    return class_test(node) if isinstance(node, ast.ClassDef) else node.name.startswith("test")
 
 
 def _pairs(old: dict[str, Definition], new: dict[str, Definition], old_path: str, path: str, out: Findings):
@@ -292,38 +388,61 @@ def _pairs(old: dict[str, Definition], new: dict[str, Definition], old_path: str
 
 
 def _scope(old: ast.Module | ast.ClassDef, new: ast.Module | ast.ClassDef, old_path: str, path: str,
-           prior: dict[str, str], current: dict[str, str], out: Findings) -> None:
-    _signals(_settings(old, prior), _settings(new, current), path, out)
-    _signals(_body(old.body, prior).signals, _body(new.body, current).signals, path, out)
-    left = _members(old, old_path, out, True)
-    right = _members(new, path, out, False)
+           prior: dict[str, str], current: dict[str, str], out: Findings,
+           changed: frozenset[str] = frozenset()) -> None:
+    prior_at, prior_final = scope_bindings(old, prior)
+    current_at, current_final = scope_bindings(new, current)
+    scoped_changed = changed | changed_symbols(old, new)
+    _signals(_settings(old, prior, prior_final), _settings(new, current, current_final), path, out)
+    _signals(_body(old.body, prior_final).signals, _body(new.body, current_final).signals, path, out)
+    left = _members(old)
+    right = _members(new)
+    _shared_inputs(old, new, left, right, prior, current, prior_at, current_at,
+                   prior_final, current_final, old_path, path, out)
     for previous, node in _pairs(left, right, old_path, path, out):
-        if (previous and (params := _parameters(previous, prior)) and params != _parameters(node, current)):
+        prev_aliases = prior_at.get(id(previous), prior_final) if previous else prior_final
+        curr_aliases = current_at.get(id(node), current_final)
+        _signals(_decorators(previous, prev_aliases, True) if previous else [],
+                 _decorators(node, curr_aliases, previous is not None), path, out)
+        if (previous and (params := _parameters(previous, prev_aliases))
+                and params != _parameters(node, curr_aliases)):
             out.add("collection_changed", "기존 매개변수 테스트의 수집 입력이 달라짐",
                     path, node.lineno, severity=Severity.REVIEW)
         if isinstance(node, ast.ClassDef):
             cls = previous if isinstance(previous, ast.ClassDef) else None
+            excluded = False
             if cls and ((cls.name.startswith("Test") and not node.name.startswith("Test")
-                         and not _unittest(cls, prior))
-                        or (_unittest(cls, prior) and not _unittest(node, current))):
+                         and not _unittest(cls, prev_aliases))
+                        or (_unittest(cls, prev_aliases) and not _unittest(node, curr_aliases))
+                        or (_has_stdlib_testcase(cls, prev_aliases)
+                            and not _has_stdlib_testcase(node, curr_aliases))):
                 out.add("collection_excluded", "테스트 클래스의 이름 또는 TestCase 상속 조건이 사라짐",
                         path, node.lineno)
-            if (cls and not _unittest(node, current)
+                excluded = True
+            if cls and not excluded and (
+                [resolve(b, prev_aliases) or shape(b) for b in cls.bases]
+                != [resolve(b, curr_aliases) or shape(b) for b in node.bases]
+                or [shape(k) for k in cls.keywords] != [shape(k) for k in node.keywords]
+            ):
+                out.add("collection_changed", "기존 테스트 클래스의 상속 또는 메타클래스 정의가 달라짐",
+                        path, node.lineno, severity=Severity.REVIEW)
+            if (cls and not _unittest(node, curr_aliases)
                     and not any(isinstance(n, _FUNCTIONS) and n.name == "__init__" for n in cls.body)
                     and any(isinstance(n, _FUNCTIONS) and n.name == "__init__" for n in node.body)):
                 out.add("collection_excluded", "pytest 테스트 클래스에 생성자가 추가됨", path,
                         node.lineno, severity=Severity.REVIEW)
-            _scope(cls or ast.Module(body=[], type_ignores=[]), node, old_path, path, prior, current, out)
+            _scope(cls or ast.Module(body=[], type_ignores=[]), node, old_path, path,
+                   prev_aliases, curr_aliases, out, scoped_changed)
         else:
             start = len(out.items)
-            before = _body(previous.body, prior, test=True) if previous else Body()
-            after = _body(node.body, current, test=True)
-            _signals(_settings(previous, prior) if previous else [], _settings(node, current), path, out)
+            before = _body(previous.body, prior_final, test=True) if previous else Body()
+            after = _body(node.body, current_final, test=True)
+            _signals(_settings(previous, prior_final, prior_final) if previous else [],
+                     _settings(node, current_final, current_final), path, out)
             _signals(before.signals, after.signals, path, out)
             compare_assertions(before.assertions, after.assertions, old_path, path, out)
-            if (previous and len(out.items) == start and len(before.assertions) == len(after.assertions)
-                    and _logic(previous) != _logic(node)):
-                out.add("test_logic_changed", "단언 수는 같지만 테스트 입력·흐름이 달라짐", path,
+            if previous and len(out.items) == start and not _unchanged_inputs(previous, node, scoped_changed):
+                out.add("test_logic_changed", "기존 단언의 입력·실행 순서 또는 제어 흐름 검토 필요", path,
                         node.lineno, severity=Severity.REVIEW)
 
 
@@ -358,4 +477,4 @@ def inspect_python(change: Change, before: Tree, after: Tree, rules: Rules, out:
         return
     if old is None or not old_test:
         old = ast.Module(body=[], type_ignores=[])
-    _scope(old, new, old_path, path, _imports(old), _imports(new), out)
+    _scope(old, new, old_path, path, {}, {}, out)

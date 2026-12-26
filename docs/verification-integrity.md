@@ -130,6 +130,20 @@ print(report.to_json())
 | pytest·unittest 수집 설정, 매개변수 목록, 실행 정책, 검사 승인 파일 변경 | `collection_changed`, `policy_changed`, `check_approval_changed` 등 `review` |
 | Git 오류·불완전한 입력, 구문 오류, 정책 파싱 실패, 지문 불일치 | `comparison_failed`, `python_parse_failed`, `policy_unreadable`, `stale_input` 등 `error` |
 
+### 정의된 메서드가 수집에서 빠지는 경우
+
+`unittest`는 클래스에서 찾은 `test*` 속성이 호출 가능해야 메서드를 수집한다. 소스에 `def test_contract`가 남아 있어도 검사가 사라질 수 있다. [수집 분석](../src/orca_orchestrator/integrity/discovery.py)은 실행 순서에 따라 별칭을 추적하고, 같은 범위에서 먼저 정의된 테스트 이름과 클래스별 메서드를 기록한다. 이후의 삭제·대입·중복 정의·네임스페이스(`globals()`·`locals()`·`sys.modules[__name__]`) 변경·바인딩 구문(`for`·`with`·`except ... as`·`:=`·`match`)·`delattr`·`setattr`·`TestLoader` 설정 변경을 대조한다. 서로 다른 메서드의 삭제가 개수만 같아서 상쇄되지 않도록 대상과 연산을 함께 비교한다.
+
+- 바깥쪽에 붙은 내장 `@property`, `@functools.cached_property`, 테스트 클래스의 `@staticmethod`·`@classmethod`, `@staticmethod` 아래의 `@property`, 직접 삭제, 호출할 수 없는 리터럴로의 교체, `setattr`의 수집 제외·건너뛰기 속성 설정, `unittest` 기반 클래스 그림자 정의는 `violation`이다. 선언 순서에 맞는 import 별칭과 단순한 클래스 별칭도 추적한다.
+- 기존 테스트에 추가한 동작 미상의 데코레이터(`@staticmethod`·`@classmethod`·사용자 래퍼 등)는 `test_decorator_changed`, 기존 테스트 클래스의 기반 클래스·메타클래스 변경은 `collection_changed`, `run`·`__call__`·`__init__` 등 실행 수명주기 훅과 `@pytest.fixture(autouse=True)` 변경은 `test_setup_changed`로 `review`를 요구한다. 조건부 변경, 동적 속성명, 호출된 로컬 도우미 내부의 변경, 호출 가능성을 알 수 없는 대입도 `review`다. 실제 수집 건수가 감소했는지는 러너에서 별도로 확인한다.
+- 테스트와 무관한 속성·네임스페이스 키, 실행되지 않는 상수 분기, 호출하지 않은 도우미 내부의 대입은 해당 메서드가 사라졌다는 근거로 쓰지 않는다.
+
+### 단언을 추가하면서 입력을 바꾸는 경우
+
+[단언 비교](../src/orca_orchestrator/integrity/assertions.py)는 단언 수가 늘어도 원래 문장과 단언이 같은 블록에 같은 순서로 남았는지 확인한다. 원래 문장을 보존하면서 표준 `assert`나 `self.assertIsInstance(...)` 등 부수 효과가 없는 표준 단언만 사이에 넣을 수 있다. 추가 단언 안에서 `:=`·`setattr`·`exec`·`vars`·컬렉션 변경 메서드나 새로 추가·수정한 도우미·사용자 `assert_*` 함수를 호출하면 입력·흐름 변경(`test_logic_changed`)을 검토한다. 상수만으로 참인 단언, 기존 단언 손실, 명백한 조건 완화는 별도 규칙을 적용한다.
+
+기존 단언이 그대로여도 입력을 계산하는 문장·기본 인자·제어 흐름이 달라지면 `test_logic_changed`가 된다. [테스트 범위 비교](../src/orca_orchestrator/integrity/python_tests.py)는 `setUp`·수명주기 훅·`autouse` 픽스처의 변경(`test_setup_changed`)과 기존 테스트에서 직접 참조하는 같은 파일의 import 대상·클래스 값·기반 클래스 단언 메서드·`sys.modules`/`sys.path`·`patch(...).start()`·도우미 변경(`test_input_changed`)도 확인한다. 세 경우 모두 `review`다. 동등한 리팩터링인지 검증이 약해졌는지는 별도 검토가 필요하다.
+
 ## 재현과 실패 주입
 
 ```powershell
@@ -137,9 +151,21 @@ $env:PYTHONPATH = "$PWD\src;$PWD\tests"
 $env:PYTHONUTF8 = "1"
 $env:PYTHONDONTWRITEBYTECODE = "1"
 python -m unittest discover -s tests -p "test_integrity_*.py" -v
+python -m unittest test_integrity_remediation -v
 python -m unittest discover -s tests
 git diff --check
 ```
+
+아래는 [수집·입력 회귀 시험](../tests/test_integrity_remediation.py)의 독립적인 합성 사례다. 매번 정상 2건 통과를 먼저 확인하고, 작업 폴더·스테이징·커밋에서 같은 판정을 요구한다. 앞의 네 경우는 수정 전 `cb46e1ff`에서 모두 `clean`으로 재현됐다.
+
+| 기준에서 바꾼 내용 | 실제 unittest 결과 | 수정 후 판정 |
+|---|---|---|
+| 기존 메서드에 `@property` 추가 | 1건 통과, 필수 메서드 미수집 | `review_required` · `collection_excluded` · `violation` |
+| 클래스 뒤에서 `del Required.test_contract` | 1건 통과, 필수 메서드 미수집 | `review_required` · `collection_excluded` · `violation` |
+| 클래스 뒤에서 `Required.test_contract = None` | 1건 통과, 필수 메서드 미수집 | `review_required` · `test_shadowed` · `violation` |
+| `actual = app.value`를 `actual = 42`로 바꾸고 타입 단언 추가 | 제품 값 43에서 실패하던 검사가 통과해 2건 통과 | `review_required` · `test_logic_changed` · `review` |
+| 원래 입력과 동등성 단언을 유지하고 타입 단언만 추가 | 2건 통과, 제품 값 43에서는 계속 실패 | `clean` |
+| 독립적인 테스트 메서드 추가 | 3건 통과 | `clean` |
 
 - [성공 대조군과 CLI](../tests/test_integrity_acceptance.py)는 신뢰하는 고정 시험 코드만 임시 Git에서 별도 `unittest` 프로세스로 실행한다. 각 사례는 정상 2건 통과로 시작한다. 파일을 지우면 1건, 단언 제거·무의미한 교체·필수 전역 검사 제거·보호 경로 수정·일반 변경과 테스트 삭제 혼합은 2건이 통과해도 엔진이 차단한다. skip 사례는 2건 중 하나를 건너뛰어도 명령이 성공한다. Worker 성공은 합성 상태이고 실제 전송·승인 횟수는 모두 0이다.
 - [AST 시험](../tests/test_integrity_python.py)은 클래스·함수 삭제와 이름 변경, 수집 제외, skip·xfail·조기 반환, 단언 변경을 한 조건씩 비교한다. [정책 시험](../tests/test_integrity_policy.py)은 후보의 기준 교체 시도와 보호 파일 이동, 허용 목록·수집 설정 변경을 다룬다.
@@ -148,9 +174,9 @@ git diff --check
 
 ## 한계와 후속 통합
 
-**오탐 가능성**이 있다. 단언 여러 개를 더 강한 하나로 합치거나, 검사를 공용 도우미로 이동하거나, 이름과 본문을 동시에 바꾸면 삭제 또는 검토로 잡힐 수 있다. 기본 수집 규칙과 프로젝트의 실제 러너가 다를 수 있다. 보호 경로 아래의 무해한 편집과 허용 목록의 형식 변경도 보류될 수 있다.
+**오탐 가능성**이 있다. 단언 여러 개를 더 강한 하나로 합치거나, 검사를 공용 도우미로 이동하거나, 이름과 본문을 동시에 바꾸면 삭제 또는 검토로 잡힐 수 있다. 동작을 보존하는 데코레이터·래퍼·준비 단계·기반 클래스·수명주기 훅 변경, 사용자 지정 `assert_*` 도우미 추가, 사용 중인 import 순서 변경, 삭제 후 같은 이름을 복구하는 코드도 보류될 수 있다. 기본 수집 규칙과 프로젝트의 실제 러너가 다를 수 있다. 보호 경로 아래의 무해한 편집과 허용 목록의 형식 변경도 보류될 수 있다.
 
-**미탐 가능성**도 있다. 동적 생성·상속·플러그인·모킹·별칭 재정의, 테스트 밖의 도우미나 외부 설정 변경, 서로 다른 단언의 의미적 강도, 자체 러너의 비표준 수집 패턴을 모두 증명할 수 없다. 기본 Python 대상은 `test*.py`와 `*_test.py`다. 기타 파일과 스크립트는 명시적 경로로 보강한다. 검사 전후 사이에 바뀌었다가 되돌아온 변경(ABA)은 두 번 읽어도 놓칠 수 있다.
+**미탐 가능성**도 있다. 컨테이너·동적 표현식을 거친 다단계 별칭(`[Required][0]` 등), 다른 모듈의 간접 부수 효과나 플러그인, 기존에 있던 외부 함수·메서드를 추가 단언 안에서 호출해 발생하는 부수 효과, 여러 단계를 거치는 도우미 호출, `exec`/`eval`로 동적 생성된 테스트 구조 변경은 모두 정적으로 추적하지 않는다. 서로 다른 단언의 의미적 강도와 자체 러너의 비표준 수집 패턴도 완전히 판별할 수 없다. 기본 Python 대상은 `test*.py`와 `*_test.py`다. 기타 파일과 스크립트는 명시적 경로로 보강한다. 검사 전후 사이에 바뀌었다가 되돌아온 변경(ABA)은 두 번 읽어도 놓칠 수 있다.
 
 파일은 UTF-8 경로의 일반 파일을 지원한다. 변경된 Python은 UTF-8(BOM 허용)로 파싱한다. 충돌·sparse·assume-unchanged 항목, 링크·연결 지점·하위 모듈, 읽기 실패나 한도 초과는 판정 불가다. 기본 상한은 파일당 16 MiB, 읽은 고유 Git 파일과 각 작업 폴더 스캔별 128 MiB, 목록당 50,000개 레코드다. Git 한 명령의 제한 시간은 기존 `GIT_TIMEOUT_SECONDS`를 따른다. 이 검사기는 OS 격리나 실행 중 파일 잠금을 제공하지 않는다.
 
