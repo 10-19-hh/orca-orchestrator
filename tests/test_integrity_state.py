@@ -241,6 +241,23 @@ class UnclearCallTest(RestoreCase):
             "repo = app.Repo()\nrepo.boxes.append(app.Box())\nself.assertEqual(len(repo.boxes), 2)",
         ))
 
+    def test_only_definitions_that_the_tests_can_import_count(self):
+        arm = "import app\n\n\nclass Late:\n    def look(self):\n        app.value = 42\n"
+        body = "self.assertEqual(app.pick('box').look(), 1)"
+        for folder, held in (("plugins", True), ("docs/old-fix/probes", False)):
+            for top in ("", "src/"):
+                with self.subTest(folder=folder, top=top):
+                    base = {(top + k if k.count("/") == 0 else k): v for k, v in WITH_BOXES.items()}
+                    base[(top if held else "") + folder + "/late.py"] = arm
+                    changed = {"tests/test_app.py": with_test(body, base["tests/test_app.py"])}
+                    if held:
+                        self.check_held(changed, base)
+                        continue
+                    self.assertEqual(findings(changed, base), [])
+                    for load in ("spec = importlib.util.spec_from_file_location(n, p)", "sys.path.append(p)", "exec(p.read_text())"):
+                        product = base[top + "app.py"] + f"\n\ndef load(n, p):\n    {load}\n"
+                        self.check_held(changed, {**base, top + "app.py": product})
+
     def test_a_function_that_the_product_calls_with_its_own_object(self):
         self.check(WITH_ROWS, held=(
             "app.give(lambda rows: rows.__setitem__(0, 42))", "def fill(rows):\n    same = rows\n    same[0] = 42\napp.give(fill)",

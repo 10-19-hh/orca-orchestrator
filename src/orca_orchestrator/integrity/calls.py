@@ -24,7 +24,7 @@ from .effects import (
     Effect,
     Module,
 )
-from .project import Item, Project
+from .project import Item, Project, loads_by_path
 from .repository import Tree
 from .restores import FUNCTIONS, ITEMS
 from .versions import Row, program, rows
@@ -87,6 +87,7 @@ class Files:
         self._outside: dict[str, bool] = {}
         self._used: dict[tuple[str, frozenset[str]], set[str]] = {}
         self._settled: dict[str, bool] = {}
+        self._loadable: dict[str, set[str]] = {}
         self._met: dict[str, set[str]] = {}
         self._alters: dict[str, set[str]] = {}
         self._writers: dict[ast.AST, bool] = {}
@@ -201,7 +202,18 @@ class Files:
     def named(self, key: str, file: str) -> list[str]:
         """Definitions with this name that code in a file can meet. Objects of a test file only get to the files that
         are imported in the same run, but the product can import any of its own modules later."""
-        return [path for path, source in self.project.named(key) if source in self._meets(file) or not self.tests(source)]
+        met, near = self._meets(file), self._near(file)
+        return [path for path, source in self.project.named(key) if source in met or not self.tests(source) and source in near]
+
+    def _near(self, file: str) -> set[str]:
+        """The files that code which this file meets can load, now or later."""
+        if file not in self._loadable:
+            met = self._meets(file)
+            roots = {self.project.root(f) for f in met}
+            every = {f for f in self._tree if f.endswith(".py")}
+            near = met | {f for f in every if not self.tests(f) and self.project.importable(f, roots)}
+            self._loadable[file] = every if any(loads_by_path(self._tree[f].data) for f in near) else near
+        return self._loadable[file]
 
     def _meets(self, file: str) -> set[str]:
         if file not in self._met:

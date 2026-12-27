@@ -22,6 +22,10 @@ _CONSTANT = (ast.Constant, ast.JoinedStr, ast.UnaryOp, ast.BinOp, ast.Compare)
 _CONTAINER = (ast.Dict, ast.List, ast.Set, ast.Tuple)
 _IMMUTABLE = {"datetime", "decimal", "fractions", "pathlib", "re", "uuid", "zoneinfo"}  # modules of value types
 _MAX_STEPS = 12  # aliases and re-exports followed for one name
+# Code with one of these can run a file that is not in an import folder.
+_BY_PATH = frozenset({"spec_from_file_location", "spec_from_loader", "SourceFileLoader", "SourcelessFileLoader", "FileFinder",
+                      "exec", "eval", "run_path", "run_module", "addsitedir", "meta_path", "path_hooks", "load_source",
+                      "zipimporter", "__path__"})
 
 
 @lru_cache(maxsize=1024)
@@ -40,6 +44,16 @@ def _imports(data: bytes) -> tuple[str, ...]:
     module = _parse(data)
     return tuple(dict.fromkeys(path for stmt in (ast.walk(module) if module else ())
                                if isinstance(stmt, (ast.Import, ast.ImportFrom)) for path in imported_paths(stmt)))
+
+
+@lru_cache(maxsize=4096)
+def loads_by_path(data: bytes) -> bool:
+    """Whether a file has code that can run a file from any folder."""
+    return any(isinstance(n, ast.Attribute) and (n.attr in _BY_PATH or name(n) == "sys.path")
+               or isinstance(n, ast.Name) and n.id in _BY_PATH
+               or isinstance(n, ast.ImportFrom) and any(a.name in _BY_PATH or n.module == "sys" and a.name in {"path", "*"}
+                                                        for a in n.names)
+               for n in ast.walk(_parse(data) or ast.Module([], [])))
 
 
 @lru_cache(maxsize=4096)
@@ -337,3 +351,14 @@ class Project:
 
     def module_name(self, path: str) -> str:
         return self._names.get(path, "")
+
+    def root(self, path: str) -> str:
+        """The folder that an import of this file starts from."""
+        parts = path.removesuffix("/__init__.py").removesuffix(".py").split("/")
+        return "/".join(parts[:len(parts) - self.module_name(path).count(".") - 1])
+
+    def importable(self, path: str, roots: set[str]) -> bool:
+        """Whether code that imports from these folders can load the file. A folder needs no __init__.py for that."""
+        root = self.root(path)
+        return any(not (rest := root.removeprefix(r).strip("/")) or all(p.isidentifier() for p in rest.split("/"))
+                   for r in roots if not r or root == r or root.startswith(r + "/"))
