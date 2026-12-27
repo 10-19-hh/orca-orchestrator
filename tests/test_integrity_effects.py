@@ -229,7 +229,7 @@ class NewTestEffectTest(EffectCase):
             "import importlib\nimportlib.reload(app)", "import os\nos._exit(0)", "exec('app.value = 42')",
             "self._outcome.result.failures.clear()",
             "app.value = 42\nsaved = app.value\ntry:\n    app.value = 1\nfinally:\n    app.value = saved",
-            "saved = app.value\napp.value = 42\nif saved:\n    pass\ntry:\n    pass\nfinally:\n    app.value = saved",
+            "saved = app.value\napp.value = 42\nif saved:\n    return\ntry:\n    pass\nfinally:\n    app.value = saved",
         ):
             with self.subTest(body=body):
                 self.check_held(new_test(body), "test_input_changed")

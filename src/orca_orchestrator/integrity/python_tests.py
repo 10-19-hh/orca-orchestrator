@@ -19,6 +19,7 @@ from .assertions import (
     shape,
     truth,
 )
+from .calls import Files, test_side
 from .discovery import (
     CLASS_DESCRIPTORS,
     COLLECTION_ATTRS,
@@ -253,8 +254,13 @@ def _logic(node: Function) -> list[ast.stmt]:
     return body
 
 
-def _unchanged_inputs(old: Function, new: Function, changed: frozenset[str] = frozenset()) -> bool:
-    return shape(old.args) == shape(new.args) and preserves_logic(_logic(old), _logic(new), changed)
+def _unchanged_inputs(old: Function, new: Function, changed: frozenset[str], context: Context,
+                      owner: ast.ClassDef | None, before: ast.ClassDef | None) -> bool:
+    if shape(old.args) != shape(new.args) or not preserves_logic(_logic(old), _logic(new), changed):
+        return False
+    # An added assertion can call a function that changes what the original ones read.
+    return shape(old) == shape(new) or not (
+        context.after.uses(new, owner).keys() - context.before.uses(old, before).keys())
 
 
 def _bound(nodes: list[ast.stmt]) -> set[str]:
@@ -316,12 +322,14 @@ class Context:
     added: list[tuple[ast.ClassDef | None, Function]] = field(default_factory=list)  # new tests and teardown code
 
     @classmethod
-    def of(cls, old: ast.Module, new: ast.Module) -> Context:
+    def of(cls, old: ast.Module, new: ast.Module, first: Files, last: Files, old_path: str, path: str) -> Context:
         reach = Reach.of(old)
-        before = Module(old, reach)
+        names = first.project
+        reach.external |= {names.origin(names.absolute(p, old_path)) for p in reach.external}
+        before = Module(old, reach, first, old_path)
         for entry in before.entries:
             reach.add([e.node for e in entry.effects] if hasattr(entry.stmt, "body") else [entry.stmt])
-        return cls(reach, before, Module(new, reach),
+        return cls(reach, before, Module(new, reach, last, path),
                    any(_test(s) for s, _ in executed_statements(old.body) if isinstance(s, (ast.ClassDef, *_FUNCTIONS))))
 
 
@@ -371,7 +379,7 @@ def _shared_inputs(old: ast.Module | ast.ClassDef, new: ast.Module | ast.ClassDe
         first, last = left.get(key), right.get(key)
         if (isinstance(first, _FUNCTIONS) and isinstance(last, _FUNCTIONS) and type(first) is type(last)
                 and preserves_logic(first.decorator_list, last.decorator_list)
-                and _unchanged_inputs(first, last, symbols)):
+                and _unchanged_inputs(first, last, symbols, context, owner, old if isinstance(old, ast.ClassDef) else None)):
             continue
         if key in teardown:  # runs after a check. It matters when it changes what a later test reads
             if isinstance(last, _FUNCTIONS):
@@ -601,7 +609,9 @@ def _scope(old: ast.Module | ast.ClassDef, new: ast.Module | ast.ClassDef, old_p
             compare_assertions(before.assertions, after.assertions, old_path, path, out)
             if previous is None:
                 context.added.append((owner, node))
-            elif (len(out.items) == start and not _unchanged_inputs(previous, node, scoped_changed)
+            elif (len(out.items) == start
+                    and not _unchanged_inputs(previous, node, scoped_changed, context, owner,
+                                              old if isinstance(old, ast.ClassDef) else None)
                     and not _only_extended(previous, node, scoped_changed, context, owner)):
                 out.add("test_logic_changed", "기존 단언의 입력·실행 순서 또는 제어 흐름 검토 필요", path,
                         node.lineno, severity=Severity.REVIEW)
@@ -614,7 +624,28 @@ def _discoverable(path: str, tree: Tree) -> bool:
             and all("/".join(parts[:i]) + "/__init__.py" in tree for i in range(2, len(parts))))
 
 
-def inspect_python(change: Change, before: Tree, after: Tree, rules: Rules, out: Findings) -> None:
+def _support(old_path: str, path: str, first: Files, last: Files, out: Findings) -> None:
+    """A module next to the tests that is not collected. Tests can depend on it without any change of their own."""
+    if last.module(path) is None:
+        out.add("import_effect_changed", "테스트 보조 모듈을 해석할 수 없음", path, severity=Severity.REVIEW)
+        return
+    existing = first.project.readable(old_path)
+    known = first.changes(old_path, old_path) if existing else {}
+    for line in sorted({n for slot, n in last.loaded(path).items() if slot not in known}):
+        out.add("import_effect_changed", "테스트 보조 모듈이 가져올 때 다른 모듈의 상태를 바꿈", path, line,
+                severity=Severity.REVIEW)
+    old, new = first.project.definitions(old_path) if existing else {}, last.project.definitions(path)
+    changed = [key for key, (text, _) in old.items() if new.get(key, ("", 0))[0] != text]
+    if changed:
+        lines = [new[key][1] for key in changed if key in new]
+        out.add("test_input_changed", f"테스트 보조 모듈의 기존 정의 {len(changed)}개가 달라지거나 사라짐: {', '.join(changed[:5])}",
+                path if lines else old_path, min(lines) if lines else old[changed[0]][1], severity=Severity.REVIEW,
+                before=not lines)
+
+
+def inspect_python(change: Change, before: Tree, after: Tree, rules: Rules, out: Findings,
+                   files: tuple[Files, Files] | None = None) -> None:
+    """files holds what was already read from the two trees."""
     old_path, path = change.old_path or change.path, change.path
     old_test = old_path in before and rules.is_test(old_path)
     new_test = path in after and rules.is_test(path)
@@ -634,12 +665,14 @@ def inspect_python(change: Change, before: Tree, after: Tree, rules: Rules, out:
     old = (_parse(before[old_path], old_path, out, True)
            if old_path.endswith(".py") and old_path in before else None)
     new = _parse(after[path], path, out, False) if path.endswith(".py") and path in after else None
+    if not new_test and path.endswith(".py") and path in after and test_side(path):
+        _support(old_path, path, *(files or Files.pair(before, after)), out)
     if not new_test or new is None:
         return
     if old is None or not old_test:
         old = ast.Module(body=[], type_ignores=[])
     start = len(out.items)
-    context = Context.of(old, new)
+    context = Context.of(old, new, *(files or Files.pair(before, after)), old_path, path)
     _scope(old, new, old_path, path, {}, {}, out, context)
     _bases(old, new, scope_bindings(old, {})[1], scope_bindings(new, {})[1], old_path, path, out, context)
     _executed(context, old_path, path, out, start)
