@@ -39,6 +39,11 @@ def imported_names(node: ast.Import | ast.ImportFrom) -> Iterator[tuple[str, str
             yield item.asname or root, item.name if item.asname else root
 
 
+def imported_paths(node: ast.Import | ast.ImportFrom) -> Iterator[str]:
+    """What the statement runs. import a.b binds a, but it runs a.b too."""
+    yield from (item.name for item in node.names) if isinstance(node, ast.Import) else (p for _, p in imported_names(node))
+
+
 def resolve(expr: ast.expr, aliases: dict[str, str]) -> str:
     first, dot, rest = name(expr).partition(".")
     return aliases.get(first, first) + dot + rest
@@ -150,7 +155,8 @@ def _header_exprs(stmt: ast.stmt) -> Iterator[ast.expr]:
 
 def unpack_targets(target: ast.expr, value: ast.expr | None) -> Iterator[tuple[ast.expr, ast.expr | None]]:
     if isinstance(target, (ast.Tuple, ast.List)):
-        paired = isinstance(value, (ast.Tuple, ast.List)) and len(target.elts) == len(value.elts)
+        paired = isinstance(value, (ast.Tuple, ast.List)) and len(target.elts) == len(value.elts) and not any(
+            isinstance(n, ast.Starred) for n in (*target.elts, *value.elts))
         for index, child in enumerate(target.elts):
             item = value.elts[index] if paired and isinstance(value, (ast.Tuple, ast.List)) else value
             yield from unpack_targets(child, item)

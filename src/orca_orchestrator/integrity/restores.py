@@ -118,6 +118,7 @@ class Proof:
     owner: str = ""  # first parameter of a test method
     register: str = ""  # the cleanup method that runs before the next test
     enter: str = ""
+    drain: str = ""  # runs the registered cleanups now and forgets them
     events: dict[str, set[int]] = field(default_factory=dict)  # slot -> lines
     handed: bool = False  # the caller follows a patch that this code returns
     returned: set[str] = field(default_factory=set)
@@ -258,6 +259,9 @@ class Proof:
         if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == self.owner:
             if func.attr == self.register and self.register:
                 return [(s, None) for s in self._cleanup(node, state)]
+            if func.attr == self.drain and self.drain and not node.args and not node.keywords:
+                self._raised.add(state)
+                return [(self._cleaned(state), None)]
             if func.attr == self.enter and self.enter and len(node.args) == 1 and not node.keywords:
                 return [(self._push(self._start(s, t[1], node), ("stop", t[1])) if t and t[0] == "patch"
                          else self._escape(s, t, node), None) for s, t in self._value(node.args[0], state)]

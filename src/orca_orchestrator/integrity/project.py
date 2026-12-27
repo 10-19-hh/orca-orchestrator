@@ -7,8 +7,13 @@ import warnings
 from dataclasses import dataclass, replace
 from functools import lru_cache
 
-from .assertions import name, shape
-from .discovery import executed_statements, imported_names, unpack_targets
+from .assertions import name
+from .discovery import (
+    executed_statements,
+    imported_names,
+    imported_paths,
+    unpack_targets,
+)
 from .repository import Tree
 from .restores import FUNCTIONS, pairs
 
@@ -27,6 +32,38 @@ def _parse(data: bytes) -> ast.Module | None:
             return ast.parse(data.decode("utf-8-sig"), filename="<verification-input>")
     except (SyntaxError, ValueError, RecursionError, OverflowError, MemoryError):
         return None
+
+
+@lru_cache(maxsize=4096)
+def _imports(data: bytes) -> tuple[str, ...]:
+    """Everything that any code in this source imports, as written."""
+    module = _parse(data)
+    return tuple(dict.fromkeys(path for stmt in (ast.walk(module) if module else ())
+                               if isinstance(stmt, (ast.Import, ast.ImportFrom)) for path in imported_paths(stmt)))
+
+
+@lru_cache(maxsize=4096)
+def _functions(data: bytes) -> tuple[tuple[str, str], ...]:
+    """Name and path inside the module of each function and method."""
+    module, found = _parse(data), []
+    waiting: list[tuple[str, ast.stmt]] = [("", s) for s, _ in (executed_statements(module.body) if module else ())]
+    while waiting:
+        above, stmt = waiting.pop()
+        if isinstance(stmt, FUNCTIONS):
+            found.append((stmt.name, above + stmt.name))
+        elif isinstance(stmt, ast.ClassDef):
+            waiting += [(f"{above}{stmt.name}.", s) for s, _ in executed_statements(stmt.body)]
+    return tuple(found)
+
+
+def _plain(node: ast.expr) -> bool:
+    """An annotation for a value that cannot be changed."""
+    if isinstance(node, ast.BinOp):
+        return _plain(node.left) and _plain(node.right)
+    if isinstance(node, ast.Subscript) and name(node.value).lower().split(".")[-1] in {"tuple", "frozenset", "optional"}:
+        return all(_plain(n) for n in (node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]))
+    return isinstance(node, ast.Constant) and not isinstance(node.value, str) or name(node).split(".")[-1] in {
+        "str", "int", "float", "bool", "bytes", "Path", "datetime", "Decimal"}
 
 
 @dataclass(frozen=True)
@@ -58,6 +95,8 @@ class Project:
         self._loads: dict[str, list[tuple[int, str]]] = {}
         self._runs: dict[str, set[str]] = {}
         self._found: dict[str, Item | None] = {}
+        self._taken: dict[str, dict[str, set[str]]] = {}
+        self._named: dict[str, list[tuple[str, str]]] | None = None
 
     # Names
 
@@ -145,9 +184,15 @@ class Project:
             return None if rest else Item("constant", file, value)
         if isinstance(value, ast.Lambda):
             return None if rest else Item("function", file, value)
+        source = value  # Path(__file__).resolve().parents[1]
+        while isinstance(source, (ast.Attribute, ast.Subscript)) or isinstance(source, ast.Call) and not name(source.func):
+            source = source.func if isinstance(source, ast.Call) else source.value
+        if isinstance(source, ast.Call) and (made := self.path(source.func, file)) and (
+                made.split(".")[0] in _IMMUTABLE and not self._split(made)[0]):
+            return None if rest else Item("constant", file, value)
+        if value is None and isinstance(stmt, ast.AnnAssign) and _plain(stmt.annotation):  # a field of a dataclass
+            return None if rest else Item("constant", file, stmt.annotation)
         if isinstance(value, ast.Call) and (made := self.path(value.func, file)):
-            if made.split(".")[0] in _IMMUTABLE and not self._split(made)[0]:
-                return None if rest else Item("constant", file, value)
             found = self.find(made, steps - 1) if rest else None
             if found and found.kind == "class" and isinstance(found.node, ast.ClassDef):
                 return self._member(found.node, rest, found.file, path, steps - 1)
@@ -187,6 +232,42 @@ class Project:
         return isinstance(node, _CONTAINER) and all(
             isinstance(n, _CONSTANT) for n in (node.values if isinstance(node, ast.Dict) else node.elts))
 
+    def made(self, path: str) -> str:
+        """Import path of the class of a shared object, when it is made by a plain call."""
+        item = self.find(path)
+        found = self.path(item.node.func, item.file) if item and item.kind == "object" and isinstance(item.node, ast.Call) else ""
+        return found if found and (cls := self.find(found)) and cls.kind == "class" else ""
+
+    def frozen(self, path: str, steps: int = _MAX_STEPS) -> bool:
+        """A shared object without anything in it that can be changed: a tuple, or an instance of a frozen dataclass."""
+        found = self.find(path)
+        return found is not None and (found.kind == "constant" or found.kind == "object" and self._fixed(found.node, found.file, steps))
+
+    def _fixed(self, node: ast.AST | None, file: str, steps: int) -> bool:
+        if isinstance(node, _CONSTANT):
+            return True
+        if isinstance(node, (ast.Name, ast.Attribute)):
+            return steps > 0 and bool(path := self.path(node, file)) and self.frozen(path, steps - 1)
+        if isinstance(node, ast.Tuple):
+            return all(self._fixed(n, file, steps) for n in node.elts)
+        if isinstance(node, ast.BinOp):
+            return self._fixed(node.left, file, steps) and self._fixed(node.right, file, steps)
+        if not isinstance(node, ast.Call):
+            return False
+        values = [*node.args, *(k.value for k in node.keywords)]
+        if name(node.func) in {"frozenset", "tuple"}:
+            return all(self._fixed(e, file, steps) for v in values for e in getattr(v, "elts", [v]))
+        path = self.path(node.func, file)
+        made = self.find(path) if path else None
+        return (made is not None and isinstance(made.node, ast.ClassDef) and self.frozen_class(made.node)
+                and all(self._fixed(v, file, steps) for v in values))
+
+    @staticmethod
+    def frozen_class(node: ast.ClassDef) -> bool:
+        return not node.bases and any(isinstance(d, ast.Call) and name(d.func).split(".")[-1] == "dataclass" and any(
+            k.arg == "frozen" and isinstance(k.value, ast.Constant) and k.value.value is True for k in d.keywords)
+            for d in node.decorator_list)
+
     def origin(self, path: str, steps: int = _MAX_STEPS) -> str:
         """One spelling for the same place: the shortest import path of the module that defines the object."""
         file, rest = self._split(path)
@@ -206,8 +287,28 @@ class Project:
             module = self.source(file)
             self._loads[file] = [(stmt.lineno, self.absolute(path, file))
                                  for stmt, _ in (executed_statements(module.body) if module else ())
-                                 if isinstance(stmt, (ast.Import, ast.ImportFrom)) for _, path in imported_names(stmt)]
+                                 if isinstance(stmt, (ast.Import, ast.ImportFrom)) for path in imported_paths(stmt)]
         return self._loads[file]
+
+    def taken(self, file: str) -> dict[str, set[str]]:
+        """The names that any code in this file imports from each other file. "*" is the module itself."""
+        if file not in self._taken:
+            found: dict[str, set[str]] = {}
+            for path in _imports(self._tree[file].data):
+                source, rest = self._split(self.absolute(path, file))
+                if source:
+                    found.setdefault(source, set()).add(rest[0] if rest else "*")
+            self._taken[file] = found
+        return self._taken[file]
+
+    def named(self, key: str) -> list[tuple[str, str]]:
+        """Import path and file of every function and method with this name. Empty for a name that only libraries define."""
+        if self._named is None:
+            self._named = {}
+            for file, module in self._names.items():
+                for short, path in _functions(self._tree[file].data):
+                    self._named.setdefault(short, []).append((f"{module}.{path}", file))
+        return self._named.get(key, [])
 
     def closure(self, files: list[str]) -> set[str]:
         """These files and every file of the tree that their import runs."""
@@ -233,20 +334,6 @@ class Project:
 
     def readable(self, path: str) -> bool:
         return path in self._tree and self.source(path) is not None
-
-    def definitions(self, path: str) -> dict[str, tuple[str, int]]:
-        """Module-level names with everything that defines them, and a line."""
-        module = self.source(path)
-        found: dict[str, tuple[str, int]] = {}
-        for stmt, guard in executed_statements(module.body) if module else ():
-            keys = [stmt.name] if isinstance(stmt, (ast.ClassDef, *FUNCTIONS)) else (
-                [k for k, _ in imported_names(stmt)] if isinstance(stmt, (ast.Import, ast.ImportFrom)) else
-                [n.id for n in ast.walk(stmt) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)]
-                if isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Delete)) else [])
-            for key in keys:
-                text = shape(stmt) if not isinstance(stmt, (ast.Import, ast.ImportFrom)) else dict(imported_names(stmt))[key]
-                found[key] = f"{found.get(key, ('', 0))[0]}{guard}:{text}", stmt.lineno
-        return found
 
     def module_name(self, path: str) -> str:
         return self._names.get(path, "")

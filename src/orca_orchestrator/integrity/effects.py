@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import builtins
 import copy
+import operator
 import sys
 import unittest
 from collections.abc import Iterable, Iterator
@@ -23,10 +24,12 @@ from .discovery import (
     class_test,
     executed_statements,
     imported_names,
+    imported_paths,
     pattern_names,
     unpack_targets,
 )
 from .restores import FUNCTIONS, ITEMS, RETURNED, STOPALL, UNKNOWN_SLOT, Proof, Unproven
+from .versions import defines
 
 if TYPE_CHECKING:
     from .calls import Files, Outcome
@@ -61,11 +64,33 @@ _PASSIVE = {"addCleanup", "addClassCleanup", "addAsyncCleanup", "enterContext", 
             "subTest", "skipTest", "fail", "failureException", "addTypeEqualityFunc", "countTestCases", "__class__",
             "_testMethodName", "_testMethodDoc"}
 _LIFECYCLE = (CLASS_HOOKS | vars(unittest.TestCase()).keys() | {"_class_cleanups"}) - _PASSIVE
+_CHECKS = {n for n in dir(unittest.TestCase) if not n.startswith("_")} - _LIFECYCLE
 _STEPS = {False: ("setUp", "asyncSetUp", "", "asyncTearDown", "tearDown"), True: ("setUpClass", "", "tearDownClass")}
-_CLEANUP = {False: ("addCleanup", "enterContext"), True: ("addClassCleanup", "enterClassContext")}
+_CLEANUP = {False: ("addCleanup", "enterContext", "doCleanups"),
+            True: ("addClassCleanup", "enterClassContext", "doClassCleanups")}
 # The result of these does not hold an argument.
 _KEEPS_NOTHING = frozenset({"isinstance", "issubclass", "callable", "type", "super", "id", "str", "repr", "print", "hash",
                             "bool", "len", "hasattr", "dir", "ascii", "format", "vars", "getattr", "copy.deepcopy", "json.dumps"})
+# These give out what they hold, or what they got. The other pure methods return text, a number or a path.
+_GIVES_OUT = frozenset({"copy", "get", "items", "values", "union", "intersection", "difference", "symmetric_difference"})
+_PASSES_ON = ("collections", "contextlib", "copy", "dataclasses", "functools", "inspect", "itertools", "operator", "types",
+              "typing")
+# Every object of the process can be reached from these.
+_REGISTRY = "sys.modules"
+CALLS_OUT = "<calls out>"  # the product hands a shared object to code that its caller gave to it
+_PART = ".?"  # after the name of a shared object: something that was taken out of it
+_LIBRARY = "<library>"  # made by code outside the compared tree
+_CHANGES_ARGUMENT = frozenset({"shuffle", "heapify", "heappush", "heappop", "heappushpop", "heapreplace", "insort",
+                               "insort_left", "insort_right", "pack_into", "readinto", "update_wrapper"})
+_MAX_NAMED = 40  # definitions with the same name
+_MOCK = "<mock>"  # records what it gets, and does nothing with it unless it has a side effect
+_LOG_CALLS = frozenset({"debug", "info", "warning", "error", "exception", "critical", "log", "isEnabledFor", "getEffectiveLevel"})
+_REFLECTION = frozenset({"sys._getframe", "sys._current_frames", "inspect.currentframe", "inspect.getmodule", "inspect.stack",
+                         "inspect.trace"})
+_FRAMES = frozenset({"__globals__", "__builtins__", "f_globals", "f_locals", "f_builtins", "f_back", "tb_frame", "gi_frame",
+                     "cr_frame", "__subclasses__"})
+_MADE_BY = frozenset({"__new__", "__init__", "__post_init__", "__init_subclass__", "__set_name__", "__enter__", "__exit__",
+                      "__aenter__", "__aexit__"})  # not run by using an object that exists
 _COPIES = frozenset({"dict", "list", "set", "tuple", "frozenset", "sorted", "copy.copy"})
 _SKIPS = frozenset({"SkipTest", "skipTest", "skip", "importorskip"})
 
@@ -97,6 +122,8 @@ _PURE_CALLS = frozenset({
     "unittest.mock.mock_open", "unittest.mock.call", "pytest.fixture", "pytest.param", "pytest.approx",
 })
 _NOT_PURE = frozenset({
+    *(f"operator.{n}" for n in dir(operator) if n.startswith("i") and hasattr(operator, f"__{n[1:].strip('_')}__")
+      and n not in {"index", "inv", "invert", "is_", "is_not"}),  # iadd and the others change their argument
     "operator.setitem", "operator.delitem", "operator.methodcaller", "operator.call", "contextlib.redirect_stdout",
     "contextlib.redirect_stderr", "contextlib.chdir",
 })
@@ -129,9 +156,11 @@ _DECORATORS = frozenset({
 
 # These can hide a failed test from the exit code, or run text that this module cannot read.
 UNRESOLVED = "<unresolved>"
+LIMIT = "<limit>"  # the analysis gave up here
 ENDS = "<lifecycle>"  # may change when the cleanups of a test run
+_SPECIAL = frozenset({ENDS, UNRESOLVED, LIMIT})
 _MAX_DEPTH, _MAX_BODIES = 60, 2000  # beyond this the result is a review, never clean
-_ALWAYS_REVIEW = frozenset({UNRESOLVED, "os._exit", "os.execl", "os.execv", "os.execve", "os.execvp", "atexit.register",
+_ALWAYS_REVIEW = frozenset({UNRESOLVED, LIMIT, "os._exit", "os.execl", "os.execv", "os.execve", "os.execvp", "atexit.register",
                             "exec", "eval"})
 
 
@@ -381,6 +410,7 @@ class Binding:
     node: ast.AST | None = None
     env: Env | None = None
     made: str = ""  # product class of a new instance
+    held: str = ""  # an object of another module that can be reached through this value
 
 
 UNKNOWN = Binding("unknown")
@@ -390,14 +420,36 @@ _MADE = {"object", "container", "data", "instance", "value", "unknown"}  # with 
 _HARMLESS_TARGETS = {"object", "container", "data", "instance", "patch", "unbound"}
 
 
+class _Names(dict):  # type: ignore[type-arg]
+    """Bindings of one scope, with a count of the changes to them."""
+
+    edits = 0
+
+    def __setitem__(self, key: str, value: Binding) -> None:
+        self.edits += self.get(key) != value
+        super().__setitem__(key, value)
+
+    def update(self, *args: Any, **kwargs: Any) -> None:
+        for key, value in dict(*args, **kwargs).items():
+            self[key] = value
+
+    def pop(self, *args: Any) -> Any:
+        self.edits += 1
+        return super().pop(*args)
+
+
 class Env:
     def __init__(self, outer: Env | None = None, shared: frozenset[str] = frozenset(), *, cls: bool = False) -> None:
-        self.names: dict[str, Binding] = {}
+        self.names: dict[str, Binding] = _Names()
+        self.found: dict[ast.AST, tuple[int, bool, Binding]] = {}  # what an expression referred to, at some count
         self.outer = outer
         self.shared = shared  # names declared global
         self.cls = cls
         self.version = 0  # changes when an earlier lookup could now give another answer
         self._missed: set[str] = set()
+
+    def edits(self) -> int:
+        return self.names.edits + (self.outer.edits() if self.outer else 0)  # type: ignore[attr-defined]
 
     def closure(self) -> Env:
         """The scope seen by a function defined here. Class bodies are skipped."""
@@ -442,8 +494,8 @@ class Effect:
     @property
     def slot(self) -> str:
         """The changed place. An assignment can restore an attribute, but not the content of an object."""
-        if self.place:
-            return self.place
+        if self.place or self.path in {UNRESOLVED, LIMIT} or self.path.startswith(CALLS_OUT):
+            return self.place or self.path
         node, func = self.node, name(getattr(self.node, "func", self.node)).split(".")[-1].strip("_")
         if isinstance(node, (ast.Name, ast.Attribute, ast.AugAssign)) or func in {"setattr", "delattr", "start"}:
             return self.path
@@ -484,6 +536,7 @@ class Module:
 
     def __init__(self, module: ast.Module, reach: Reach, files: Files, file: str) -> None:
         self.files, self.file = files, file
+        self._strict = reach is not EVERYTHING or files.tests(file)  # an unclear use of a shared object counts
         self.name = files.project.module_name(file)
         self._nodes: dict[ast.AST, list[ast.AST]] = {}
         self._globals: dict[ast.AST, frozenset[str]] = {}
@@ -497,7 +550,7 @@ class Module:
         self._base = 0
         self._writes_only = False
         self._done: dict[tuple, list[Effect]] = {}  # bodies already followed from the current statement
-        self._classes: dict[tuple[int, int], list[Effect]] = {}
+        self._classes: dict[tuple[int, int, frozenset[str]], list[Effect]] = {}
         self._open: list[ast.ClassDef] = []
         self._cut: set[ast.ClassDef] = set()
         self._runtime = False  # a test is running, so everything made by the import is shared
@@ -506,6 +559,7 @@ class Module:
         self._loads: dict[ast.AST, str] = {}
         self._inside: dict[ast.AST, frozenset[str]] = {}
         self._hidden: set[str] = set()  # shared objects held where a later write does not show them
+        self.limited: set[int] = set()  # lines that a limit of this analysis left open
         self.entries = list(self._block(module.body, self.env, ""))
         self._import_hidden = frozenset(self._hidden)
 
@@ -578,12 +632,13 @@ class Module:
 
     def _header(self, stmt: ast.stmt, env: Env, guarded: bool) -> Iterator[Effect]:
         if isinstance(stmt, (ast.Import, ast.ImportFrom)):
+            if self._runtime or self.reach is not EVERYTHING:  # Files follows the imports of the other files
+                for path in imported_paths(stmt):
+                    yield from self._elsewhere(stmt, ((s, "") for s in self.files.imported(self._absolute(path), self.file)))
             for key, path in imported_names(stmt):
                 if key == "*":
                     self.star = True
                     yield Effect(stmt)
-                if self._runtime or self.reach is not EVERYTHING:  # Files follows the imports of the other files
-                    yield from self._elsewhere(stmt, ((s, "") for s in self.files.imported(self._absolute(path), self.file)))
                 self._bind(env, key, Binding("external", _import_path(self._absolute(path))), guarded)
             return
         if isinstance(stmt, (ast.ClassDef, *FUNCTIONS)):
@@ -605,15 +660,17 @@ class Module:
             yield from self._loses(stmt.value if isinstance(stmt, ast.Return) else stmt.subject, env)
         if isinstance(stmt, (ast.For, ast.AsyncFor)):
             # Iterating an in-file generator runs its body, which the call above has already covered.
-            item = Binding("data") if self.locate(stmt.iter, env).kind == "data" else UNKNOWN
-            yield from self._store(stmt.target, None, env, guarded, item)
+            yield from self._rounds(stmt.target, stmt.iter, env, guarded)
         elif isinstance(stmt, (ast.With, ast.AsyncWith)):
             for with_item in stmt.items:
                 opened = self.locate(with_item.context_expr, env)
                 if opened.kind == "external" or opened.kind == "class":
                     yield Effect(with_item.context_expr, opened.path)
+                    yield from self._touched(with_item.context_expr, opened, frozenset())
                 if with_item.optional_vars is not None:
-                    yield from self._store(with_item.optional_vars, None, env, guarded, UNKNOWN)
+                    yield from self._store(with_item.optional_vars, None, env, guarded,
+                                           Binding("unknown", node=opened.node if opened.made == _LIBRARY else None,
+                                                   made=opened.made if opened.made == _LIBRARY else "", held=self._shares(opened)))
         elif isinstance(stmt, (ast.Assign, ast.AnnAssign)):
             if stmt.value is not None:
                 for root in stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]:
@@ -676,6 +733,9 @@ class Module:
                     yield Effect(keyword.value)
             if owner is not node and (hook := self.index.method(owner, "__init_subclass__")):
                 yield from self._invoke(Binding("function", node=hook), None, env)
+            for base in owner.bases:
+                if (found := self.locate(base, env)).kind == "external":
+                    yield from self._elsewhere(base, ((s, "") for s in self.files.subclassed(self._absolute(found.path))))
         for base in node.bases:
             if isinstance(base, ast.Call) and self.locate(base, env).kind != "value":
                 yield Effect(base)
@@ -717,6 +777,7 @@ class Module:
         if isinstance(node, ast.Name):
             if node.id in IMPURE_NAMES and env.get(node.id) is None:
                 yield Effect(node, node.id)
+            yield from self._touched(node, self.locate(node, env))
             return
         if isinstance(node, ast.Lambda):
             for default in (*node.args.defaults, *node.args.kw_defaults):
@@ -726,7 +787,7 @@ class Module:
             inner = Env(env)
             for part in node.generators:
                 yield from self._expr(part.iter, inner)
-                yield from self._store(part.target, None, inner, True, UNKNOWN)
+                yield from self._rounds(part.target, part.iter, inner, True)
                 for test in part.ifs:
                     yield from self._expr(test, inner)
             for value in ((node.key, node.value) if isinstance(node, ast.DictComp) else (node.elt,)):
@@ -738,16 +799,23 @@ class Module:
             return
         if isinstance(node, ast.Call):
             yield from self._call(node, env)
+            yield from self._touched(node, self.locate(node, env))
             return
         if isinstance(node, ast.Attribute):
+            yield from self._touched(node, self.locate(node, env))
             slot = STOPALL if self.locate(node, env).path == STOPALL else self._place(node, env)
             self._loads[node] = slot if self._loads.get(node, slot) == slot else ""
             owner = self.locate(node.value, env)
             if self._runtime and self._test_object(owner) and node.attr in _LIFECYCLE:
                 yield Effect(node, ENDS, True)
+            if owner.kind in {"unknown", "value"} and not self._library(owner) and owner.made != _MOCK:
+                yield from self._by_name(node, node.attr, env)
             held = owner.path if owner.kind == "external" else ""
             if held and self.files.project.is_property(path := self._absolute(f"{held}.{node.attr}")):
                 yield from self._elsewhere(node, ((slot, "") for slot, _ in self.files.call(path).changes))
+            elif held and self._runtime and self.files.project.find(path) is None:
+                yield from self._elsewhere(node, ((slot, "") for slot, _ in self.files.call(
+                    self._absolute(f"{held}.__getattr__")).changes))
         elif isinstance(node, (ast.List, ast.Tuple, ast.Set, ast.Dict, ast.IfExp, ast.BoolOp, ast.Yield)):
             unpacked = [v for k, v in zip(node.keys, node.values) if k is None] if isinstance(node, ast.Dict) else []
             for child in ast.iter_child_nodes(node):
@@ -758,8 +826,92 @@ class Module:
                 yield from self._expr(child, env)
 
     def _bind(self, env: Env, key: str, value: Binding, guarded: bool) -> None:
-        for lost in env.bind(key, value, guarded):
+        hidden = env.bind(key, value, guarded)
+        for lost in hidden:
             self._hide(lost)
+        if env.names[key] == UNKNOWN and (held := next((s for b in hidden if (s := self._shares(b))), "")):
+            env.names[key] = Binding("unknown", held=held)
+
+    def _calls_out(self, node: ast.AST, callee: Binding, values: Iterable[ast.expr], env: Env, method: str = "") -> Iterator[Effect]:
+        """Product code calls something that it got, with one of its own shared objects."""
+        if not self._strict and self._runtime and callee.kind == "unknown" and not callee.made and any(
+                self._shares(self.locate(v, env), True) for v in values):
+            yield Effect(node, CALLS_OUT + method, True)
+
+    def _shares(self, found: Binding, product: bool = False) -> str:
+        """An object that outlives the test and that code which gets this value can change."""
+        if found.held or not self._strict and not product:
+            return found.held
+        if found.kind == "namespace":
+            return _REGISTRY
+        if found.kind == "external":
+            path = self._absolute(found.path)
+            return path if path == _REGISTRY or (
+                self.files.project.kind(path) in {"module", "class", "object"} and not self.files.settled(path)) else ""
+        shared = self._runtime and found.kind in _MADE and found.path and not (
+            found.path.startswith("<module>.") and self.files.settled(self.name + found.path[len("<module>"):]))
+        return found.path if shared and self._reaches(Effect(self.index.module, _bare(found.path), True)) else ""
+
+    def _unfollowed(self, node: ast.AST, callee: Binding, values: Iterable[ast.expr], env: Env, *,
+                    library: bool = False) -> Iterator[Effect]:
+        """A call of code that is not known. It can do anything to the shared objects that it gets.
+
+        Code of a library does not know this project. It gets at a module only when a call hands it over,
+        and it changes a container only in the few functions that are made for that.
+        """
+        if not self._strict or not self._runtime and self.reach is not EVERYTHING or callee.made == _MOCK:
+            return
+        values = list(values)
+        found = [s for v in values if (s := self._shares(self.locate(v, env)))]
+        if library:
+            changes = name(getattr(node, "func", node)).split(".")[-1] in _CHANGES_ARGUMENT
+            found = [s for s in found if changes or s == _REGISTRY or self.files.project.kind(s) == "module"
+                     or self._setters(values, env)]
+        elif (held := self._shares(callee)) and self.files.project.kind(held) != "class":
+            found.append(held)  # _loses has followed the call of a class that came out of a container
+        if found:
+            yield Effect(node, UNRESOLVED, True)
+
+    def _library(self, found: Binding) -> bool:
+        return found.made == _LIBRARY or found.kind == "external" and found.path not in _NOT_PURE and (
+            not self.files.project.kind(self._absolute(found.path)))
+
+    def _by_name(self, node: ast.expr, method: str, env: Env) -> Iterator[Effect]:
+        """The class of the object is not known, so any definition with this name can run, now or when it is passed on."""
+        if not self._runtime or not self._strict:
+            return
+        paths = self.files.named(method, self.file)
+        if len(paths) > _MAX_NAMED:
+            yield Effect(node, LIMIT, True)
+            return
+        # Only a shared object can make a difference here, and equal calls are followed once.
+        given, named = self._passed(node, env) if isinstance(node, ast.Call) else ((), ())
+        given = tuple(b if self._shares(b) else UNKNOWN for b in given)
+        named = tuple((k, b) for k, b in named if self._shares(b))
+        for path in paths:
+            made = path.rpartition(".")[0]
+            changes = self.files.call(path, Binding("unknown", made=made), given, named).changes
+            yield from self._elsewhere(node, changes)
+
+    def _setters(self, values: Iterable[ast.expr], env: Env) -> bool:
+        return any(isinstance(n, ast.Name) and self.locate(n, env).path in IMPURE_NAMES for v in values for n in ast.walk(v))
+
+    @staticmethod
+    def _part(held: str) -> str:
+        return held + _PART if held and not held.endswith(_PART) else held
+
+    def _logs(self, receiver: Binding, method: str) -> bool:
+        found = self.files.project.find(self._absolute(receiver.path)) if method in _LOG_CALLS else None
+        return found is not None and isinstance(found.node, ast.Call) and (
+            self.files.project.path(found.node.func, found.file) == "logging.getLogger")
+
+    def _touched(self, node: ast.AST, found: Binding, skip: frozenset[str] = _MADE_BY) -> Iterator[Effect]:
+        """Using a shared object can run its operators and properties without a visible call."""
+        if self._runtime and self._strict:
+            if found.kind == "external":
+                yield from self._elsewhere(node, ((s, "") for s in self.files.used(self._absolute(found.path), skip)))
+            elif found.kind == "instance" and found.path and isinstance(found.node, ast.ClassDef):
+                yield from (replace(e, node=node) for e in self._implicit(found.node, found, skip))
 
     def _hide(self, found: Binding) -> None:
         """Remember an object that a later write can reach without its name. A constant cannot be changed."""
@@ -780,7 +932,13 @@ class Module:
         """Changes made by code in another file."""
         for slot, when in self._handed(node, sorted(changes)):
             place = f"<module>.{slot[len(self.name) + 1:]}" if slot.startswith(self.name + ".") else slot
-            yield Effect(node, place, True) if place in {ENDS, UNRESOLVED} else Effect(
+            if place.startswith(CALLS_OUT):
+                if not self._strict:
+                    yield Effect(node, place, True)
+                elif self.files.alters(self.file, place.removeprefix(CALLS_OUT)):
+                    yield Effect(node, UNRESOLVED, True)
+                continue
+            yield Effect(node, place, True) if place in _SPECIAL else Effect(
                 node, _bare(place), True, place=place, when=when)
 
     def _handed(self, node: ast.AST, changes: list[tuple[str, str]]) -> list[tuple[str, str]]:
@@ -802,7 +960,7 @@ class Module:
         if isinstance(found.node, ast.ClassDef) and self.index.classes.get(found.node.name) is found.node:
             own = f"{self.name}.{found.node.name}"
             return Binding("external", own) if found.kind == "class" else Binding("unknown", made=own)
-        return Binding("unknown", made=found.made)
+        return Binding("unknown", made=found.made, held=self._shares(found))
 
     def _outcome(self, node: ast.Call, found: Binding, env: Env) -> Outcome | None:
         """What a call to a function in another file does."""
@@ -821,13 +979,15 @@ class Module:
             path = self.above(found.node, "__init__") or self.above(found.node)
         if not path or self.files.project.find(path) is None:
             return None
+        return self.files.call(path, receiver, *self._passed(node, env), managed=node is self._managed)
+
+    def _passed(self, node: ast.Call, env: Env) -> tuple[tuple[Binding, ...], tuple[tuple[str, Binding], ...]]:
         given = []
         for arg in node.args:
             if isinstance(arg, ast.Starred):
                 break  # the position of everything after it is unknown
             given.append(self._export(self.locate(arg, env)))
-        named = tuple((k.arg, self._export(self.locate(k.value, env))) for k in node.keywords if k.arg)
-        return self.files.call(path, receiver, tuple(given), named, managed=node is self._managed)
+        return tuple(given), tuple((k.arg, self._export(self.locate(k.value, env))) for k in node.keywords if k.arg)
 
     def above(self, node: ast.AST | None, key: str = "", parent: bool = False) -> str:
         """The class of another file that an in-file class gets this attribute from, or its first such base.
@@ -851,21 +1011,28 @@ class Module:
             path = self.above(owner, hook)
             if path:
                 changes = self.files.call(f"{path}.{hook}", Binding("unknown", made=path)).changes
-                yield from (slot for slot, when in changes if not when or slot in {ENDS, UNRESOLVED})
+                yield from (slot for slot, when in changes if not when or slot in _SPECIAL)
 
-    def _product(self, node: ast.Call, found: Binding, env: Env) -> Iterator[Effect]:
+    def _product(self, node: ast.Call, found: Binding, env: Env, followed: Outcome | None) -> Iterator[Effect]:
         """What a function in another file of the compared tree changes."""
         if found.path in {"importlib.import_module", "__import__"}:
             target = _text(node.args[0]) if node.args else ""
             yield from self._elsewhere(node, ((s, "") for s in self.files.imported(target, self.file)))
-        elif outcome := self._outcome(node, found, env):
+        elif followed:
             if node is self._managed:
-                self._inside[node] = outcome.inside
-            yield from self._elsewhere(node, outcome.changes)
+                self._inside[node] = followed.inside
+            yield from self._elsewhere(node, followed.changes)
 
     @staticmethod
     def _test_object(found: Binding) -> bool:
         return found.kind in {"instance", "class"} and isinstance(found.node, ast.ClassDef) and class_test(found.node)
+
+    def _test_call(self, func: ast.Attribute, env: Env) -> bool:
+        """A call of a method that decides when the cleanups of a test run. super().setUp() only runs the setup."""
+        if isinstance(func.value, ast.Call) and name(func.value.func) == "super":
+            return func.attr not in {*_STEPS[False], *_STEPS[True]} and any(
+                self._test_object(b) for k in ("self", "cls") if (b := env.get(k)))
+        return self._test_object(self.locate(func.value, env))
 
     def _place(self, node: ast.Attribute, env: Env) -> str:
         """The slot that an attribute read comes from. It has the spelling of a write to the same place."""
@@ -896,7 +1063,7 @@ class Module:
             yield from self._invoke(found, None, env)
 
     def _pure(self, path: str) -> bool:
-        if path in _NOT_PURE or path.startswith("operator.i") and path[10:] not in {"index", "indexOf", "inv", "invert"}:
+        if path in _NOT_PURE:
             return False
         return (path in _PURE_CALLS or path in _PURE_BUILTINS
                 or any(path.startswith(module + ".") for module in _PURE_MODULES))
@@ -906,8 +1073,11 @@ class Module:
             yield from self._invoke(Binding("function", node=node, env=env), None, env)
             return
         found = self.locate(node, env)
+        path = self._absolute(found.path) if found.kind == "external" else ""
         if found.kind == "function":
             yield from self._invoke(found, None, env)
+        elif path and self.files.project.find(path) is not None:
+            yield from self._elsewhere(node, ((slot, "") for slot, _ in self.files.call(path).changes))
         elif not (found.kind in {"data", "value", "object"} or found.kind in {"external", "unbound"} and self._pure(found.path)
                   or found.kind == "class" and not list(self._construct(found.node, None, env))):
             yield Effect(node, found.path)
@@ -918,19 +1088,33 @@ class Module:
         path = found.path if found.kind in {"external", "unbound"} else ""
         for arg in node.args:
             yield from self._expr(arg, env)
+        values = (*node.args, *(k.value for k in node.keywords))
+        callbacks: list[Effect] = []
         for keyword in node.keywords:
             yield from self._expr(keyword.value, env)
             if keyword.arg in _CALLBACK_KEYS and found.kind != "function":
-                yield from self._callback(keyword.value, env)
+                callbacks += self._callback(keyword.value, env)
         if isinstance(func, ast.Attribute):
             yield from self._expr(func.value, env)
+            if self._runtime and func.attr in _LIFECYCLE and self._test_call(func, env):
+                yield Effect(node, ENDS, True)
         elif not isinstance(func, ast.Name):
             yield from self._expr(func, env)
         position = _CALLBACK_AT.get(path)
         if position is not None and len(node.args) > position:
-            yield from self._callback(node.args[position], env)
-        values = (*node.args, *(k.value for k in node.keywords))
-        yield from self._product(node, found, env)
+            callbacks += self._callback(node.args[position], env)
+        yield from callbacks
+        if path not in PATCHES and any(not e.write and e.node in values for e in callbacks):  # it gets the other arguments
+            yield from self._unfollowed(node, UNKNOWN, values, env)
+        yield from self._touched(func, found)
+        followed = self._outcome(node, found, env)
+        yield from self._product(node, found, env, followed)
+        checked = isinstance(func, ast.Attribute) and func.attr in _CHECKS and self._test_object(self.locate(func.value, env))
+        if checked and name(func).split(".")[-1].startswith(("assertRaises", "assertWarns")):  # they call an argument
+            for value in node.args[1:]:
+                called = self.locate(value, env)
+                if called.kind in {"unknown", "value", "object"}:
+                    yield from self._unfollowed(node, called, node.args[1:], env)
         if found.kind not in {"function", "class"} and path not in PATCHES and not (
                 isinstance(func, ast.Attribute) and func.attr in {"addCleanup", "addClassCleanup"}):
             product = path and path.lstrip(".").split(".")[0] not in sys.stdlib_module_names and found.kind == "external"
@@ -959,23 +1143,33 @@ class Module:
                 yield Effect(node, path)
         elif path == "type" and len(node.args) != 1:
             yield Effect(node, path)
+            yield from self._unfollowed(node, UNKNOWN, values, env)
         elif path == "importlib.reload" and node.args:
             yield Effect(node, self.locate(node.args[0], env).path, True)
         elif path and self._pure(path):
             return
         elif found.kind == "function":
             receiver = self.locate(func.value, env) if isinstance(func, ast.Attribute) else None
-            yield from self._invoke(found, node, env,
-                                    first=receiver if receiver and receiver.kind in {"instance", "class"} else None)
+            # A function that was stored on the object does not get the object: self.call = lambda rows: ...
+            bound = isinstance(func, ast.Attribute) and receiver is not None and isinstance(receiver.node, ast.ClassDef) and (
+                receiver.kind in {"instance", "class"}) and any(s is found.node for s in self.index.members(receiver.node, func.attr))
+            yield from self._invoke(found, node, env, first=receiver if bound else None)
         elif found.kind == "class":
             yield from self._construct(found.node, node, env)
         elif isinstance(func, ast.Attribute):
-            yield from self._method(node, func, env)
+            yield from self._method(node, func, env, followed is not None or checked)
+        elif followed is None:
+            if found.kind not in {"value", "object"}:
+                yield Effect(node, path)
+            yield from self._calls_out(node, found, values, env)
+            if found.kind != "object" or found.held:
+                yield from self._unfollowed(node, found, values, env, library=self._library(found))
         elif found.kind not in {"value", "object"}:
             yield Effect(node, path)
 
-    def _method(self, node: ast.Call, func: ast.Attribute, env: Env) -> Iterator[Effect]:
+    def _method(self, node: ast.Call, func: ast.Attribute, env: Env, followed: bool) -> Iterator[Effect]:
         receiver, method = self.locate(func.value, env), func.attr
+        values = [*node.args, *(k.value for k in node.keywords)]
         if receiver.kind in {"container", "data"}:
             self._taint(func.value, [*node.args, *(k.value for k in node.keywords)], env)
             if receiver.path and method in MUTATORS:
@@ -1006,10 +1200,30 @@ class Module:
                 yield Effect(node, receiver.path, True)
             elif not (method in _PURE_METHODS and (constant or isinstance(func.value, ast.Attribute))):
                 yield Effect(node, f"{receiver.path}.{method}")
+                if not followed and self.files.project.kind(self._absolute(receiver.path)):
+                    if not self._logs(receiver, method):
+                        yield from self._unfollowed(node, receiver, values, env)
+                elif not followed:
+                    yield from self._unfollowed(node, receiver, values, env, library=f"{receiver.path}.{method}" not in _NOT_PURE)
         elif receiver.kind == "instance" and method in {"addCleanup", "addClassCleanup", "addAsyncCleanup"}:
             yield from self._cleanup(node, env)
-        elif method not in _PURE_METHODS:
-            yield Effect(node, receiver.path, self._runtime and method in MUTATORS)
+        elif method not in _PURE_METHODS and receiver.made != _MOCK:
+            changes = self._runtime and method in MUTATORS
+            yield Effect(node, UNRESOLVED if changes and receiver.held and receiver.kind not in _HARMLESS_TARGETS
+                         else receiver.path, changes)
+            if not followed:
+                if method not in MUTATORS:
+                    own = receiver.kind == "instance"  # self.call(ROWS), where call was given to the constructor
+                    yield from self._calls_out(node, UNKNOWN if own else receiver, values, env, "" if own else method)
+                known = self._library(receiver) or receiver.kind == "object"
+                kept = self._test_object(receiver)  # a callable that the test object got before: self.call(app.ROWS)
+                yield from self._unfollowed(node, UNKNOWN, values, env, library=not kept)  # _by_name follows the others
+                if not known or receiver.held:
+                    yield from self._by_name(node, method, env)
+                elif held := next((s for v in values if (s := self._shares(self.locate(v, env)))), ""):
+                    self._armed(receiver, held, env)  # a queue gives it out again
+        elif receiver.made != _MOCK and receiver.kind != "object" and not self._library(receiver):
+            yield from self._by_name(node, method, env)  # a class of the tree can use a common name for something else
 
     def _cleanup(self, node: ast.Call, env: Env) -> Iterator[Effect]:
         """A cleanup runs its callback later. Only the proof can tell whether it restores something."""
@@ -1030,9 +1244,9 @@ class Module:
                 yield from self._invoke(Binding("function", node=method), call, env, first=instance)
         yield from self._implicit(node, instance)
 
-    def _implicit(self, node: ast.ClassDef, instance: Binding) -> list[Effect]:
+    def _implicit(self, node: ast.ClassDef, instance: Binding, skip: frozenset[str] = frozenset()) -> list[Effect]:
         """Followed once per class: a value class can reach all of its operators from each of them."""
-        key = (id(node), self.env.version)
+        key = (id(node), self.env.version, skip)
         if key in self._classes:
             return self._classes[key]
         if node in self._open:
@@ -1042,7 +1256,7 @@ class Module:
         saved = self._stack, self._base, self._done, self._writes_only
         self._stack, self._base, self._done, self._writes_only = [], -1, {}, True
         try:
-            effects = [e for stmt in self.index.implicit(node)
+            effects = [e for stmt in self.index.implicit(node) if stmt.name not in skip
                        for e in self._invoke(Binding("function", node=stmt), None, self.env, first=instance) if e.write]
         finally:
             self._stack, self._base, self._done, self._writes_only = saved
@@ -1063,13 +1277,13 @@ class Module:
         # statement a body is on the stack or already counted, so the union of effects is the same.
         managed, self._managed = call is not None and call is self._managed, None
         key = (id(node), self._writes_only, managed,
-               *((k, b.kind, b.path, id(b.node)) for k, b in sorted(inner.names.items())))
+               *((k, b.kind, b.path, id(b.node), b.held) for k, b in sorted(inner.names.items())))
         closure = target.env is not None and target.env.closure() is not self.env
         if not closure and key in self._done:
             yield from self._called(self._done[key], call)
             return
         if len(self._stack) + 8 * len(self._open) > _MAX_DEPTH or len(self._done) > _MAX_BODIES:
-            yield Effect(node, UNRESOLVED)
+            yield Effect(node, LIMIT)
             return
         effects, inside = self._body(node, inner, managed)
         if managed and call is not None:
@@ -1112,10 +1326,24 @@ class Module:
             value = next((v for v in values if v.kind == "external"), values[0] if values else UNKNOWN)
             return effects, inside, value, self._hidden | self._import_hidden
 
-    def implicit(self, node: ast.ClassDef) -> list[Effect]:
+    def harmless(self, stmt: ast.stmt, names: set[str]) -> bool:
+        """Whether an added module-level statement changes nothing of this module except the given names."""
+        with self._running():
+            effects = [e for entry in self._block([stmt], Env(self.env), "") for e in entry.effects]
+
+        def own(e: Effect) -> bool:
+            return e.write and e.path.startswith(("<module>.", "<class>.")) and e.path.split(".")[1] in names
+
+        if not names.issuperset(bound_names(stmt)):
+            return False
+        if defines(stmt):  # what it does to other modules is compared as a whole
+            return all(own(e) or not e.path.startswith("<") and (e.path or not e.write) for e in effects)
+        return all(own(e) for e in effects)
+
+    def implicit(self, node: ast.ClassDef, skip: frozenset[str] = frozenset()) -> list[Effect]:
         """What an object that another file made can change without a visible call."""
         with self._running():
-            return self._implicit(node, Binding("instance", node=node))
+            return self._implicit(node, Binding("instance", node=node), skip)
 
     @contextmanager
     def _running(self) -> Iterator[None]:
@@ -1151,12 +1379,13 @@ class Module:
     def _settled(self, node: Function, effects: list[Effect], inner: Env, managed: bool
                  ) -> tuple[list[Effect], frozenset[str]]:
         """Drop the changes that a helper takes back before it returns, and add the patches it leaves behind."""
-        writes = [e for e in effects if e.write and e.path and not e.through and e.path not in {ENDS, UNRESOLVED}]
+        writes = [e for e in effects if e.write and e.path and not e.through and e.path not in _SPECIAL
+                  and not e.path.startswith(CALLS_OUT)]
         # The test that the helper was given runs the cleanups.
         params = {a.arg for a in ast.walk(node.args) if isinstance(a, ast.arg)}
         owner = next((k for k, b in inner.names.items() if k in params and b.kind == "instance" and self._test_object(b)
                       and k not in _rebound(node)), "")
-        register, enter = _CLEANUP[False] if owner else ("", "")
+        register, enter = _CLEANUP[False][:2] if owner else ("", "")
         proof = self._proof([node], writes, None, owner=owner, register=register, enter=enter)
         if not proof.writes and not proof.timed and not proof.patches:
             return effects, frozenset()
@@ -1229,12 +1458,17 @@ class Module:
                 if target.id in env.shared:
                     yield Effect(target, "<module>." + target.id, True)
                 else:
-                    self._bind(env, target.id, bound or (self.locate(item, env) if item is not None else UNKNOWN), guarded)
+                    whole = self._shares(self.locate(value, env)) if item is None and value is not None else ""  # first, *rest = rows
+                    self._bind(env, target.id, bound or (self.locate(item, env) if item is not None else
+                                                         Binding("unknown", held=whole)), guarded)
             elif isinstance(target, ast.Attribute):
                 yield from self._expr(target.value, env)
                 yield from self._write(target, target.value, target.attr, env)
                 if item is not None:
                     yield from self._loses(item, env)
+                    if (fake := self.locate(target.value, env)).made == _MOCK and self.locate(item, env).kind not in {
+                            "data", "container"}:
+                        self._armed(fake, self._shares(self.locate(item, env)), env)
                     if name(target).startswith(("self.", "cls.")):
                         env.names["self." + target.attr] = self.locate(item, env)
             elif isinstance(target, ast.Subscript):
@@ -1250,16 +1484,27 @@ class Module:
             else:
                 yield Effect(target, "", True)
 
+    def _armed(self, fake: Binding, held: str, env: Env) -> None:
+        """A mock or a library object got something that can come out of it again, or that acts."""
+        scope: Env | None = env if fake.node is not None else None
+        while scope:
+            for key in [k for k, v in scope.names.items() if v.made == fake.made and v.node is fake.node]:
+                scope.names[key] = replace(scope.names[key], made="" if fake.made == _MOCK else fake.made, held=held)
+                scope.version += 1
+            scope = scope.outer
+
     def _taint(self, base: ast.expr, values: Iterable[ast.expr | None], env: Env) -> None:
         """A literal container that received another object no longer holds only literals."""
-        found = self.locate(base, env)
-        if found.kind != "data" or all(v is not None and self.locate(v, env).kind == "data" for v in values):
+        found, items = self.locate(base, env), [self.locate(v, env) for v in values]
+        held = found.held or next((s for item in items if (s := self._shares(item))), "")
+        if found.kind not in {"data", "container"} or found.held == held and (
+                found.kind == "container" or all(item.kind == "data" for item in items)):
             return
         scope: Env | None = env
         while scope:
-            for key, value in scope.names.items():
-                if value.kind == "data" and value.node is found.node:
-                    scope.names[key] = Binding("container", value.path)
+            for key, value in list(scope.names.items()):
+                if value.kind == found.kind and value.node is found.node is not None:
+                    scope.names[key] = Binding("container", value.path, value.node, held=held)
                     scope.version += 1
             scope = scope.outer
 
@@ -1272,6 +1517,23 @@ class Module:
             return
         key = args[1].value if isinstance(args[1], ast.Constant) else None
         yield from self._write(node, args[0], key if isinstance(key, str) else None, env)
+
+    def _rounds(self, target: ast.expr, source: ast.expr, env: Env, guarded: bool) -> Iterator[Effect]:
+        """The target of a loop. for call, size in ((f, 1), (g, 2)) keeps the columns apart."""
+        lines = source.elts if isinstance(source, (ast.Tuple, ast.List)) else []
+        width = len(target.elts) if isinstance(target, (ast.Tuple, ast.List)) else 0
+        if width and lines and all(isinstance(n, (ast.Tuple, ast.List)) and len(n.elts) == width for n in lines) and not any(
+                isinstance(n, ast.Starred) for row in (target, *lines) for n in row.elts):  # type: ignore[attr-defined]
+            for child, *column in zip(target.elts, *(row.elts for row in lines)):  # type: ignore[attr-defined]
+                yield from self._rounds(child, ast.copy_location(ast.List(column, ast.Load()), source), env, guarded)
+            return
+        rounds = self.locate(source, env)
+        calls = [self.locate(n, env) for n in lines] if isinstance(target, ast.Name) else []
+        if calls and all(c.kind in {"external", "unbound"} and self._pure(c.path) for c in calls):  # for call in (len, sum)
+            yield from self._store(target, None, env, guarded, calls[0])
+            return
+        yield from self._store(target, None, env, guarded,
+                               Binding("data" if rounds.kind == "data" else "unknown", held=self._shares(rounds)))
 
     def _write(self, node: ast.AST, base: ast.expr, key: str | None, env: Env, item: bool = False) -> Iterator[Effect]:
         owner = self.locate(base, env)
@@ -1291,8 +1553,10 @@ class Module:
             yield Effect(node, ENDS, True)
         elif owner.path and owner.kind in _MADE:  # made by the import and shared by the tests
             yield Effect(node, owner.path if item or key is None else f"{owner.path}.{key}", True)
+            if owner.held and owner.kind not in _HARMLESS_TARGETS:
+                yield Effect(node, UNRESOLVED, True)
         elif owner.kind not in _HARMLESS_TARGETS:
-            yield Effect(node, "", True)
+            yield Effect(node, UNRESOLVED if owner.held else "", True)
 
     def _namespace(self, node: ast.AST, key: object) -> Iterator[Effect]:
         used = self.reach.keys | self.reach.members.keys() | MODULE_HOOKS | COLLECTION_HOOKS | COLLECTION_ATTRS
@@ -1306,6 +1570,36 @@ class Module:
 
     def locate(self, node: ast.expr | None, env: Env) -> Binding:
         """What an expression refers to, as far as the syntax shows it."""
+        if node is None or isinstance(node, ast.Name):
+            return self._locate(node, env)
+        known, count = env.found.get(node), env.edits()
+        if known is None or known[:2] != (count, self._runtime):
+            known = env.found[node] = count, self._runtime, self._locate(node, env)
+        return known[2]
+
+    def _holding(self, kind: str, node: ast.AST | None, parts: Iterable[ast.expr | None], env: Env) -> Binding:
+        """A new value that keeps some of these parts."""
+        held = next((s for p in parts if (s := self._shares(self.locate(p, env)) or self._entry(p, env))
+                     and not (isinstance(p, ast.Starred) and self._flat(p.value, env))), "") if self._strict else ""
+        return Binding(kind, node=node, held=held)
+
+    def _entry(self, node: ast.expr | None, env: Env) -> str:
+        """The same for a name of this module while the module is imported: ROWS = (ROW, OTHER)."""
+        if self._runtime or not isinstance(node, ast.Name) or env.scope(node.id) is not self.env:
+            return ""
+        path, found = "<module>." + node.id, self.locate(node, env)
+        return path if found.kind in _MADE and not self.files.settled(f"{self.name}.{node.id}") and self._reaches(
+            Effect(self.index.module, path, True)) else ""
+
+    def _flat(self, node: ast.expr, env: Env) -> bool:
+        """A container with only constants in it. A copy of it shares nothing with the original."""
+        found = self.locate(node, env)
+        if found.kind == "external":
+            return self.files.project.flat(self._absolute(found.path))
+        items = found.node.values if isinstance(found.node, ast.Dict) else getattr(found.node, "elts", [found.node])
+        return found.kind == "data" and all(isinstance(n, (ast.Constant, ast.UnaryOp)) for n in items)
+
+    def _locate(self, node: ast.expr | None, env: Env) -> Binding:
         if isinstance(node, ast.Name):
             found = env.get(node.id)
             if found is not None:
@@ -1330,7 +1624,10 @@ class Module:
                 return Binding("data")
             if base.kind in {"external", "data"}:
                 return base
-            return Binding("value", base.path) if base.path and base.kind in _MADE else UNKNOWN
+            if base.kind == "namespace" and isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str):
+                return self.env.get(node.slice.value) or UNKNOWN  # globals()["app"]
+            held = self._shares(base)
+            return Binding("value", base.path, held=held) if base.path and base.kind in _MADE else Binding("unknown", held=held)
         if isinstance(node, ast.Call):
             return self._result(node, env)
         if isinstance(node, ast.NamedExpr):
@@ -1338,7 +1635,9 @@ class Module:
         if isinstance(node, (ast.IfExp, ast.BoolOp)):
             options = [self.locate(n, env) for n in ((node.body, node.orelse) if isinstance(node, ast.IfExp) else node.values)]
             unclear = [o for o in dict.fromkeys(options) if o.kind not in _HARMLESS_TARGETS]
-            return options[0] if not unclear else unclear[0] if len(unclear) == 1 else UNKNOWN
+            if unclear and len(unclear) != 1:
+                return self._holding("unknown", None, (node.body, node.orelse) if isinstance(node, ast.IfExp) else node.values, env)
+            return options[0] if not unclear else unclear[0]
         if isinstance(node, ast.Lambda):
             return Binding("function", node=node, env=env)
         if isinstance(node, (ast.Constant, ast.JoinedStr)):
@@ -1346,8 +1645,21 @@ class Module:
         if isinstance(node, (ast.List, ast.Set, ast.Dict, ast.Tuple, ast.ListComp, ast.SetComp, ast.DictComp)):
             literal = all(isinstance(n, (ast.List, ast.Set, ast.Dict, ast.Tuple, ast.Constant, ast.expr_context,
                                          ast.UnaryOp, ast.unaryop)) for n in ast.walk(node))
-            return Binding("data", node=node) if literal else Binding("container")
-        if isinstance(node, (ast.BinOp, ast.UnaryOp, ast.Compare, ast.GeneratorExp)):
+            if literal:
+                return Binding("data", node=node)
+            if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp)):
+                return self._holding("container", node, _sources(node), env)
+            items = [v for k, v in zip(node.keys, node.values) if k is not None or not self._flat(v, env)] if isinstance(
+                node, ast.Dict) else node.elts
+            return self._holding("container", node, items, env)
+        if isinstance(node, (ast.Starred, ast.Await)):
+            return self.locate(node.value, env) if isinstance(node, ast.Starred) else UNKNOWN
+        if isinstance(node, ast.GeneratorExp):
+            return self._holding("value", None, _sources(node), env)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mult, ast.BitOr)):  # [app] + rows
+            return self._holding("value", None, [n for n in (node.left, node.right)
+                                                 if self.locate(n, env).kind in {"container", "value", "unknown"}], env)
+        if isinstance(node, (ast.BinOp, ast.UnaryOp, ast.Compare)):
             return Binding("value")
         return UNKNOWN
 
@@ -1358,12 +1670,14 @@ class Module:
         base = self.locate(node.value, env)
         if base.kind in {"external", "unbound"}:
             return Binding(base.kind, _import_path(f"{base.path}.{node.attr}"))
+        if node.attr in _FRAMES:
+            return Binding("unknown", held=_REGISTRY)
         if node.attr == "__class__" and base.kind == "instance":
             return Binding("class", node=base.node)
         if node.attr == "__dict__" and base.kind == "namespace":
             return base
         if base.kind == "namespace":
-            return self.env.get(node.attr) or UNKNOWN
+            return self.env.get(node.attr) or Binding("unknown", held=_REGISTRY)
         if base.kind in {"instance", "class"} and isinstance(base.node, ast.ClassDef):
             if node.attr == "__dict__" and base.kind == "class":
                 return base
@@ -1377,8 +1691,10 @@ class Module:
                     # It may have been replaced.
                     return UNKNOWN if found.kind in _HARMLESS_TARGETS - {"patch"} else found
         if base.path and base.kind in _MADE:
-            return Binding("value", f"{base.path}.{node.attr}")
-        return UNKNOWN
+            return Binding("value", f"{base.path}.{node.attr}", held=base.held)
+        if base.made in {_MOCK, _LIBRARY}:
+            return base
+        return Binding("unknown", held=self._part(base.held))
 
     def _owner(self, node: ast.ClassDef, key: str) -> str:
         return next((c.name for c in self.index.mro(node) if any(Index.members(self.index, c, key))), node.name)
@@ -1387,10 +1703,16 @@ class Module:
         found = self.locate(node.func, env)
         if found.kind == "class":
             return Binding("instance", node=found.node)
+        if found.made == _MOCK:
+            return found
         if found.kind not in {"external", "unbound"}:
             if found.kind == "unknown" and (outcome := self._outcome(node, found, env)):
                 return self._own(outcome.value)
-            return Binding("value") if found.kind in {"data", "container"} else UNKNOWN
+            if isinstance(node.func, ast.Attribute) and node.func.attr in _PURE_METHODS - _GIVES_OUT:
+                return Binding("value") if found.kind in {"data", "container"} else UNKNOWN
+            return self._holding("value" if found.kind in {"data", "container"} else "unknown", None,
+                                 [node.func.value if isinstance(node.func, ast.Attribute) else node.func,
+                                  *node.args, *(k.value for k in node.keywords)], env)
         path, args = found.path, node.args
         first = args[0] if args else None
         if path in PATCHES:
@@ -1407,27 +1729,55 @@ class Module:
         if path in {"vars", "getattr", "copy.copy"} and first is not None:
             base = self.locate(first, env)
             if path == "copy.copy":
-                return Binding("value")
+                return Binding("object", held=self._shares(base))
             if path == "getattr" and base.kind == "external":
                 return Binding("external", f"{base.path}.{_text(args[1]) if len(args) > 1 else ''}")
-            return base if path == "vars" else UNKNOWN
+            return base if path == "vars" else Binding("unknown", held=self._part(self._shares(base)))
         if path == "typing.cast" and len(args) == 2:
             return self.locate(args[1], env)
         if path == "type" and len(args) == 1:
             base = self.locate(first, env)
-            return Binding("class", node=base.node) if base.kind == "instance" else UNKNOWN
+            made = base.made if base.kind != "external" else self.files.project.made(self._absolute(base.path))
+            return Binding("class", node=base.node) if base.kind == "instance" else Binding(
+                "external", made) if self.files.project.find(made) else Binding("unknown", held=self._part(self._shares(base)))
         if path in {"importlib.import_module", "__import__", "importlib.reload"}:
             if isinstance(first, ast.Constant) and isinstance(first.value, str):
                 return Binding("external", first.value)
             return self.locate(first, env) if path == "importlib.reload" else Binding("external", "*")
+        if path in _REFLECTION or path.startswith("gc."):
+            return Binding("unknown", held=_REGISTRY)
+        parts = [*args, *(k.value for k in node.keywords)]
         if path in _CONTAINERS:
-            return Binding("container")
+            return self._holding("container", node, [*(a for a in args if not self._flat(a, env)), *(k.value for k in node.keywords)], env)
         if not self._pure(path) or path in {"iter", "next", "max", "min"}:
-            outcome = self._outcome(node, found, env)
-            return self._own(outcome.value) if outcome else UNKNOWN
+            if outcome := self._outcome(node, found, env):
+                return self._own(outcome.value)
+            receiver = node.func.value if isinstance(node.func, ast.Attribute) else None
+            if receiver is not None and node.func.attr in _PURE_METHODS - _GIVES_OUT:  # type: ignore[attr-defined]
+                return UNKNOWN
+            made = _LIBRARY if self._library(found) and not any(self._came_back(p, env) for p in parts) else ""
+            return replace(self._holding("unknown", node, [receiver, *parts], env), made=made)
         # cast(object, app) and getitem([app], 0) return their argument. A class returns a new object.
         built = path.split(".")[-1][:1].isupper() or path == "object"
-        return Binding("object" if built else "value")
+        if path.startswith("unittest.mock."):  # spec only names the attributes
+            acts = [k for k in node.keywords if k.arg in {"wraps", "side_effect", "return_value", None}]
+            found = self._holding("object", node, [k.value for k in acts], env)
+            return replace(found, made="" if acts and not all(self.locate(k.value, env).kind in {"data", "container"}
+                                                              and not found.held for k in acts) else _MOCK)
+        elif path in _KEEPS_NOTHING or "." in path and not path.startswith(_PASSES_ON):
+            parts = []
+        elif path in _COPIES:
+            parts = [p for p in parts if not self._flat(p, env)]
+        found = self._holding("object" if built else "value", None, parts, env)
+        takes_out = path in {"inspect.getmembers", "inspect.getattr_static"} or path.startswith("operator.")
+        return replace(found, held=self._part(found.held)) if takes_out else found
+
+    def _came_back(self, node: ast.expr, env: Env) -> bool:
+        """An object of an unclear class, or code that can make one. asyncio.run(load()) returns it."""
+        if isinstance(node, ast.Call) and self.locate(node.func, env).kind == "function":
+            return True
+        found = self.locate(node, env)
+        return found.kind == "function" or found.kind == "unknown" and bool(found.made) and not self._library(found)
 
     def _own(self, found: Binding) -> Binding:
         """An object of this file that came back from another one."""
@@ -1475,12 +1825,14 @@ class Module:
             for stmt, entries in self._walk(code[index], first, prepared):
                 for effect, line in ((e, entry.stmt.lineno) for entry in entries for e in entry.effects):
                     if effect.path == ENDS:
-                        trusted = False
+                        if effect.through or not _drains(effect.node, code[index], _CLEANUP[shared][2]):
+                            trusted = False
                     elif effect.write and effect.path and not effect.through and self._reaches(effect) and (
                             effect.path not in _ALWAYS_REVIEW and not effect.path.startswith("<function>")):
                         direct.append(effect)
                     elif index == here and id(stmt) in chosen:
                         if self._reaches(effect):
+                            self.limited |= {line} if effect.path == LIMIT else set()
                             yield line
                         elif not effect.path and effect.write:
                             strays.append(line)
@@ -1490,10 +1842,11 @@ class Module:
         functions = [code[i] for i in sorted(code)]
         params = {f.args.args[0].arg for f in functions if f.args.args} if owner is not None else set()
         trusted = trusted and not any(params & _rebound(f) for f in functions)
-        register, enter = _CLEANUP[shared] if trusted and len(params) == 1 else ("", "")
+        register, enter, drain = _CLEANUP[shared] if trusted and len(params) == 1 else ("", "", "")
         names = {k: b.node for k, b in self.env.names.items() if b.kind == "patch" and b.node in self._patches
                  and len(self.index.names.get(k, ())) == 1 and self._used(self._patches[b.node])}
-        options = {"fields": self._fields(owner, shared), "owner": min(params, default=""), "register": register, "enter": enter}
+        options = {"fields": self._fields(owner, shared), "owner": min(params, default=""), "register": register,
+                   "enter": enter, "drain": drain}
         proof = self._proof(functions, direct, owner, names.values(), **options)
         if not direct and len(proof.patches) == len(names):
             return
@@ -1509,8 +1862,9 @@ class Module:
                 kept = [s for s in node.body if id(s) not in chosen]
                 known = self._proof(functions, direct, owner, names.values(), **options).run(before, kept, after, names, outer, resumes=True)
                 found = {slot: at or {node.body[0].lineno} for slot, at in found.items() if at or slot not in known}
-        except Unproven:
-            found = {slot: at & lines for slot, at in proof.events.items()}
+        except Unproven:  # the paths that were left out can hold any of the changes
+            found = {LIMIT: {getattr(n, "lineno", 0) for n in (*proof.writes, *proof.timed, *proof.patches)} & lines}
+            self.limited |= found[LIMIT]
         yield from (line for at in found.values() for line in at)
 
     def _walk(self, node: Function, first: Binding | None, prepared: dict[str, Binding]
@@ -1529,21 +1883,48 @@ class Module:
         return found
 
     def _fields(self, owner: ast.ClassDef | None, shared: bool) -> frozenset[str]:
-        """Attributes of self that only tests, setup and teardown use, so the proof sees every use."""
+        """Attributes of self that only tests, setup and teardown use, so the proof sees every use.
+
+        A value in them proves nothing when other code gets the test object and can change them.
+        """
         if owner is None:
             return frozenset()
         if (owner, shared) in self._own_fields:
             return self._own_fields[owner, shared]
-        followed = {id(s) for c in self.index.mro(owner) for s in c.body if isinstance(s, FUNCTIONS)
-                    and (s.name in _STEPS[shared] or not shared and s.name.startswith("test"))}
-        inside = {n for c in self.index.mro(owner) for s in c.body if isinstance(s, FUNCTIONS) and id(s) in followed
-                  for n in _own_nodes(s)}
-        used = {n.attr for n in inside if isinstance(n, ast.Attribute)}
+        methods = [s for c in self.index.mro(owner) for s in c.body if isinstance(s, FUNCTIONS)]
+        inside: set[ast.AST] = set()  # self.name in the followed code
+        for method in methods:
+            if method.name in _STEPS[shared] or not shared and method.name.startswith("test"):
+                first = method.args.args[0].arg if method.args.args else ""
+                inside |= {n for n in _own_nodes(method) if isinstance(n, ast.Attribute) and name(n.value) == first}
         related = {id(n) for c in self.index.mro(owner) for n in ast.walk(c)}
-        found = self._own_fields[owner, shared] = frozenset(used - {
+        given = [self._given(m, 0, self.file, set()) for m in methods]
+        found = frozenset() if None in given or self.above(owner) else frozenset({
+            n.attr for n in inside if isinstance(n, ast.Attribute)} - {a for used in given for a in used or ()} - {
             n.attr for n in ast.walk(self.index.module) if isinstance(n, ast.Attribute)
             and n not in inside and (id(n) in related or name(n.value) not in {"self", "cls"})})
+        self._own_fields[owner, shared] = found
         return found
+
+    def _given(self, function: Function, position: int, file: str, seen: set) -> set[str] | None:
+        """Attributes of an argument that other functions use when they get it, or None if it can go anywhere."""
+        args = [*function.args.posonlyargs, *function.args.args]
+        if position >= len(args) or (function, position) in seen:
+            return None if position >= len(args) else set()
+        seen.add((function, position))
+        key, project, found = args[position].arg, self.files.project, set()
+        plain = {id(n.value) for n in ast.walk(function) if isinstance(n, ast.Attribute) and not n.attr.startswith("__")}
+        for call in (n for n in ast.walk(function) if isinstance(n, ast.Call)):
+            target = project.find(path) if (path := project.path(call.func, file)) else None
+            for index, value in enumerate(call.args):
+                if isinstance(value, ast.Name) and value.id == key and target and isinstance(target.node, FUNCTIONS):
+                    used = self._given(target.node, index, target.file, seen)
+                    if used is None:
+                        return None
+                    param = [*target.node.args.posonlyargs, *target.node.args.args][index].arg
+                    found |= used | {n.attr for n in ast.walk(target.node) if isinstance(n, ast.Attribute) and name(n.value) == param}
+                    plain.add(id(value))
+        return None if any(isinstance(n, ast.Name) and n.id == key and id(n) not in plain for n in ast.walk(function)) else found
 
     def _used(self, slot: str) -> bool:
         return slot.startswith(UNKNOWN_SLOT) or self._reaches(Effect(self.index.module, _bare(slot), True))
@@ -1578,6 +1959,10 @@ class Module:
         return bool(effect.path) and not self.files.private(self.files.project.origin(self._absolute(effect.slot)))
 
 
+def _sources(node: ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp) -> list[ast.expr]:
+    return [*(p.iter for p in node.generators), *((node.key, node.value) if isinstance(node, ast.DictComp) else (node.elt,))]
+
+
 def _bare(slot: str) -> str:
     return slot.replace("." + ITEMS, "")
 
@@ -1593,6 +1978,12 @@ def _own_nodes(function: Function) -> Iterator[ast.AST]:
             waiting += [*args.defaults, *(d for d in args.kw_defaults if d), *getattr(node, "decorator_list", ())]
         else:
             waiting += ast.iter_child_nodes(node)
+
+
+def _drains(node: ast.AST, method: Function, drain: str) -> bool:
+    """self.doCleanups() in the method itself. The proof runs the cleanups at that point."""
+    return (isinstance(node, ast.Call) and bool(method.args.args) and not node.args and not node.keywords
+            and name(node.func) == f"{method.args.args[0].arg}.{drain}")
 
 
 def _rebound(function: Function) -> set[str]:

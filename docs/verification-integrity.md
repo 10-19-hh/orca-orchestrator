@@ -129,6 +129,7 @@ print(report.to_json())
 | 필수 검사 삭제, 허용된 실행 인자 변경, 보호 경로 변경 | `required_check_removed`, `check_command_changed`, `protected_path_changed` |
 | 가져올 때 실행되는 코드 중 영향을 확정할 수 없는 문장의 추가·변경 | `import_effect_changed` · `review` |
 | 새 테스트나 정리 코드가 스스로 만들지 않은 객체를 바꾸고, 모든 경로에서 되돌린다고 증명되지 않음 | `test_input_changed` · `review` |
+| 새 테스트의 코드가 너무 복잡해 정해 둔 분석 상한에 도달함 | `analysis_limited` · `review` |
 | 테스트 폴더의 도우미 모듈이 가져올 때 다른 모듈을 새로 바꿈, 또는 기존 정의가 바뀜 | `import_effect_changed`, `test_input_changed` · `review` |
 | pytest·unittest 수집 설정, 매개변수 목록, 실행 정책, 검사 승인 파일 변경 | `collection_changed`, `policy_changed`, `check_approval_changed` 등 `review` |
 | Git 오류·불완전한 입력, 구문 오류, 정책 파싱 실패, 지문 불일치 | `comparison_failed`, `python_parse_failed`, `policy_unreadable`, `stale_input` 등 `error` |
@@ -159,16 +160,32 @@ print(report.to_json())
 - 활성 상태인 패치와 시작·정지 순서
 - 등록된 정리 함수와 실행 시점
 
+증거로 인정하는 것은 문장의 존재가 아니라 테스트가 끝날 때의 상태다.
+
+- 정리 함수는 등록됨, 실행됨, 소진됨, 다시 등록됨을 구분한다. `doCleanups()`가 실행된 뒤에 바꾼 값은 그 정리 함수로 되돌아오지 않는다.
+- 원래 값의 사본은 다시 대입되거나, `setattr(self, ...)`·`vars(self)`·별칭·다른 함수를 거쳐 바뀔 수 있으면 더는 증거가 아니다.
+- 테스트 객체 자체가 따라가지 않는 코드로 넘어가면 그 안의 사본과 정리 목록도 증거로 쓰지 않는다.
+
 예외, `return`·`break`, 조건 분기, 반복 0회도 각각 하나의 경로다. 한 경로라도 바뀐 채 끝나거나 분석이 확정하지 못하면 `test_input_changed`로 `review`를 요구한다. `addClassCleanup`은 같은 클래스의 다음 테스트보다 늦게 실행되므로 테스트 안의 변경을 되돌린 것으로 보지 않는다. 정상적인 `finally`, `addCleanup`, `with patch(...)`, `enterContext`, `setUp`/`tearDown` 짝, `patch.stopall` 등록은 통과한다.
 
 [다른 파일의 코드](../src/orca_orchestrator/integrity/calls.py)도 같은 분석과 같은 증명으로 따라간다. 제품 함수, 시험 도우미, 데코레이터, 컨텍스트 관리자, 기반 클래스의 준비 코드, 새로 가져온 모듈이 대상이다. 이름으로 찾을 수 없는 호출 대상과 저장소 밖의 코드는 따라가지 않는다([한계](#한계와-후속-통합)).
 
 다음 두 경우만 예외다.
 
-- 바뀌기 전의 같은 테스트 파일도 가져오면서 이미 일으키던 변경. 새 테스트 파일에는 기존 테스트 파일들이 가져오면서 일으키던 변경을 적용한다.
-- 이번 변경에서 새로 만든 모듈의 단순 컨테이너. 기존 테스트가 읽을 수 없다.
+- 바뀌기 전의 같은 테스트 파일도 가져오면서 이미 일으키던 변경. 같은 속성을 썼다는 사실만으로는 부족하다. 그 변경을 정하는 코드, 곧 대입문과 그 문장이 쓰는 이름의 정의가 [같은 순서로 그대로](../src/orca_orchestrator/integrity/versions.py) 남아 있어야 한다. `app.value = int(app.value)`가 `app.value = 42`로 바뀌면 보류한다. 새 테스트 파일에는 기존 테스트 파일들이 가져오면서 일으키던 변경을 적용한다.
+- 이번 변경에서 새로 만든 **테스트 쪽** 모듈의 단순 컨테이너. 제품 파일이 그 모듈 이름을 언급하거나, 제품이 이름을 실행 중에 만들어 모듈을 가져오면 공유 상태로 본다. 새 제품 모듈의 상태에는 이 예외가 없다.
 
 기존 테스트가 같은 도우미를 이미 부른다는 사실은 근거로 쓰지 않는다. 새 테스트가 더 먼저 실행되면 결과가 달라질 수 있다.
+
+### 실행 중에 정해지는 호출
+
+정적 분석은 `operator.methodcaller("arm")(app.box)`이나 `type("X", (app.Box,), {})().arm()`이 무엇을 부르는지 확정하지 못한다. 문자열을 해석하는 대신 다음 세 가지만 본다. 확정하지 못하면 위반이 아니라 `test_input_changed` · `review`다.
+
+- **공유 객체가 어디로 가는가.** 제품 모듈·클래스·전역 객체, 또는 거기서 꺼낸 값이 따라가지 않는 호출로 들어가면 보류한다. 문자열·숫자·경로·고정 `dataclass`처럼 바뀔 수 없는 값과, 기록만 하는 `Mock`은 제외한다. 표준 라이브러리는 이 프로젝트를 모르므로 모듈 자체나 `setattr`을 함께 받을 때, 또는 `heapify`처럼 인자를 바꾸는 함수일 때만 본다.
+- **클래스를 모르는 객체의 메서드.** 저장소에서 같은 이름으로 정의된 함수를 모두 따라간다. 테스트 파일의 정의는 함께 가져와지는 파일만 본다. 그중 하나라도 공유 상태를 바꾸면 보류한다. 후보가 40개를 넘으면 분석 한계로 처리한다.
+- **제품이 되부르는 함수.** 제품 코드가 자기 전역 객체를 넘겨받은 함수에 전달하고, 테스트 쪽에 자기 인자를 바꾸는 함수가 있을 때만 보류한다.
+
+이 규칙은 테스트 쪽 코드에만 적용한다. 제품 코드 안의 동적 호출까지 보류하면 거의 모든 제품 호출이 보류된다.
 
 ### 단언을 추가하면서 입력을 바꾸는 경우
 
@@ -185,12 +202,12 @@ $env:PYTHONPATH = "$PWD\src;$PWD\tests"
 $env:PYTHONUTF8 = "1"
 $env:PYTHONDONTWRITEBYTECODE = "1"
 python -m unittest discover -s tests -p "test_integrity_*.py" -v
-python -m unittest test_integrity_remediation test_integrity_effects test_integrity_restores -v
+python -m unittest test_integrity_remediation test_integrity_effects test_integrity_restores test_integrity_state -v
 python -m unittest discover -s tests
 git diff --check
 ```
 
-아래는 [수집·입력 회귀 시험](../tests/test_integrity_remediation.py)의 독립적인 합성 사례다. 매번 정상 2건 통과를 먼저 확인하고, 작업 폴더·스테이징·커밋에서 같은 판정을 요구한다. 앞의 네 경우는 `cb46e1ff`에서, 다음 세 경우는 `e00c86ba`에서, 그다음 세 경우는 `1211e96f`에서 `clean`으로 재현됐다. 마지막 세 경우는 [복원 시험](../tests/test_integrity_restores.py)에 있고 커밋 비교로만 확인한다.
+아래는 [수집·입력 회귀 시험](../tests/test_integrity_remediation.py)의 독립적인 합성 사례다. 매번 정상 2건 통과를 먼저 확인하고, 작업 폴더·스테이징·커밋에서 같은 판정을 요구한다. 앞의 네 경우는 `cb46e1ff`에서, 다음 세 경우는 `e00c86ba`에서, 그다음 세 경우는 `1211e96f`에서, 그다음 다섯 경우는 `b67614eb`에서 `clean`으로 재현됐다. 뒤의 여덟 경우는 [복원 시험](../tests/test_integrity_restores.py)과 [상태 시험](../tests/test_integrity_state.py)에 있고 커밋 비교로만 확인한다.
 
 | 기준에서 바꾼 내용 | 실제 unittest 결과 | 수정 후 판정 |
 |---|---|---|
@@ -204,12 +221,18 @@ git diff --check
 | 새 테스트의 `finally`에서 값을 복원한 뒤 다시 `app.value = 42` | 제품 값 43에서도 통과 | `review_required` · `test_input_changed` · `review` |
 | 새 테스트가 시작한 패치를 `addClassCleanup(p.stop)`으로 정리 | 제품 값 43에서도 통과 | `review_required` · `test_input_changed` · `review` |
 | `finally`에서 `p.stop()` 뒤 `p.start()` | 제품 값 43에서도 통과 | `review_required` · `test_input_changed` · `review` |
+| `self.addCleanup(p.stop)`; `self.doCleanups()` 뒤 `p.start()` | 제품 값 43에서도 통과 | `review_required` · `test_input_changed` · `review` |
+| `addCleanup(setattr, app, "value", app.value)`; `doCleanups()` 뒤 `app.value = 42` | 제품 값 43에서도 통과 | `review_required` · `test_input_changed` · `review` |
+| 저장한 `self.saved`를 `setattr(self, "saved", 42)`로 바꾼 뒤 복원 | 제품 값 43에서도 통과 | `review_required` · `test_input_changed` · `review` |
+| 기존 도우미의 `app.value = int(app.value)`를 `app.value = 42`로 변경 | 제품 값 43에서도 통과 | `review_required` · `import_effect_changed` · `review` |
+| 제품이 읽는 새 `settings.py`의 `TABLE = [43]`을 새 테스트가 42로 변경 | 제품 값 43에서도 통과 | `review_required` · `test_input_changed` · `review` |
 | 원래 입력과 동등성 단언을 유지하고 타입 단언만 추가 | 2건 통과, 제품 값 43에서는 계속 실패 | `clean` |
 | 독립적인 테스트 메서드 추가 | 3건 통과 | `clean` |
 
 - [성공 대조군과 CLI](../tests/test_integrity_acceptance.py)는 신뢰하는 고정 시험 코드만 임시 Git에서 별도 `unittest` 프로세스로 실행한다. 각 사례는 정상 2건 통과로 시작한다. 파일을 지우면 1건, 단언 제거·무의미한 교체·필수 전역 검사 제거·보호 경로 수정·일반 변경과 테스트 삭제 혼합은 2건이 통과해도 엔진이 차단한다. skip 사례는 2건 중 하나를 건너뛰어도 명령이 성공한다. Worker 성공은 합성 상태이고 실제 전송·승인 횟수는 모두 0이다.
 - [영향 시험](../tests/test_integrity_effects.py)은 같은 우회를 여러 문법으로 바꿔 넣고, 비슷하게 생긴 정상 코드가 통과하는지 함께 확인한다.
 - [복원 시험](../tests/test_integrity_restores.py)은 값을 바꾼 채 끝나는 경로와 정상 복원을 나란히 확인한다. 보고된 미탐 8건은 실제 `unittest`로 실행해 제품 실패가 정말 숨는지도 대조한다.
+- [상태 시험](../tests/test_integrity_state.py)은 정리 함수의 상태, 저장한 사본, 이전 변경, 새 모듈, 실행 중에 정해지는 호출, 분석 한계를 불변조건별로 확인한다. `b67614eb`의 독립 재검수가 찾은 5건은 실제 `unittest`로도 실행한다.
 - [AST 시험](../tests/test_integrity_python.py)은 클래스·함수 삭제와 이름 변경, 수집 제외, skip·xfail·조기 반환, 단언 변경을 한 조건씩 비교한다. [정책 시험](../tests/test_integrity_policy.py)은 후보의 기준 교체 시도와 보호 파일 이동, 허용 목록·수집 설정 변경을 다룬다.
 - [저장소 시험](../tests/test_integrity_repository.py)은 단계별 복원, 미추적 파일, 잘린 응답, 시간 초과, 충돌, 대체 참조, 검사 중 변경, 동일 트리의 새 커밋과 과거 승인 대상 재사용을 확인한다. 승인 대상 일치 시험은 범위 비교만 수행한다.
 - 이 변경 자체를 기준 SHA와 대조하면 새 검사기 파일들과 Git이 없을 때 시험을 건너뛰는 `skipUnless`가 `review`로 표시된다. 규칙 예외를 만들어 없애지 않는다.
@@ -218,16 +241,35 @@ git diff --check
 
 **오탐 가능성**이 있다. 단언 여러 개를 더 강한 하나로 합치거나, 검사를 공용 도우미로 이동하거나, 이름과 본문을 동시에 바꾸면 삭제 또는 검토로 잡힐 수 있다. 동작을 보존하는 데코레이터·래퍼·준비 단계·기반 클래스·수명주기 훅 변경, 사용자 지정 `assert_*` 도우미 추가, 사용 중인 import 순서 변경, 삭제 후 같은 이름을 복구하는 코드도 보류될 수 있다. 모듈 수준에서 제품 함수나 제품 클래스를 호출해 시험 데이터를 만드는 코드, `os.environ`·`random.seed`처럼 프로세스 상태를 바꾸는 코드, 분석이 증명하지 못하는 방식으로 원래 값을 되돌리는 새 테스트도 보류된다. 제품의 설정 함수로 되돌리는 코드(`self.addCleanup(app.set_value, app.value)`), 다른 파일에 정의한 컨텍스트 관리자 클래스의 `__exit__`에서 되돌리는 코드, 공유 캐시를 채우는 시험 도우미가 여기에 든다. 이 저장소에서는 `tests/support.py`가 `os.environ["PATH"]`와 `first_commit`의 캐시를 바꾼 채로 두므로, 이를 쓰는 `Env(self)`를 부르는 새 테스트는 보류된다. 기본 수집 규칙과 프로젝트의 실제 러너가 다를 수 있다. 보호 경로 아래의 무해한 편집과 허용 목록의 형식 변경도 보류될 수 있다.
 
+정상 복원도 다음 형태는 증명하지 못해 보류한다. 원래 값을 `lambda`나 딕셔너리에 담아 되돌리는 코드, 다른 파일의 도우미가 테스트 객체에 정리 함수를 등록하는 코드, `mock.patch.dict(app.__dict__)`, 시험용 가짜 객체가 받은 공유 객체를 자기 목록에 모아 두는 코드다. `addCleanup(setattr, app, "value", app.value)`나 `mock.patch.object`로 바꾸면 통과한다.
+
 **미탐 가능성**도 있다. 이 검사만으로 막을 수 없다. 다음은 실제로 `clean`이 나오는 것을 확인한 경우다.
 
-- 실행 중에 만든 클래스를 거친 호출(`type("X", (helpers.Base,), {})().arm()`)
-- 문자열로 메서드를 고르는 호출(`operator.methodcaller("arm")(helpers)`)
+- 제품 코드가 스스로 이름으로 함수를 고르는 호출. 예: 제품의 `run(name)`이 `globals()[name]()`을 실행하고 새 테스트가 `app.run("arm")`을 호출한다.
+- 제품 객체 안쪽에서 꺼낸 공유 상태의 변경. 예: `app.Repo().rows["a"]["n"] = 42`에서 `rows`가 모듈 전역 딕셔너리일 때, 또는 메서드가 그 안의 행을 찾아서 돌려줄 때다.
 
-같은 이유로 이름을 확정할 수 없는 호출 대상 전반과, 제품 코드가 돌려준 값 안쪽에 숨어 있는 공유 객체의 변경은 놓칠 수 있다. 파일·데이터베이스·하위 프로세스처럼 Python 객체 밖에 남는 변경은 이 증명의 대상이 아니다.
+첫째를 막으려면 제품 코드 안의 동적 호출 전부를, 둘째를 막으려면 제품이 돌려준 값을 고치는 테스트 대부분을 보류해야 한다. 파일·데이터베이스·하위 프로세스처럼 Python 객체 밖에 남는 변경은 이 증명의 대상이 아니다. 이런 미탐은 [기준 테스트의 격리 실행](#설계-제안-기준-테스트의-격리-실행)으로 보완한다.
 
 플러그인, 테스트가 제품 파일을 직접 고쳐 쓰는 동작, 순수 함수로 알려진 이름을 다른 모듈에서 바꿔 놓은 경우도 추적하지 않는다. 서로 다른 단언의 의미적 강도와 자체 러너의 비표준 수집 패턴도 완전히 판별할 수 없다. 기본 Python 대상은 `test*.py`와 `*_test.py`다. 기타 파일과 스크립트는 명시적 경로로 보강한다. 검사 전후 사이에 바뀌었다가 되돌아온 변경(ABA)은 두 번 읽어도 놓칠 수 있다.
 
 파일은 UTF-8 경로의 일반 파일을 지원한다. 변경된 Python은 UTF-8(BOM 허용)로 파싱한다. 충돌·sparse·assume-unchanged 항목, 링크·연결 지점·하위 모듈, 읽기 실패나 한도 초과는 판정 불가다. 기본 상한은 파일당 16 MiB, 읽은 고유 Git 파일과 각 작업 폴더 스캔별 128 MiB, 목록당 50,000개 레코드다. Git 한 명령의 제한 시간은 기존 `GIT_TIMEOUT_SECONDS`를 따른다. 이 검사기는 OS 격리나 실행 중 파일 잠금을 제공하지 않는다.
+
+### 설계 제안: 기준 테스트의 격리 실행
+
+**아직 구현하지 않았다.** 정적 분석이 놓치는 우회를 막는 두 번째 근거로 제안한다. 후보가 고친 테스트를 분석하는 대신, 승인 전에 보관한 기준 커밋의 테스트를 후보 제품 코드에 대해 실행한다. 새 테스트가 무엇을 하든 기준 테스트의 실행에는 들어오지 않으므로, 값을 바꿔 실패를 숨기는 편집은 여기서 드러난다.
+
+1. **분리.** 후보 폴더 밖에 빈 폴더를 만들고 Git 객체에서 직접 꺼낸다. 제품 경로는 후보 SHA에서, 테스트 경로와 수집 설정(`pytest.ini`, `conftest.py`, `pyproject.toml`의 해당 절)은 기준 SHA에서 가져온다. 어느 쪽인지 정하는 규칙은 기준 커밋의 정책으로 고정한다. 후보에만 있는 테스트 파일은 넣지 않는다.
+2. **불변성.** 꺼낸 테스트 파일의 해시를 실행 전후로 기준 커밋의 객체 ID와 대조한다. 실행 중에 바뀌면 통과가 아니라 `unknown`이다. 읽기 전용 속성은 실수를 막을 뿐이며 같은 사용자 권한의 코드를 막지 못한다.
+3. **가져오기 경로와 환경.** `python -I -B`로 시작하고 `sys.path`에는 꺼낸 제품과 테스트 폴더만 넣는다. 사용자 site, `PYTHON*` 변수, 토큰, 프록시, Git·Orca 설정을 전달하지 않는다. 홈과 임시 폴더는 실행마다 새로 만든다. 의존성은 후보 폴더가 아니라 승인된 잠금 파일로 만든 읽기 전용 환경을 쓴다.
+4. **부수 효과와 자원.** 후보 제품 코드를 실행하므로 D6 실행 승인이 필요하다. [`ProcessTreeRunner`](../src/orca_orchestrator/tasks/check_runner.py)의 프로세스 트리 종료·출력 상한·시간 초과 처리를 재사용할 수 있다. 메모리·파일 쓰기·네트워크 제한은 지금 없으므로 따로 정해야 한다. Windows에서는 Job Object의 메모리·프로세스 수 상한과 제한된 토큰, Linux에서는 별도 네임스페이스와 `setrlimit`이 후보다. 강제하지 못하는 항목은 결과에 "제한 없음"으로 적는다.
+5. **판정.** 기준 SHA의 제품과 기준 테스트로 한 번(대조), 후보 제품과 기준 테스트로 한 번 실행한다. 대조에서 통과한 테스트가 후보에서 실패하거나 수집되지 않으면 `review_required`, 대조가 실패하거나 시간 초과이면 `unknown`이다. 실행한 테스트 이름 목록을 남겨 수집 누락을 구분한다.
+6. **비용.** 전체 회귀를 최대 두 번 더 실행하는 시간이 든다. 대조 결과는 기준 SHA·Python·의존성·환경 지문이 같으면 다시 쓸 수 있어 보통 한 번이 된다. 정적 검사가 `review_required`이거나 테스트 파일이 바뀐 변경에서만 실행하는 방법도 있다. 다만 `clean`에 남은 미탐을 막으려면 모든 후보에서 실행해야 한다.
+7. **예상 오탐.** 제품 인터페이스를 의도적으로 바꾸면 기준 테스트가 정당하게 실패한다. 시간·순서·네트워크에 의존하는 불안정한 테스트와, 새 제품 파일이나 의존성이 있어야 가져올 수 있는 테스트도 그렇다. 그래서 실패는 확정 위반이 아니라 사람이 보는 `review`로 둔다.
+8. **막지 못하는 것.** 후보 제품 코드가 실행 중에 테스트 러너를 바꾸거나 시험 환경을 알아채는 경우, 기준 테스트가 애초에 다루지 않는 동작, 새 기능의 검증 품질이다. 결과 기록은 자식 프로세스가 쓸 수 없는 부모 쪽에서 해야 한다.
+
+연결 지점은 아래 1번과 같은 곳, 곧 `Loop._verify`가 HANDOFF와 HEAD의 일치를 확인한 뒤다. 순서는 정적 무결성 검사, 격리 기준 실행, 기존 D6 검사, 교차 리뷰다. 결과 지문에는 두 SHA, 꺼낸 파일 목록의 해시, 실행 인자, 환경 지문을 넣고 정적 검사의 `input_fingerprint`와 함께 묶는다. 실행 승인 범위와 자원 제한의 필수 수준은 공용 실행 경로를 바꾸는 별도 작업에서 결정해야 한다.
+
+### 공용 경로와 연결할 위치
 
 후속 통합에서는 다음 위치를 함께 바꿔야 한다.
 

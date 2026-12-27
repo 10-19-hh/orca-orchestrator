@@ -47,6 +47,7 @@ from .effects import (
 from .model import Change, Findings, Severity, Status
 from .policy import Rules
 from .repository import File, Tree
+from .versions import altered, defines, program, reordered, rows
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 Definition = Function | ast.ClassDef
@@ -474,9 +475,17 @@ def _executed(context: Context, old_path: str, path: str, out: Findings, start: 
             report(removed.stmt.lineno, True)
         elif moved and not removed and not moved.lines() & lines(False):
             report(moved.stmt.lineno)
+    if context.existing and first and len(out.items) == start:
+        # The same statements can do something else when a value that they use is made in another way.
+        old, new = rows(context.before.index.module), rows(context.after.index.module)
+        if program(old, [e.stmt for e in context.before.entries]) != program(new, [e.stmt for e in context.after.entries]):
+            report(first[0].stmt.lineno, True)
     for owner, node in context.added:
         for line in context.after.test_writes(node, owner):
-            if line not in lines(False):
+            if line in context.after.limited:
+                out.add("analysis_limited", "분석 한계에 도달해 새 테스트·정리 코드의 영향을 확정하지 못함", path, line,
+                        severity=Severity.REVIEW)
+            elif line not in lines(False):
                 out.add("test_input_changed", "새 테스트·정리 코드가 다른 테스트와 공유하는 객체를 바꿈",
                         path, line, severity=Severity.REVIEW)
 
@@ -629,18 +638,24 @@ def _support(old_path: str, path: str, first: Files, last: Files, out: Findings)
     if last.module(path) is None:
         out.add("import_effect_changed", "테스트 보조 모듈을 해석할 수 없음", path, severity=Severity.REVIEW)
         return
-    existing = first.project.readable(old_path)
-    known = first.changes(old_path, old_path) if existing else {}
-    for line in sorted({n for slot, n in last.loaded(path).items() if slot not in known}):
+    for line in sorted(set(last.loaded(path, old_path).values())):
         out.add("import_effect_changed", "테스트 보조 모듈이 가져올 때 다른 모듈의 상태를 바꿈", path, line,
                 severity=Severity.REVIEW)
-    old, new = first.project.definitions(old_path) if existing else {}, last.project.definitions(path)
-    changed = [key for key, (text, _) in old.items() if new.get(key, ("", 0))[0] != text]
+    if first.project.readable(old_path):
+        _definitions(old_path, path, first, last, out)
+
+
+def _definitions(old_path: str, path: str, first: Files, last: Files, out: Findings, only: set[str] | None = None) -> None:
+    """Other tests can depend on what this module already defined. only holds the names that they import."""
+    old, new, module = first.rows(old_path), last.rows(path), last.module(path)
+    changed = altered(old, new, only)
     if changed:
-        lines = [new[key][1] for key in changed if key in new]
-        out.add("test_input_changed", f"테스트 보조 모듈의 기존 정의 {len(changed)}개가 달라지거나 사라짐: {', '.join(changed[:5])}",
-                path if lines else old_path, min(lines) if lines else old[changed[0]][1], severity=Severity.REVIEW,
-                before=not lines)
+        lines = [line for line in changed.values() if line]
+        out.add("test_input_changed", f"다른 테스트가 쓸 수 있는 기존 정의 {len(changed)}개가 달라지거나 사라짐: {', '.join([*changed][:5])}",
+                path if lines else old_path, min(lines) if lines else next(
+                    (s.lineno for s, _ in old if set(defines(s)) & changed.keys()), None), severity=Severity.REVIEW, before=not lines)
+    elif only is None and module and (line := reordered(old, new, module.harmless)):
+        out.add("test_input_changed", "테스트 보조 모듈의 기존 정의가 가져올 때 달라질 수 있음", path, line, severity=Severity.REVIEW)
 
 
 def inspect_python(change: Change, before: Tree, after: Tree, rules: Rules, out: Findings,
@@ -676,3 +691,7 @@ def inspect_python(change: Change, before: Tree, after: Tree, rules: Rules, out:
     _scope(old, new, old_path, path, {}, {}, out, context)
     _bases(old, new, scope_bindings(old, {})[1], scope_bindings(new, {})[1], old_path, path, out, context)
     _executed(context, old_path, path, out, start)
+    if old_test and old_path in before and len(out.items) == start:
+        first, last = files or Files.pair(before, after)
+        if names := last.used_from(path):
+            _definitions(old_path, path, first, last, out, None if "*" in names else names)
