@@ -44,6 +44,10 @@ CONFIRMATIONS_FILE = "confirmations.json"
 NOTIFICATIONS_FILE = "notifications.log"
 HOME_ENV = "ORCA_LOOP_HOME"
 MAX_EVENTS = 200
+# The fields of LoopState that say what waits for approval; ``approvals`` keeps them with "provider" and "start".
+PENDING_FIELDS = ("task", "round", "round_id", "attempt", "dispatch_id", "orca_run", "dispatched_at", "base_sha",
+                  "handoff_file", "handoff_seen_at", "verified_target", "candidate", "review_hash", "review_round",
+                  "implementation")
 
 
 class Phase(str, Enum):
@@ -128,6 +132,7 @@ class LoopState:
 
     verified_target: str | None = None  # single-provider approval must match the verified inputs
     verification_retry: dict[str, str] | None = None  # only a local check timeout after a completed HANDOFF
+    approvals: dict[str, Any] | None = None  # what earlier sessions sent and the person approved (loop.carryover)
 
     def event(self, at: str, kind: str, text: str) -> None:
         self.events.append({"at": at, "kind": kind, "task": self.task, "round": self.round, "text": text})
@@ -141,6 +146,8 @@ class LoopState:
     def clear_task(self) -> None:
         self.verified_target = None
         self.verification_retry = None
+        if self.approvals:
+            self.approvals.pop("asking", None)
         self.implementation = None
         self.candidate, self.review_hash, self.review_round = None, None, 0
         self.task, self.round, self.round_id, self.attempt = None, 0, None, None
@@ -162,6 +169,8 @@ def state_document(st: LoopState) -> dict[str, Any]:
         del doc["verified_target"]
     if st.verification_retry is None:
         del doc["verification_retry"]
+    if not st.approvals:
+        del doc["approvals"]
     if not (st.session and st.session.providers):
         for key in ("candidate", "last_approval", "review_hash", "review_round", "implementation", "review_rounds"):
             del doc[key]
@@ -179,6 +188,33 @@ def state_document(st: LoopState) -> dict[str, Any]:
     return {"schema": STATE_SCHEMA, **doc}
 
 
+def _check_approvals(value: Any) -> None:
+    """An ``approvals`` that cannot be read must not look like one that says nothing (ValueError)."""
+
+    def texts(items: Any) -> bool:
+        return isinstance(items, list) and all(isinstance(x, str) for x in items)
+
+    def basis(x: Any) -> bool:
+        return x is None or (isinstance(x, dict) and set(x) == {"head", "plan", "checks"})
+
+    def record(r: Any) -> bool:
+        return (isinstance(r, dict) and set(r) == {"task", "results", "session", "approved", "basis", "review", "pending"}
+                and texts([r["task"], r["results"], r["session"]]) and isinstance(r["approved"], bool)
+                and basis(r["basis"]) and (r["review"] is None or isinstance(r["review"], dict))
+                and (r["pending"] is None or (isinstance(r["pending"], dict)
+                                              and set(r["pending"]) == {*PENDING_FIELDS, "provider", "start"})))
+
+    shapes = {
+        "earlier": lambda v: isinstance(v, list) and all(map(record, v)),
+        "standing": texts, "redo": texts, "basis": basis,
+        "start": lambda v: isinstance(v, dict) and set(v) == {"task", "head"},
+        "asking": lambda v: (isinstance(v, dict) and set(v) == {"tasks", "target", "again"}
+                             and texts(v["tasks"]) and bool(v["tasks"])),
+    }
+    if value is not None and not (isinstance(value, dict) and all(k in shapes and shapes[k](v) for k, v in value.items())):
+        raise ValueError("approvals")
+
+
 def parse_state(data: Any) -> LoopState:
     if not isinstance(data, dict) or data.get("schema") != STATE_SCHEMA:
         raise StateError(f"{STATE_FILE}: schema가 {STATE_SCHEMA}가 아님")
@@ -186,6 +222,7 @@ def parse_state(data: Any) -> LoopState:
     try:
         session = body.pop("session", None)
         phase = Phase(body.pop("phase"))
+        _check_approvals(body.get("approvals"))
         st = LoopState(session=Session(**session) if session else None, phase=phase, **body)
     except (TypeError, ValueError, KeyError) as exc:
         raise StateError(f"{STATE_FILE} 형식 오류 ({exc})") from None

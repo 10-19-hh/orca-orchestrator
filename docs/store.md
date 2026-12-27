@@ -213,6 +213,7 @@ python -m orca_orchestrator.loop --home H export-store --out DIR [--store PATH]
 - **승인**: loop-state `approved`의 작업마다 그 작업의 마지막 시도에 `approvals` 한 행
   (`kind` = `loop-approve`, `decision` = `approved`, `decided_by` = `loop approve`, `note`·`decided_at`은 그 작업의 마지막
   `approved` 이벤트). 붙일 시도가 없으면 행은 만들지 않는다(loop-state 문서에는 그대로 남음).
+  이전 세션의 승인과 승인하지 않은 작업(`approvals` 필드, [세션이 바뀔 때](loop-m1.md#세션이-바뀔-때))은 loop-state 문서 안에만 있다.
 - **검사 증거**: 결과 항목의 `<results 파일 이름>#<task>/<check>`를 `result_ref`로 가진 실행이 있으면 그 시도에
   `check_results.run_id`와 `evidence` 한 행(`kind` = `check:<check>`, `location` = 항목의 `evidence` 문구 또는 그 참조).
 
@@ -305,6 +306,8 @@ reviews.run_id는 리뷰 run을 가리키고 body의 implementation.execution은
 판정·지적·증거와 루프 상태는 같이 커밋한다. 승인 시에는 저장된 판정과 증거도 대조하며 approvals는 리뷰 run에 남긴다.
 가장 최근 승인의 HEAD·소스·계획·해당 작업 결과가 바뀌면 status에서 STALE을 표시하고 run에서 확정한다.
 이전 작업 승인은 당시 버전의 이력이다. 이후 계획된 작업으로 소스가 바뀌면 선행 시험을 다시 실행한다.
+이전 세션에서 통과했지만 승인하지 않은 리뷰를 새 세션에서 승인하면 리뷰 run은 `cancelled`로 남고, 승인한 세션을 담은
+`approved` 이벤트와 approvals 행이 그 run에 붙는다.
 
 ## 시험
 

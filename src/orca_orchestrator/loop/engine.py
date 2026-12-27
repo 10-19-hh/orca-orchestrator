@@ -37,14 +37,18 @@ Rules kept from the plan (MVP_PLAN §2, M1):
 * A worktree has one state folder with unfinished work (``loop.worktree``).
 * A passing cross review is not an approval and does not prove that two models
   ran: ``approve`` also needs what the person checked about the models.
+* Neither is the end of a session. What a session sent and what the person approved
+  goes on into the next one (``loop.carryover``), which asks before it sends anything
+  that follows (:meth:`Loop._earlier`).
 """
 
 from __future__ import annotations
 
+import copy
 import time
 import uuid
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping
@@ -79,7 +83,7 @@ from ..tasks.verification import (
 )
 from ..tasks.worker_runs import WORKER_CHECK, Send, SendRefused, WorkerProbe, record_worker_start
 from .providers import ADAPTERS
-from . import cross_review, gate, scheduler, verification_retry, worktree
+from . import carryover, cross_review, gate, scheduler, verification_retry, worktree
 from .instructions import build_instruction
 from .state import (
     HUMAN_PHASES,
@@ -99,6 +103,7 @@ DEFAULT_POLL_SECONDS = 15.0
 DEFAULT_WORKER_TIMEOUT_MINUTES = 90
 DEFAULT_EXIT_GRACE_MINUTES = 15
 OUTPUT_TAIL_LINES = 30
+CHANGED_TARGET = "검증한 HEAD, 작업 트리, HANDOFF, 계획 또는 검증 입력이 일치하지 않아 승인하지 않음"
 TIMEOUT_HINT = "제한 시간은 loop start --check-timeout-minutes로 정함"
 
 # SQLite backend: the run state a stop for the person means, unless the caller names another.
@@ -373,11 +378,14 @@ class Loop:
             if st.session.contract_digest != plan_fingerprint(plan_path):
                 self._human(st, Phase.BLOCKED, "승인한 계획이 바뀌어 중단")
                 return
+        if self._earlier(st, view, registry):
+            return
         # A passing result is never an approval. A task this session sent (cross review: any task, so also an
         # imported result) goes out again after a refused approval and reset; nothing that follows it is sent first.
+        settled = {*st.approved, *carryover.standing(st)}
         missing = next((tp for tp in view.progress.tasks
-                        if tp.state is TaskState.VERIFIED and tp.task.task_id not in st.approved
-                        and (st.session.providers or tp.task.task_id in st.tasks_started)), None)
+                        if tp.state is TaskState.VERIFIED and tp.task.task_id not in settled
+                        and (st.session.providers or tp.task.task_id in {*st.tasks_started, *carryover.redo(st)})), None)
         if missing:
             if self._blocked_by_checks(st, missing.task, registry, view.checks):
                 return
@@ -396,14 +404,173 @@ class Loop:
             return
         if self._blocked_by_checks(st, chosen.task, registry, view.checks):
             return
-        if chosen.state is TaskState.RECHECK and all(
-                cp.result is not None and cp.result.outcome is Outcome.PASSED
-                for cp in chosen.checks if cp.state is not CheckState.PASSED):
+        if self._passed_before(chosen):
             self._recheck(st, chosen.task.task_id, registry)  # passed before, code changed since: no Worker needed
             return
         st.clear_task()
         st.task = chosen.task.task_id
         self._dispatch(st, 1, registry=registry, context=view.checks)
+
+    @staticmethod
+    def _passed_before(tp) -> bool:
+        return tp.state is TaskState.RECHECK and all(
+            cp.result is not None and cp.result.outcome is Outcome.PASSED
+            for cp in tp.checks if cp.state is not CheckState.PASSED)
+
+    # --- idle: what earlier sessions left ---------------------------------------------------------
+
+    def _earlier(self, st: LoopState, view, registry: CheckRegistry | None) -> bool:
+        """Settles what earlier sessions sent or approved, before anything new is picked. True: the step is over.
+
+        An approval counts again only for the commit, plan and checks it was given for. No Worker is sent
+        to find out: the person is asked about the same target, or about local results on the current code.
+        A cross review has to follow the current code, so there everything else goes the usual way.
+        """
+
+        tasks = {tp.task.task_id: tp for tp in view.progress.tasks if any(cp.result for cp in tp.checks)
+                 and tp.task.task_id not in (*st.approved, *st.tasks_started)}
+        records = self._records(st, list(tasks))
+        if not records:
+            return False
+        if not st.tasks_started and not st.approved:  # until this session itself changes what the code is
+            where = self._position(st, view)
+            if where is None:
+                return self._not_clean(st)
+            carryover.book(st)["standing"] = self._standing(st, records, where)
+        left = [r for r in records if r["task"] not in (*carryover.standing(st), *carryover.redo(st))]
+        if not st.session.providers:
+            stale = next((tasks[r["task"]] for r in left if self._passed_before(tasks[r["task"]])), None)
+            if stale is not None:
+                if not self._blocked_by_checks(st, stale.task, registry, view.checks):
+                    self._recheck(st, stale.task.task_id, registry)
+                return True
+        left = [r for r in left if tasks[r["task"]].state is TaskState.VERIFIED]
+        again = [r for r in left if r["approved"]]
+        if again and not st.session.providers:
+            return self._ask(st, view, again, registry)
+        for r in left:
+            same = None if r["approved"] else self._same_target(st, r)
+            if same is not None:
+                return self._reopen(st, r, same)
+            if not st.session.providers:
+                return self._ask(st, view, [r], registry)
+        return False
+
+    @staticmethod
+    def _records(st: LoopState, tasks: list[str]) -> list[dict[str, Any]]:
+        """What is known about ``tasks`` of this results file, in plan order; nothing for a pass no Worker made."""
+
+        known = {r["task"]: r for r in (st.approvals or {}).get("earlier", [])
+                 if carryover.same_results(r["results"], st.session.results)}
+        known.update({r["task"]: r for r in carryover.unrecorded(st, [t for t in tasks if t not in known])})
+        return [known[t] for t in tasks if t in known]
+
+    def _position(self, st: LoopState, view) -> dict[str, Any] | None:
+        """What an approval given now is bound to; None when HEAD is unknown or something is uncommitted."""
+
+        plan_path, _, repo = self._paths(st)
+        basis, plan = code_basis(repo, self._exclude(st)), plan_fingerprint(plan_path)
+        if basis.head is None or basis.dirty is not False or not plan:
+            return None
+        return carryover.position(basis.head, plan, view)
+
+    def _not_clean(self, st: LoopState) -> bool:
+        self._human(st, Phase.BLOCKED, "HEAD를 확인할 수 없거나 커밋하지 않은 변경이 있어 이전 세션의 승인 대상을 대조할 수 없음 · "
+                    "아무것도 보내지 않음 (커밋하거나 정리한 뒤 loop reset --note 후 loop run)")
+        return True
+
+    def _standing(self, st: LoopState, records: list[dict[str, Any]], where: dict[str, Any]) -> list[str]:
+        """The tasks whose earlier approval applies to the current code and plan.
+
+        The code may also be ahead by the one task that was sent next and still waits for approval, unchanged.
+        """
+
+        ahead = {r["pending"]["start"] for r in records if not r["approved"] and self._same_target(st, r) is not None}
+        found = []
+        for r in records:
+            basis, here = r["basis"], r["basis"] == where
+            if not r["approved"]:
+                continue
+            if st.session.providers:  # an approval without an independent review does not count here
+                here = cross_review.current(st, r["review"])
+                if here:
+                    st.last_approval = r["review"]
+            if here or (basis and basis["head"] in ahead and {**basis, "head": where["head"]} == where):
+                found.append(r["task"])
+        return found
+
+    def _same_target(self, st: LoopState, record: dict[str, Any]) -> LoopState | None:
+        """The state that waited for approval then, when nothing it was about has changed."""
+
+        kept = record["pending"]
+        if not kept:
+            return None
+        then = LoopState(session=replace(st.session, provider=kept["provider"]), phase=Phase.APPROVAL_PENDING,
+                         **{name: copy.deepcopy(kept[name]) for name in carryover.PENDING_FIELDS})
+        if st.session.providers:
+            same = (self._runs is not None and then.candidate and cross_review.current(then, then.candidate)
+                    and cross_review.recorded_pass(self._runs, then))
+        else:
+            same = self._target_matches(then, then.verified_target)
+        return then if same else None
+
+    def _reopen(self, st: LoopState, record: dict[str, Any], then: LoopState) -> bool:
+        """Asks again about the target that waited when the earlier session ended."""
+
+        st.clear_task()
+        for name in carryover.PENDING_FIELDS:
+            setattr(st, name, getattr(then, name))
+        if st.session.providers:
+            st.session.provider = then.session.provider  # the reviewer; a single provider is what this session approved
+        carryover.book(st)["asking"] = {"tasks": [st.task], "target": None, "again": False}
+        review = ""
+        if st.candidate:
+            review = (f" · 리뷰 통과 기록 있음, 모델은 Worker 자기 보고(구현 {', '.join(st.candidate['models'])}) · 실제 모델을 확인한 뒤 "
+                      "loop approve --models-checked \"확인 내용\"")
+        self._human(st, Phase.APPROVAL_PENDING,
+                    f"{st.task} 승인 필요 · 이전 세션({record['session']})에서 검증을 통과했지만 승인하지 않음 · 검증 대상이 그대로여서 "
+                    f"Worker를 다시 보내지 않음{review} · 확인 후 loop approve, 다시 시키려면 loop reset --note 후 loop run")
+        return True
+
+    def _ask(self, st: LoopState, view, records: list[dict[str, Any]], registry: CheckRegistry | None) -> bool:
+        """Asks about local results on the current code."""
+
+        plan_path, results_path, repo = self._paths(st)
+        names, again = [r["task"] for r in records], records[0]["approved"]
+        where = self._position(st, view)
+        if where is None:
+            return self._not_clean(st)
+        try:
+            review = load_review(plan_path, results_path, repo, **({"checks": registry} if registry is not None else {}))
+            unknown = not review.code.changes.ok and any(review.progress.task(t).task.protected_paths for t in names)
+        except VerificationSetupError as exc:
+            self._human(st, Phase.BLOCKED, f"변경 검토를 할 수 없음 ({exc})")
+            return True
+        if unknown:
+            self._human(st, Phase.BLOCKED, f"보호 경로를 확인할 수 없음 ({review.code.changes.error})")
+            return True
+        protected = ", ".join(sorted({c.text() for t in names for c in review.task(t).protected}))
+        st.clear_task()
+        st.task = names[0]
+        carryover.book(st)["asking"] = {"tasks": names, "target": carryover.evidence(view, where, names), "again": again}
+        if protected and not again:  # what a Worker made never gets to an approval with these; later tasks may have them
+            self._human(st, Phase.BLOCKED, f"{st.task}은(는) 승인되지 않은 작업이고 보호 경로가 바뀌어 승인할 수 없음: {protected} · Worker를 "
+                        "보내지 않음 · 되돌려 커밋했으면 loop stop 뒤 새 세션에서 다시 물음, 다시 시키려면 loop reset --note 후 loop run")
+            return True
+        head = where["head"][:7]
+        if again:
+            basis = next((r["basis"] for r in records if r["basis"]), None)
+            why = (f"재승인 필요 · 이전 승인 뒤 커밋·계획·검증 정의가 바뀜 (승인한 HEAD {basis['head'][:7]}, 지금 {head})" if basis else
+                   f"재승인 필요 · 이전 기록에 승인은 있지만 무엇을 승인했는지 남아 있지 않음 (지금 HEAD {head})")
+        else:
+            source = f"이전 세션({records[0]['session']})이" if records[0]["session"] else "이 상태 폴더의 기록 밖에서"
+            why = (f"승인 필요 · {source} Worker에 보냈고 승인 기록이 없는 작업 · 그때의 검증 대상을 그대로 확인할 수 없어 "
+                   f"지금 코드(HEAD {head})의 로컬 검증 결과로 물음")
+        self._human(st, Phase.APPROVAL_PENDING,
+                    f"{', '.join(names)} {why} · Worker를 다시 보내지 않음"
+                    + (f" · 보호 경로 변경: {protected}" if protected else "")
+                    + " · 변경을 확인한 뒤 loop approve" + (", 승인하지 않으려면 loop stop" if again else ", 다시 시키려면 loop reset --note 후 loop run"))
+        return True
 
     def _recheck(self, st: LoopState, task_id: str, registry: CheckRegistry | None = None) -> None:
         """Re-runs the checks of a task that passed before later commits changed the code."""
@@ -601,6 +768,8 @@ class Loop:
         st.dispatch_id = st.orca_run = st.dispatched_at = None
         st.message = None
         new_task = task_id not in st.tasks_started
+        before = copy.deepcopy((st.approvals, st.approved))
+        carryover.sent(st, task_id, basis.head, first=round_no == 1 and not st.candidate)
         if new_task:
             st.tasks_started.append(task_id)
         reviews = st.review_rounds.get(task_id, 0)
@@ -627,6 +796,8 @@ class Loop:
                 claim.close()
 
         def answered(receipt: WorkerStartReceipt) -> None:
+            if receipt.disposition is StartDisposition.NOT_STARTED:
+                st.approvals, st.approved = before  # no Worker got it: what was approved or waited still is
             if st.candidate and receipt.disposition is StartDisposition.NOT_STARTED:
                 st.review_rounds[task_id] = reviews  # Orca has no Dispatch: no review took place
             if refused:
@@ -1039,8 +1210,7 @@ class Loop:
 
     def _stale(self, st):
         if not st.candidate and st.last_approval:
-            st.task = st.last_approval["task"]
-            st.approved = [task for task in st.approved if task != st.task]
+            carryover.withdraw(st)
         self._human(st, Phase.STALE, "검증 대상 변경 · reset 후 재검증·재리뷰·재승인 필요", run="cancelled")
 
     def _failed(self, st: LoopState, text: str) -> None:
@@ -1063,7 +1233,9 @@ class Loop:
     def _end_session(self, st: LoopState, reason: str) -> None:
         self._mark_ended(st, reason)
         # a task stopped before its approval is not approved; its Worker had ended before the checks ran
-        self._human(st, Phase.STOPPED, f"loop 세션 종료 · {reason}",
+        waiting = f" · {st.task}은(는) 승인되지 않은 채 남음 (새 세션이 먼저 승인을 물음)" \
+            if st.phase is Phase.APPROVAL_PENDING else ""
+        self._human(st, Phase.STOPPED, f"loop 세션 종료 · {reason}{waiting}",
                     run="cancelled" if st.phase is Phase.APPROVAL_PENDING else None)
 
     def start(self, session: Session, approved_on: str | None = None) -> LoopState:
@@ -1083,7 +1255,9 @@ class Loop:
             if st.phase not in (Phase.IDLE, Phase.STOPPED, Phase.DONE):
                 raise LoopRefused(f"이전 loop가 {st.phase.value} 단계에 있음 ({st.task or '-'}) · "
                                   "loop status로 확인하고 loop approve 또는 loop reset으로 정리")
-            st = LoopState(session=session, phase=Phase.IDLE, events=st.events)
+            earlier = carryover.fold(st)  # the end of a session approves nothing, and forgets nothing
+            st = LoopState(session=session, phase=Phase.IDLE, events=st.events,
+                           approvals={"earlier": earlier} if earlier else None)
             st.event(session.approved_at, "session", f"세션 승인 · 작업 {session.max_tasks}개 · {session.max_minutes}분 · "
                      f"{session.note}" + (f" · 검증 명령 목록 {session.checks}" if session.checks else ""))
             self._save(st)
@@ -1096,7 +1270,10 @@ class Loop:
             st = backend.read()
             if st.phase is not Phase.APPROVAL_PENDING:
                 raise LoopRefused(f"승인 대기 중인 작업이 없음 (현재 {st.phase.value})")
-            if not is_run_id(st.orca_run):
+            ask = carryover.asking(st)
+            local = ask is not None and ask["target"] is not None  # local results on the current code, no Worker run
+            tasks = ask["tasks"] if ask is not None else [st.task]
+            if not local and not is_run_id(st.orca_run):
                 raise LoopRefused("Orca Run ID를 확인할 수 없어 승인하지 않음")
             if cross_review.stale(st):
                 self._stale(st)
@@ -1108,17 +1285,23 @@ class Loop:
                 raise LoopRefused(f"검증 명령 목록을 읽을 수 없어 승인하지 않음 · {exc.message}") from None
             try:
                 view = inspect(plan_path, results_path, repo, registry)
-                state = next(tp.state for tp in view.progress.tasks if tp.task.task_id == st.task)
+                states = [(t, view.progress.task(t).state) for t in tasks]
             except (VerificationSetupError, StopIteration):
                 raise LoopRefused("작업 정의·결과를 다시 확인할 수 없어 승인하지 않음") from None
-            if state is not TaskState.VERIFIED:
-                raise LoopRefused(f"{st.task}이(가) 지금 코드 기준으로 검증 상태가 아님 ({state.value}) · "
-                                  "검증 뒤 코드가 바뀌었는지 확인")
+            for task, state in states:
+                if state is not TaskState.VERIFIED:
+                    raise LoopRefused(f"{task}이(가) 지금 코드 기준으로 검증 상태가 아님 ({state.value}) · "
+                                      "검증 뒤 코드가 바뀌었는지 확인")
+            where = self._position(st, view)
+            if where is None:
+                raise LoopRefused(CHANGED_TARGET)
             run = self._runs.find(st.attempt) if self._runs is not None and st.attempt else None
             if run is not None and run.active and run.state != "approval_pending":
                 raise LoopRefused(f"store의 {run.id}이(가) {run.state} 상태여서 승인하지 않음 · loop reset --note로 정리")
             if st.session.providers:
-                if not run or run.state != "approval_pending" or not cross_review.recorded_pass(self._runs, st):
+                # the run of an earlier session was closed with it; its review record is what counts
+                waited = "approval_pending" if ask is None else "cancelled"
+                if not run or run.state != waited or not cross_review.recorded_pass(self._runs, st):
                     raise LoopRefused("독립 리뷰 통과 기록 없음")
                 if not models_checked.strip():
                     raise LoopRefused("리뷰 모델의 독립성이 확인되지 않음 · 모델 ID는 Worker 자기 보고뿐임 · 두 Worker의 실제 "
@@ -1126,14 +1309,27 @@ class Loop:
                 candidate = st.last_approval = st.candidate
                 self._runs.with_next_save(lambda: cross_review.approved(
                     self._runs, run.id, note, iso(self.now()), candidate, models_checked.strip()))
-            elif not self._target_matches(st, st.verified_target):
-                raise LoopRefused("검증한 HEAD, 작업 트리, HANDOFF, 계획 또는 검증 입력이 일치하지 않아 승인하지 않음")
-            st.approved.append(st.task)
-            st.event(iso(self.now()), "approved", note or "승인")
+            elif not (carryover.evidence(view, where, tasks) == ask["target"] if local
+                      else self._target_matches(st, st.verified_target)):
+                raise LoopRefused(CHANGED_TARGET)
+            for task in tasks:
+                st.task = task  # the event names it
+                st.approved.append(task)
+                st.event(iso(self.now()), "approved", note or "승인")
+            carryover.book(st)["basis"] = where
             st.clear_task()
             st.phase, st.message = Phase.IDLE, None
-            self._save(st, lambda: run is not None and run.active
-                       and self._runs.transition(run.id, "succeeded", note or "승인"))
+
+            def settle() -> None:
+                if run is None:
+                    return
+                if run.active:
+                    self._runs.transition(run.id, "succeeded", note or "승인")
+                else:  # closed with its session; the run keeps that end, and shows who approved it after all
+                    with self._runs.unit() as tx:
+                        self._runs._event(tx, run.id, "approved", {"note": note or "승인", "session": st.session.session_id})
+
+            self._save(st, settle)
             return st
 
     def reset(self, note: str) -> LoopState:
@@ -1158,6 +1354,7 @@ class Loop:
                             confirm_stopped(results_path, task, note)
                         except (ClaimRefused, VerificationSetupError) as exc:
                             raise LoopRefused(exc.message) from None
+            carryover.set_aside(st)
             st.event(iso(self.now()), "reset", note)
             if st.phase is Phase.STALE:
                 st.last_approval = None

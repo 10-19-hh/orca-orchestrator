@@ -102,7 +102,8 @@ python -m orca_orchestrator.loop start --tasks C:\Users\lee\orca-loop\plan.json 
 
 1. 계획 순서에서 다음 작업을 고른다(선행 완료, 검증 미통과). 이전에 통과했지만 뒤의 커밋으로
    재확인이 필요해진 작업은 Worker 없이 로컬 검증만 다시 한다.
-   이 세션이 보냈지만 사람이 승인하지 않은 작업은 검증을 통과했어도 끝난 것으로 보지 않는다.
+   루프가 보냈지만 사람이 승인하지 않은 작업은 검증을 통과했어도 끝난 것으로 보지 않는다.
+   이전 세션이 보낸 작업도 같다([세션이 바뀔 때](#세션이-바뀔-때)).
 2. 작업 계약으로 지시문을 만들어 `worker-start`로 보낸다. 지시문에는 요구사항·수락 기준·경로·보호 경로,
    금지 사항(push·merge·브랜치 변경·과금 설정), HANDOFF 파일 경로와 형식이 들어간다.
    보내기 **전에** 전송 의도를 상태 파일에 쓰고, 응답이 없거나 불분명하면 다시 보내지 않는다.
@@ -167,11 +168,11 @@ python -m orca_orchestrator.loop start --tasks C:\Users\lee\orca-loop\plan.json 
 
 | 단계 | 뜻 | 할 일 |
 |---|---|---|
-| `approval_pending` | 검증 통과 | 변경을 보고 `loop approve --note "..."` (승인 후 다음 작업을 이어서 실행, `--no-run`이면 기록만). `--providers` 세션은 `--models-checked "..."`도 필요 |
+| `approval_pending` | 검증 통과, 또는 이전 세션의 작업에 승인이 필요함 | 변경을 보고 `loop approve --note "..."` (승인 후 다음 작업을 이어서 실행, `--no-run`이면 기록만). `--providers` 세션은 `--models-checked "..."`도 필요 |
 | `blocked` | 두 번째 실패, `need-input`, HANDOFF 없음·형식 오류, 검증 결과 저장 거부, 전송 조건 미충족 | 원인을 고친 뒤 `loop reset --note "..."` → `loop run` |
 | `reconcile` | 구현 완료 후 로컬 검증 시간 초과, 메시지에 `retry-checks` 표시 | 아래 절차로 검증 프로세스 종료를 확인한 뒤 검증만 다시 실행 |
 | `reconcile` | 전송 응답 누락, Worker 종료 미확인 등 | Orca에서 실행을 대조하고 종료 확인 후에만 `loop reset --note "..."` 사용. 이후 `run`은 구현을 다시 보낼 수 있다 |
-| `stopped` | 세션 상한 도달 또는 `loop stop` | 새 세션은 `loop start` |
+| `stopped` | 세션 상한 도달 또는 `loop stop` | 새 세션은 `loop start`. 승인하지 않은 작업이 있으면 새 세션이 먼저 묻는다 |
 | `done` | 계획의 모든 작업 검증됨 | 기존 `review`로 최종 확인 후 `review --approve` |
 
 `loop status`는 현재 단계, Dispatch, 최근 기록 10개를 보여 준다. 알림은 터미널(벨 포함)과
@@ -209,7 +210,43 @@ python -m orca_orchestrator.loop retry-checks --note "검증 PID와 자식 프�
 승인하지 않는다. 원본 기록을 보존하고 실행 ID와 작업 상태를 확인한다.
 
 `reset`은 승인이 아니다. 승인이 거부된 작업을 `reset`한 뒤 `run`하면 같은 작업의 구현 지시를 다시 보내고,
-승인하기 전에는 그 작업에 의존하는 작업을 보내지 않는다. 이 구분은 세션 안에서만 유지된다.
+승인하기 전에는 그 작업에 의존하는 작업을 보내지 않는다. 승인한 작업도 Worker에 다시 보내면 새 승인이 필요하다.
+
+### 세션이 바뀔 때
+
+`stop`, `reset`, 새 `start`는 승인이 아니다. 새 세션은 다음 작업을 고르기 전에 이전 세션의 작업을 먼저 정리한다.
+이 과정에서 Worker는 보내지 않는다.
+
+| 이전 세션이 남긴 것 | 단일 Provider | 교차 리뷰 (`--providers`) |
+|---|---|---|
+| 승인하지 않음, 검증 대상이 그대로 | 같은 대상으로 `approval_pending`. 검증도 다시 하지 않음 | 같은 후보와 리뷰 기록으로 `approval_pending`. `--models-checked` 필요 |
+| 승인하지 않음, 커밋·계획·HANDOFF가 바뀜 | 이전 대상은 쓰지 않음. 필요하면 로컬 검증을 다시 하고 지금 코드로 승인을 물음 | 구현과 리뷰를 다시 보냄 |
+| 승인함, 커밋·계획·검증 정의가 그대로 | 그대로 인정. 묻지 않음 | 그대로 인정. 묻지 않음 |
+| 승인함, 그 뒤 바뀜 | 필요하면 로컬 검증을 다시 하고 해당 작업을 모아 한 번 묻음 | 구현과 리뷰를 다시 보냄 |
+| Worker를 보낸 적 없는 통과 결과(사람이 직접 `verify`) | 이전처럼 승인 없이 인정 | 이전처럼 모든 작업을 보냄 |
+
+- 그대로인지는 HEAD, 깨끗한 작업 트리, 계획 지문, 검증 목록에서 온 정의로 판단한다. 파일 내용이 같은 새 커밋도 바뀐 것으로 본다.
+  승인한 작업 위에 다음 작업 하나가 승인 대기로 남아 있으면, 그 작업의 커밋 때문에 앞의 승인을 다시 묻지는 않는다.
+- 커밋하지 않은 변경이 있으면 대조할 수 없으므로 `blocked`로 멈춘다. 승인하지 않은 작업의 보호 경로가 바뀐 경우도 같다.
+- 바뀐 코드에서 재확인이 실패하면 `blocked`로 멈춘다. Worker는 사람이 `reset`한 뒤 `run`해야 다시 나간다.
+- 승인하지 않은 작업을 다시 시키려면 새 세션이 물었을 때 `loop reset --note "..."` 후 `loop run`을 실행한다.
+- `loop status`는 멈춘 세션에서 승인하지 않은 작업과 그 작업을 보낸 세션을 보여 준다.
+
+**저장 형식.** 상태 문서 `loop-state@1`에 선택 필드 `approvals`를 더했다. 작업별로 결과 파일, 보낸 세션, 승인 여부, 승인한 기준
+(HEAD·계획·검증 정의), 승인 대기 중이던 대상을 담는다. 첫 Worker를 보내기 전에는 필드가 없다.
+
+- 결과 파일(`verification-results@1`)은 통과 여부만 담고 사람의 `verify`도 같은 모양이라 출처와 승인을 구분할 수 없다. 그 공개 형식을 바꾸는
+  대신 이미 승인을 저장하던 루프 상태에 더했다. 읽고 쓰는 곳은 계속 `loop/` 안이다([D11](DECISION_REGISTER.md)).
+- JSON과 SQLite가 같은 문서를 저장하므로 DB 스키마 버전은 그대로이고 `import-store`·`export-store`로 옮겨도 남는다.
+- 이 필드를 모르는 이전 버전은 상태 파일을 거부한다. 모르고 읽으면 승인하지 않은 작업을 끝난 것으로 보기 때문이다.
+- 이 필드가 없는 기존 기록은 마지막 세션의 상태와, 결과 파일 옆 `handoff@1`의 Worker 전송 기록으로 판단한다. 승인 기록은 있지만 무엇을
+  승인했는지 남아 있지 않으면 추정하지 않고 모아서 한 번 묻는다. 다른 상태 폴더에서 보낸 작업도 `handoff@1`로 찾아 묻는다.
+
+**한계.** 결과 파일만 다른 경로로 복사하거나 `handoff@1` 파일을 지우고 상태 폴더도 바꾸면 Worker가 만든 결과인지 알 수 없다.
+같은 세션 안에서 승인한 뒤 코드가 바뀌면 이전처럼 로컬 재확인만 한다. `check-plan`과 루프 밖의 `flow` 명령은 검증 상태만 보며
+루프의 승인 여부를 알지 못한다.
+
+`tests/test_loop_session_approval.py`가 이 동작을 JSON과 SQLite에서 고정한다.
 
 ## 전송 조건 (감독 모드 게이트)
 
@@ -227,7 +264,7 @@ python -m orca_orchestrator.loop retry-checks --note "검증 PID와 자식 프�
 
 | 파일 | 위치 | 내용 |
 |---|---|---|
-| `loop-state.json` (`loop-state@1`) | 상태 폴더 | 세션(`--checks`를 썼으면 목록의 절대 경로 포함), 단계, 작업, 시도 차수, round_id, Dispatch, 실패 요약, 최근 이벤트 200개 |
+| `loop-state.json` (`loop-state@1`) | 상태 폴더 | 세션(`--checks`를 썼으면 목록의 절대 경로 포함), 단계, 작업, 시도 차수, round_id, Dispatch, 실패 요약, 세션이 바뀌어도 남는 승인 기록(`approvals`), 최근 이벤트 200개 |
 | `loop.lock` | 상태 폴더 | 단일 writer 잠금 (프로세스가 끝나면 OS가 해제) |
 | `config.json`, `confirmations.json` | 상태 폴더 | 허용 worktree·Orca 버전, 과금 확인 기록 |
 | `<results>.handoff.json` (`handoff@1`) | 결과 파일 옆 | 기존 실행 기록. Worker 전송은 `dispatch:<id>`로, 검증은 `pid:<n>`으로 남는다 |
