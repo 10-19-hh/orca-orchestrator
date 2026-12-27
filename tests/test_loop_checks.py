@@ -21,7 +21,10 @@ from orca_orchestrator.loop.state import Phase, read_state
 from orca_orchestrator.tasks.checks import ALLOWLIST_SCHEMA, approval_record_path, load_registry, record_approval
 from orca_orchestrator.tasks.handoff import read_attempts
 
-from test_loop import Env, git, plan_doc
+from unittest import mock
+
+from support import prefer_direct_git, temp_dir
+from test_loop import Env, LoopEnv, git, plan_doc
 
 # exits 0 once the Worker has committed at least NEED change files (the scripted Worker adds one per round)
 CHECK_SCRIPT = ("import pathlib, sys\n"
@@ -36,11 +39,11 @@ def lint_entry(**extra) -> dict:
     return entry
 
 
-class ChecksEnv(Env):
+class ChecksLoopEnv(LoopEnv):
     """test_loop.Env with T-1 checked by unit-tests and the allowlist check ``lint``."""
 
-    def __init__(self, test, *, task_checks=("unit-tests", "lint"), need=1, entries=None, approve=True, **kw):
-        super().__init__(test, **kw)
+    def __init__(self, root: Path, *, task_checks=("unit-tests", "lint"), need=1, entries=None, approve=True, **kw):
+        super().__init__(root, **kw)
         (self.repo / "tools").mkdir()
         (self.repo / "tools" / "check.py").write_text(CHECK_SCRIPT, encoding="utf-8")
         (self.repo / "tools" / "need.txt").write_text(str(need), encoding="utf-8")
@@ -75,6 +78,12 @@ class ChecksEnv(Env):
 
     def stored(self):
         return json.loads(self.results.read_text(encoding="utf-8"))["results"] if self.results.exists() else []
+
+
+def ChecksEnv(test, *, task_checks=("unit-tests", "lint"), need=1, entries=None, approve=True, **kw) -> ChecksLoopEnv:
+    prefer_direct_git(test)
+    root = temp_dir(test, prefix="orca-checks-")
+    return ChecksLoopEnv(root, task_checks=task_checks, need=need, entries=entries, approve=approve, **kw)
 
 
 class ApprovedAllowlistTest(unittest.TestCase):
@@ -209,16 +218,15 @@ class StartCliTest(unittest.TestCase):
     def run_start(self, env, checks_arg, *more):
         out, err = io.StringIO(), io.StringIO()
         cwd = os.getcwd()
-        loop_cli_make, loop_cli.make_loop = loop_cli.make_loop, lambda home, poll=15.0: env.loop()
-        os.chdir(env.repo)
-        try:
-            with redirect_stdout(out), redirect_stderr(err):
-                code = loop_cli.main(["--home", str(env.home), "start", "--tasks", str(env.plan),
-                                      "--results", str(env.results), "--repo", ".", "--yes", "--max-tasks", "1",
-                                      *(["--checks", checks_arg] if checks_arg else []), *more])
-        finally:
-            os.chdir(cwd)
-            loop_cli.make_loop = loop_cli_make
+        with mock.patch.object(loop_cli, "make_loop", lambda home, poll=15.0: env.loop()):
+            try:
+                os.chdir(env.repo)
+                with redirect_stdout(out), redirect_stderr(err):
+                    code = loop_cli.main(["--home", str(env.home), "start", "--tasks", str(env.plan),
+                                          "--results", str(env.results), "--repo", ".", "--yes", "--max-tasks", "1",
+                                          *(["--checks", checks_arg] if checks_arg else []), *more])
+            finally:
+                os.chdir(cwd)
         return code, out.getvalue(), err.getvalue()
 
     def test_start_records_relative_checks_as_absolute(self):

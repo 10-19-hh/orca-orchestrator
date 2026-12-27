@@ -37,7 +37,7 @@ from orca_orchestrator.tasks.review import (
 from orca_orchestrator.tasks.verification import VerificationNotCompleted, verify
 from orca_orchestrator.tui import render as r
 
-from support import first_commit, prefer_direct_git
+from support import first_commit, prefer_direct_git, temp_dir
 from test_verify import FAIL_STDERR, NOW, OK_STDERR, PYTHON, FakeVerifyRunner, HookRunner
 
 GIT = shutil.which("git")
@@ -61,15 +61,13 @@ def review_plan(**changes):
     return plan
 
 
-class Repo:
+class ReviewRepo:
     """A throwaway Git repository: the base commit has the plan and spec; code and tests are new."""
 
-    def __init__(self, test, plan=None, results_inside=True):
-        prefer_direct_git(test)
-        self._tmp = tempfile.TemporaryDirectory()
-        test.addCleanup(self._tmp.cleanup)
+    def __init__(self, test, base_dir: Path, plan=None, results_inside=True):
         self.test = test
-        self.root = Path(self._tmp.name) / "repo"
+        self.base_dir = base_dir
+        self.root = base_dir / "repo"
         for rel, text in {
             ".gitignore": "__pycache__/\n",
             "docs/spec.md": "# spec\n",
@@ -80,7 +78,7 @@ class Repo:
             self.write(rel, text)
         self.plan = self.root / "plan.json"
         self.plan.write_text(json.dumps(plan or review_plan(), ensure_ascii=False), encoding="utf-8")
-        outside = Path(self._tmp.name) / "out"
+        outside = base_dir / "out"
         outside.mkdir()
         self.results = (self.root if results_inside else outside) / "results.json"
         first_commit(self.root, self.git, self._commit_base)
@@ -131,6 +129,11 @@ class Repo:
 
     def approval_exists(self):
         return approval_path(self.results).exists()
+
+
+def Repo(test, plan=None, results_inside=True) -> ReviewRepo:
+    prefer_direct_git(test)
+    return ReviewRepo(test, temp_dir(test, prefix="orca-review-"), plan=plan, results_inside=results_inside)
 
 
 def blocker_texts(review):

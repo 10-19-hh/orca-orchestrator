@@ -36,7 +36,7 @@ from orca_orchestrator.tasks.contract import PLAN_SCHEMA, parse_plan
 from orca_orchestrator.tasks.handoff import read_attempts
 from orca_orchestrator.tasks.verification import verify
 
-from support import BOUND_ENV, FAKE_CLI, first_commit, fixture_result, prefer_direct_git
+from support import BOUND_ENV, FAKE_CLI, first_commit, fixture_result, prefer_direct_git, temp_dir
 from test_verify import FAIL_STDERR, OK_STDERR, PYTHON, FakeVerifyRunner
 
 T0 = datetime(2026, 12, 14, 7, 0, 0, tzinfo=timezone.utc)
@@ -170,13 +170,10 @@ class Checks:
             self.timeouts += [timeout for _, timeout, _ in runner.calls]
 
 
-class Env:
-    def __init__(self, test, *, behaviours=(), outcomes=(), confirm=True, allow=True, environ=None,
+class LoopEnv:
+    def __init__(self, root: Path, *, behaviours=(), outcomes=(), confirm=True, allow=True, environ=None,
                  max_tasks=2, protected=("docs/",)):
-        prefer_direct_git(test)
-        tmp = tempfile.TemporaryDirectory()
-        test.addCleanup(tmp.cleanup)
-        root = Path(tmp.name)
+        self.root = root
         self.repo, self.home, files = root / "repo", root / "home", root / "files"
         files.mkdir()
         (self.repo / "src").mkdir(parents=True)
@@ -222,6 +219,14 @@ class Env:
         loop = self.loop()
         loop.start(self.session(**kw))
         return loop.run(max_steps=1000)
+
+
+def Env(test, *, behaviours=(), outcomes=(), confirm=True, allow=True, environ=None,
+        max_tasks=2, protected=("docs/",)) -> LoopEnv:
+    prefer_direct_git(test)
+    root = temp_dir(test, prefix="orca-loop-")
+    return LoopEnv(root, behaviours=behaviours, outcomes=outcomes, confirm=confirm, allow=allow,
+                   environ=environ, max_tasks=max_tasks, protected=protected)
 
 
 class HappyPathTest(unittest.TestCase):
