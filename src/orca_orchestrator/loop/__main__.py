@@ -195,7 +195,7 @@ def print_status(home: Path, *, portable: bool = False) -> int:
         print(f"  {st.message}")
     waiting = carryover.unapproved(st) if st.phase in (Phase.IDLE, Phase.STOPPED, Phase.DONE) else []
     if waiting:
-        print("  승인하지 않은 작업: " + ", ".join(f"{r['task']} (세션 {r['session']})" for r in waiting))
+        print("  승인하지 않은 작업: " + ", ".join(waiting))
     for e in st.events[-10:]:
         print(f"  {e['at']} [{e['kind']}] {e.get('task') or '-'}: {e['text'].splitlines()[0] if e['text'] else ''}")
     return EXIT_OK

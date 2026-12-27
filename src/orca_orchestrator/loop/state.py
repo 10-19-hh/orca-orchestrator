@@ -197,8 +197,13 @@ def _check_approvals(value: Any) -> None:
     def basis(x: Any) -> bool:
         return x is None or (isinstance(x, dict) and set(x) == {"head", "plan", "checks"})
 
-    def record(r: Any) -> bool:
-        return (isinstance(r, dict) and set(r) == {"task", "results", "session", "approved", "basis", "review", "pending"}
+    def runs(x: Any) -> bool:
+        return x is None or (isinstance(x, dict) and set(x) == {"last", "known"} and texts(x["known"])
+                             and (x["last"] is None or isinstance(x["last"], str)))
+
+    def record(r: Any) -> bool:  # "runs" is missing in a record written before it existed
+        return (isinstance(r, dict) and {*r, "runs"} == {"task", "results", "session", "approved", "basis", "review",
+                                                         "pending", "runs"} and runs(r.get("runs"))
                 and texts([r["task"], r["results"], r["session"]]) and isinstance(r["approved"], bool)
                 and basis(r["basis"]) and (r["review"] is None or isinstance(r["review"], dict))
                 and (r["pending"] is None or (isinstance(r["pending"], dict)
@@ -208,8 +213,10 @@ def _check_approvals(value: Any) -> None:
         "earlier": lambda v: isinstance(v, list) and all(map(record, v)),
         "standing": texts, "redo": texts, "basis": basis,
         "start": lambda v: isinstance(v, dict) and set(v) == {"task", "head"},
-        "asking": lambda v: (isinstance(v, dict) and set(v) == {"tasks", "target", "again"}
-                             and texts(v["tasks"]) and bool(v["tasks"])),
+        "runs": lambda v: isinstance(v, dict) and all(map(runs, v.values())),
+        "asking": lambda v: (isinstance(v, dict) and {*v, "runs"} == {"tasks", "target", "again", "runs"}
+                             and texts(v["tasks"]) and bool(v["tasks"])
+                             and isinstance(v.get("runs", {}), dict) and all(map(runs, v.get("runs", {}).values()))),
     }
     if value is not None and not (isinstance(value, dict) and all(k in shapes and shapes[k](v) for k, v in value.items())):
         raise ValueError("approvals")
