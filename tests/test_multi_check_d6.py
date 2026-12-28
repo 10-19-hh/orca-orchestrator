@@ -61,7 +61,7 @@ from orca_orchestrator.tasks.verification import (
     verify,
 )
 
-from support import first_commit, prefer_direct_git
+from support import first_commit, prefer_direct_git, temp_dir
 
 GIT = shutil.which("git")
 CANARY_NAME = "ORCA_D6_CANARY_TOKEN"
@@ -120,14 +120,12 @@ def plan_doc(**task_checks) -> dict:
             "tasks": tasks}
 
 
-class Repo:
+class MultiCheckRepo:
     """A Git repository with two independent subtrees, a shared folder and a Python test suite."""
 
-    def __init__(self, test: unittest.TestCase, entries=None, plan=None, required=("integration",)):
-        prefer_direct_git(test)
+    def __init__(self, test: unittest.TestCase, tmp: Path, entries=None, plan=None, required=("integration",)):
         self.test = test
-        self.tmp = Path(tempfile.mkdtemp(prefix="orca-d6-"))
-        test.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.tmp = tmp
         self.root = self.tmp / "repo"
         r = self.root
         for folder in ("gui", "sub"):
@@ -193,6 +191,11 @@ class Repo:
         for task, check in (("T-GUI", "gui-tests"), ("T-SUB", "sub-tests"), ("T-INT", "integration")):
             run = self.verify(task, check)
             self.test.assertEqual(run.result.outcome.value, "passed", run.summary)
+
+
+def Repo(test: unittest.TestCase, entries=None, plan=None, required=("integration",)) -> MultiCheckRepo:
+    prefer_direct_git(test)
+    return MultiCheckRepo(test, temp_dir(test, prefix="orca-d6-"), entries=entries, plan=plan, required=required)
 
 
 class SpyFactory:
