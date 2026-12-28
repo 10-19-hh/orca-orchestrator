@@ -597,9 +597,9 @@ class ProcessRestartTest(Case):
     SCRIPT = """
 import json, sys
 from pathlib import Path
-from test_loop import Checks, Clock, Env, OrcaCliAdapter, BOUND_ENV, FAKE_CLI, ScriptedOrca, Worker
+from test_loop import Checks, Clock, LoopEnv, OrcaCliAdapter, BOUND_ENV, FAKE_CLI, ScriptedOrca, Worker
 root, step = Path(sys.argv[1]), sys.argv[2]
-env = Env.__new__(Env)
+env = LoopEnv.__new__(LoopEnv)
 env.repo, env.home, env.plan, env.results = root/"repo", root/"home", root/"files"/"plan.json", root/"files"/"results.json"
 env.clock, env.orca, env.checks, env.notes, env.max_tasks = Clock(), ScriptedOrca(), Checks([]), [], 2
 env.worker = Worker(env, [{"shows": []}])
