@@ -2,7 +2,7 @@
 
 이 문서는 Orca Orchestrator의 제품 방향, UX, 실행 안전성, 검증, 저장소 및 Provider 정책에 대한 **단일 권위 의사결정 기록**이다.
 
-- **기준 제품 `main` SHA:** `268046ef6bbc89d9a3c151e72081839346089cd2` (PR #25, 2026-12-26). 제품 코드는 `d162b9f9` 이후 PR #20·#22·#23·#24·#25로 바뀌었다. 각 결정의 당시 기준선은 유지한다.
+- **기준 제품 `main` SHA:** `baf6232e7a02cb5088dece58e1d0406d527db0f7` (PR #28, 2026-12-26). 제품 코드는 `d162b9f9` 이후 PR #20·#22~#27로 바뀌었다. 각 결정의 당시 기준선은 유지한다.
 - **정합화 기준일:** 2026-12-26 (직전 2026-12-25)
 - **관계 문서:** 제품 목표·요구사항은 [PRD](PRD.md), 단계별 목표·종료 기준은 [Roadmap](ROADMAP.md), 후보별 최신 SHA·검증·Blocker 현황은 [Integration Board](INTEGRATION_BOARD.md), 공개 계약은 [Snapshot v1](snapshot-v1.md) 및 [Workspace Topology v1](workspace-topology-v1.md)을 따른다.
 - **원칙:** 정책 채택(`DECIDED`)은 구현 완료(`IMPLEMENTED`)나 제품 통합(`INTEGRATED`)을 의미하지 않는다. 사용자 승인이 확인되지 않은 항목은 `PROPOSED` 또는 `PENDING APPROVAL`로 기록하며, 이번 문서 정합화는 기존 Gate·승인 정책·공개 계약·제품 코드를 변경하거나 Worker 실행을 승인하지 않는다. 2026-12-20의 D9~D11도 제품 코드와 Step 0 판정을 바꾸지 않으며, D9는 개별 Worker 실행을 승인하지 않는다(전송마다 사람의 세션 승인이 필요하다).
@@ -43,7 +43,7 @@ Orca의 장기 제품 방향은 단순한 Multi-Agent Terminal Manager 또는 Ag
 
 | 논리적 그래프 | 책임 범위 | 현재 구현·저장 관계 (과장 금지) |
 |---|---|---|
-| **1. Goal / Requirement Graph** | 사용자 목표, 요구사항 ID, 수락 기준 및 충족 추적 | `main`(`268046ef`): `task-plan@1` JSON의 요구사항–작업 매핑과 Plan Bootstrap의 `task-plan@1` 호환 초안 생성(`b6508c83`). 자동 Goal Decomposition은 장기 목표(`Stage C`). |
+| **1. Goal / Requirement Graph** | 사용자 목표, 요구사항 ID, 수락 기준 및 충족 추적 | `main`(`baf6232e`): `task-plan@1` JSON의 요구사항–작업 매핑과 Plan Bootstrap의 `task-plan@1` 호환 초안 생성(`b6508c83`). 자동 Goal Decomposition은 장기 목표(`Stage C`). |
 | **2. Task / Execution Graph** | Task 의존 DAG, 준비/대기/실패 상태, 실행 시도·잠금·종료 근거 | `main`: 정적 DAG 검증·순차 로컬 검증·`handoff@1` 실행 기록·`orchestrator-graph@1` 읽기 전용 투영, 감독 모드 루프의 사람 승인 세션 안 Worker 전송(D9). 비감독 경로(`preflight`·`WorkDispatcher`)의 Worker 실행과 Stage C Multi-Agent 실행은 `BLOCKED` (`Worker Dispatch Gate CLOSED`). |
 | **3. Artifact / Lineage Graph** | 변경 파일, `base` 대비 diff, 보호 경로, 향후 Candidate/Artifact 입력·산출 계보 | `main`: Git `base` 대비 변경 파일·`Task.paths` 매핑 및 도달성(`DEPENDENCY_IMPACT`) 표시만 존재. 정밀 Artifact Lineage·Early Cutoff는 `Stage B/C`. |
 | **4. Evidence / Approval Graph** | 검증 체크 결과, digest 적용성, 독립 리뷰, 사용자 `ReviewBasis` CAS 승인 | `main`: 최신 1슬롯 `verification-results@1` + `approval@1` CAS, D6 Multi-Check(`b5a6f28c`). 루프 store의 `reviews`·`approvals`·`evidence` 표는 루프 운영 기록이며 권위가 아니다(D11). 불변 이력 원장(`E1`) 및 독립 교차 리뷰는 `Stage B/C` (M5 교차 리뷰는 감독 모드 한정 선행 구현, D11). |
@@ -202,6 +202,7 @@ GUI 통합은 아래 4단계로 엄격히 분리하며 각 단계는 별도 승�
   - 제품 기록(계획 `task-plan@1`, 결과 `verification-results@1`, 실행 기록 `handoff@1`, `approval@1`)의 권위는 기존 JSON 파일에 그대로 있다.
   - store는 공개 계약이 아니다.
   - **소비자 경계:** store를 읽거나 쓰는 모듈을 `loop/` 밖(`verify`, `flow`, `review`, TUI, Graph)으로 늘리지 않는다. 늘리려면 별도 결정이 필요하다.
+  - **적용 (사용자 결정 2026-12-26):** FR-07 추적 엔진은 예외로 두지 않는다. store 읽기는 `loop/`의 읽기 전용 함수로 옮기고 엔진은 넘겨받은 값만 판정한다([Roadmap](ROADMAP.md#fr-07-엔진의-store-읽기)).
   - **EX1과의 관계:** EX1을 대체하거나 앞당기지 않는다. D5의 EX1 구현 착수 금지와 Roadmap Stage B 선행 조건(`EX0` 독립 인수 PASS, `EX1` 착수·이관 승인)은 그대로다. EX1이 생기면 루프 store는 JSON과 같은 이관 원천의 하나로 취급한다.
   - **남은 설계 차이:** store는 WAL을 쓰고(`docs/store.md`), `design/core-reliability` `STORAGE.md`는 `journal_mode=DELETE`를 권했다. 이 차이와 스키마 차이는 EX1에서 정리할 과제로 남긴다. `docs/store.md`가 WAL 근거로 든 MVP_PLAN M3-1 원문은 이 저장소에 없다.
 - **결정 (선택지 S-1):** M4-3 다중 Provider 배정과 M5 교차 리뷰는 Stage C(Multi-Provider Runtime 연동, 독립 교차 리뷰)의 **감독 모드 한정 선행 구현**으로 둔다.
@@ -244,3 +245,4 @@ GUI 통합은 아래 4단계로 엄격히 분리하며 각 단계는 별도 승�
 | 2026-12-25 | D12 기록: Orca 제공 기능과의 분담에 따라 FR-06·07·08·10 실제 인수를 우선하고 픽셀 마당·사용량 화면·복구 기능 확장을 보류. PRD §04 분담 표와 Roadmap §3.1 추가. Gate·제품 코드·Step 0 판정 무변경 | 사용자 결정 2026-12-25, [PRD §04](PRD.md#orca-제공-기능과의-분담-2026-12-25) |
 | 2026-12-25 | D12 후속 인수 기준을 구체화했다. MMV-05, 위임 범위와 검증 시간 초과를 먼저 확인하고, 정상 완료와 실패 차단을 따로 판정한다. D9·D11·Step 0 및 Stage 종료 조건은 유지한다 | [Roadmap §3.1](ROADMAP.md#31-현재-우선순위-2026-12-25), [인수 절차](mvp-acceptance.md) |
 | 2026-12-26 | PRD v0.4.1과 대조해 Roadmap §3.1의 순서를 고쳤다. 무결성 검사 연결과 Orca 설정 확인을 추가하고 실패 시나리오를 실제 인수 앞으로 옮겼다. 루프 완료·승인 결함과 FR-07 엔진 병합 단계를 넣었다. PR #27 수정 방향, FR-07 엔진의 store 읽기 위치(D11), M6-1 재실행 방법은 `PROPOSED`. D1~D12, PRD 인수 조건, Gate, Step 0 및 Stage 종료 조건은 유지한다 | 사용자 요청 2026-12-26, [Roadmap §3.1](ROADMAP.md#31-현재-우선순위-2026-12-25) |
+| 2026-12-26 | PR #27 우회는 확인된 안전한 변경만 `clean`으로 두는 방향으로 작성 세션이 고치고, FR-07 엔진의 store 읽기는 `loop/`로 옮기기로 결정. D11 경계는 유지. PR #26·#27이 수정 전 병합된 상태를 반영 | 사용자 결정 2026-12-26, [Roadmap §3.1](ROADMAP.md#31-현재-우선순위-2026-12-25) |
