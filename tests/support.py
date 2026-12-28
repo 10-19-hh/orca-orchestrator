@@ -12,10 +12,10 @@ import tempfile
 import threading
 import types
 import unittest
-import uuid
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Iterator, Sequence
+from uuid import uuid4  # bound here, so a test that replaces uuid.uuid4 does not hand its ids to this cache
 
 from orca_orchestrator.orca.runner import CommandResult
 
@@ -326,7 +326,7 @@ def first_commit(
             rmtree_force(saved)
     build()
     cache_root.mkdir(parents=True, exist_ok=True)
-    stage = cache_root / f".stage-{os.getpid()}-{threading.get_ident()}-{uuid.uuid4().hex}"
+    stage = cache_root / f".stage-{os.getpid()}-{threading.get_ident()}-{uuid4().hex}"
     try:
         shutil.copytree(repo / ".git", stage, ignore=shutil.ignore_patterns("hooks", "*.lock"))
         try:
