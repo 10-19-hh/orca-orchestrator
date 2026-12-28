@@ -241,7 +241,7 @@ class UnclearCallTest(RestoreCase):
             "repo = app.Repo()\nrepo.boxes.append(app.Box())\nself.assertEqual(len(repo.boxes), 2)",
         ))
 
-    def test_only_definitions_that_something_loads_count(self):
+    def test_only_definitions_that_the_tests_can_import_count(self):
         arm = "import app\n\n\nclass Late:\n    def look(self):\n        app.value = 42\n"
         body = "self.assertEqual(app.pick('box').look(), 1)"
         for folder in ("plugins", "plugins-local", "docs/old-fix/probes"):
