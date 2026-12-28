@@ -42,6 +42,8 @@ def secret_state(phase: Phase = Phase.APPROVAL_PENDING) -> LoopState:
         review_round=NUMBER, implementation={"model": f"{SECRET}-model", "account": f"{SECRET}-account"},
         review_rounds={f"{SECRET}-T1": NUMBER},
         verified_target=f"{SECRET}-target",
+        approvals={"earlier": [{"task": f"{SECRET}-T1", "results": f"{SECRET}-results", "session": f"{SECRET}-session",
+                                "approved": True, "basis": None, "review": None, "pending": None}]},
         verification_retry={"attempt": f"{SECRET}-local", "check": f"{SECRET}-check", "inputs": f"{SECRET}-digest"})
 
 
