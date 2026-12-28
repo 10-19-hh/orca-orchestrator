@@ -593,7 +593,7 @@ class Loop:
 
         plan_path, results_path, repo = self._paths(st)
         names, again = [r["task"] for r in records], records[0]["approved"]
-        if not again and not self._ended(st, names[0], known):
+        if not all(self._ended(st, t, known) for t in names):  # an approval too: its latest run may be another folder's
             return True
         where = self._position(st, view)
         if where is None:

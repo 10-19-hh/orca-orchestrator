@@ -592,6 +592,32 @@ class OlderStateTest(Folders):
                 self.waiting(env, st, "T-1", workers=["T-1"])
                 self.waiting(env, approve_and_go_on(env), "T-2", approved=["T-1"], workers=["T-1", "T-2"])
 
+    def test_question_waits_for_the_other_folders_worker(self):
+        running = {"shows": [WORKING], "commit": False}
+        for old, outcome in ((older, running), (self.without_runs, running), (older, CommandTimeout("no answer"))):
+            for started in (False, True):  # asked by a new session, and by the session that goes on
+                with self.subTest(old=old.__name__, outcome=outcome, started=started):
+                    env = self.env()
+                    env.start(session_id="ls-a")
+                    env.loop().approve("확인")
+                    if not started:
+                        env.loop().stop("끝")
+                    old(env)
+                    self.b(env)
+                    new_session(env, "ls-b")
+                    env.loop().reset("다시 시킴")
+                    env.worker.behaviours.insert(0, outcome)
+                    env.loop().run(max_steps=2)
+                    env.loop().stop("끝")
+                    self.a(env)
+                    st = env.loop().run(max_steps=60) if started else new_session(env)
+                    self.assertEqual((st.phase, st.task, sent(env)), (Phase.RECONCILE, "T-1", ["T-1", "T-1"]), st.message)
+                    with self.assertRaises(LoopRefused):
+                        env.loop().approve("확인")
+                    env.loop().reset("Orca에서 종료 확인")
+                    st = env.loop().run(max_steps=60)
+                    self.waiting(env, st, "T-1", approved=["T-1"] if started else [], workers=["T-1", "T-1"])
+
     def test_waiting_task(self):
         for old in (older, self.without_runs):
             for overtaken in (False, True):
