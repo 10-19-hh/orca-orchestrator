@@ -47,6 +47,7 @@ from .effects import (
 from .model import Change, Findings, Severity, Status
 from .policy import Rules
 from .repository import File, Tree
+from .restores import ITEMS
 from .versions import altered, defines, program, reordered, rows
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
@@ -481,13 +482,22 @@ def _executed(context: Context, old_path: str, path: str, out: Findings, start: 
         if program(old, [e.stmt for e in context.before.entries]) != program(new, [e.stmt for e in context.after.entries]):
             report(first[0].stmt.lineno, True)
     for owner, node in context.added:
-        for line in context.after.test_writes(node, owner):
+        for line, slots in context.after.test_writes(node, owner).items():
             if line in context.after.limited:
                 out.add("analysis_limited", "분석 한계에 도달해 새 테스트·정리 코드의 영향을 확정하지 못함", path, line,
                         severity=Severity.REVIEW)
             elif line not in lines(False):
-                out.add("test_input_changed", "새 테스트·정리 코드가 다른 테스트와 공유하는 객체를 바꿈",
+                out.add("test_input_changed", f"새 테스트·정리 코드가 다른 테스트와 공유하는 객체를 바꿈{_cause(slots)}",
                         path, line, severity=Severity.REVIEW)
+
+
+def _cause(slots: set[str]) -> str:
+    """What is changed, by name. Findings with the same cause belong together. Any other text of the source stays out."""
+    names = {slot.split(f".{ITEMS}")[0] for slot in slots}
+    shown = sorted(n for n in names if len(n) < 120 and all(p.isidentifier() for p in n.split(".")))
+    more = len(names) - len(shown[:3])
+    unnamed = "이름을 확정할 수 없는 대상"
+    return f": {', '.join(shown[:3])}{f' 외 {more}개' if more else ''}" if shown else f": {unnamed}"
 
 
 def _parameters(node: Definition, aliases: dict[str, str]) -> list[str]:
@@ -638,8 +648,8 @@ def _support(old_path: str, path: str, first: Files, last: Files, out: Findings)
     if last.module(path) is None:
         out.add("import_effect_changed", "테스트 보조 모듈을 해석할 수 없음", path, severity=Severity.REVIEW)
         return
-    for line in sorted(set(last.loaded(path, old_path).values())):
-        out.add("import_effect_changed", "테스트 보조 모듈이 가져올 때 다른 모듈의 상태를 바꿈", path, line,
+    for line, slots in sorted(last.loaded(path, old_path).items()):
+        out.add("import_effect_changed", f"테스트 보조 모듈이 가져올 때 다른 모듈의 상태를 바꿈{_cause(slots)}", path, line,
                 severity=Severity.REVIEW)
     if first.project.readable(old_path):
         _definitions(old_path, path, first, last, out)

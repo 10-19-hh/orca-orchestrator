@@ -241,21 +241,19 @@ class UnclearCallTest(RestoreCase):
             "repo = app.Repo()\nrepo.boxes.append(app.Box())\nself.assertEqual(len(repo.boxes), 2)",
         ))
 
-    def test_only_definitions_that_the_tests_can_import_count(self):
+    def test_only_definitions_that_something_loads_count(self):
         arm = "import app\n\n\nclass Late:\n    def look(self):\n        app.value = 42\n"
         body = "self.assertEqual(app.pick('box').look(), 1)"
-        for folder, held in (("plugins", True), ("docs/old-fix/probes", False)):
+        for folder in ("plugins", "plugins-local", "docs/old-fix/probes"):
             for top in ("", "src/"):
                 with self.subTest(folder=folder, top=top):
                     base = {(top + k if k.count("/") == 0 else k): v for k, v in WITH_BOXES.items()}
-                    base[(top if held else "") + folder + "/late.py"] = arm
+                    base[folder + "/late.py"] = arm
                     changed = {"tests/test_app.py": with_test(body, base["tests/test_app.py"])}
-                    if held:
-                        self.check_held(changed, base)
-                        continue
                     self.assertEqual(findings(changed, base), [])
-                    for load in ("spec = importlib.util.spec_from_file_location(n, p)", "sys.path.append(p)", "exec(p.read_text())"):
-                        product = base[top + "app.py"] + f"\n\ndef load(n, p):\n    {load}\n"
+                    for load in ("importlib.util.spec_from_file_location(n, p).loader.load_module(n)", "sys.path.append(p)\n    importlib.import_module(n)",
+                                 "exec(p.read_text())", "importlib.import_module(n)"):
+                        product = f"import importlib.util\nimport sys\n{base[top + 'app.py']}\n\ndef load(n, p):\n    {load}\n"
                         self.check_held(changed, {**base, top + "app.py": product})
 
     def test_a_function_that_the_product_calls_with_its_own_object(self):

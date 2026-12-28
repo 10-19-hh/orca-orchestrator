@@ -70,6 +70,7 @@ PYTHONPATH="$PWD/src" python -P -B -m orca_orchestrator.integrity \
 - `changes[]`에 `layer`, `status`(`added`, `modified`, `deleted`, `renamed`), `path`, 이동 전 `old_path`, `untracked`가 있다. 같은 경로가 단계마다 나올 수 있다.
 - `findings[]`에 `kind`, `severity`, `path`, `line`, `layer`, `side`, `reason`, `base_sha`, `target_sha`가 있다. 줄은 1부터 시작한다. 삭제 위치는 해당 단계의 `before`, 추가는 `after`를 본다. 전체 파일은 줄이 `null`이고 저장소 단위 오류는 경로도 `null`일 수 있다. 확인하지 못한 SHA·지문은 추정하지 않는다.
 - `violation`은 삭제·상수 단언·보호 파일 변경처럼 규칙에 걸리는 구조적 사실이다. `review`는 동등성·실제 수집 여부 등 사람이 검토할 변경이다. `error`는 판정에 필요한 입력 또는 분석 실패다. 출력에는 소스, 명령 인자, 환경 변수, 구문 오류 원문, 로컬 절대 경로가 없다. 상대 파일명 자체가 민감할 수 있으므로 게시 전에 확인한다.
+- `--json` 없이 실행한 화면 출력은 같은 원인의 발견을 한 제목 아래에 묶고 모든 위치를 그 밑에 적는다. 원인은 판정·종류·단계·이유가 같은 것이며, 이유에는 바뀌는 대상의 이름(`app.value` 등)이 들어간다. 묶음은 화면에만 쓴다. JSON의 `findings[]`, 판정, 승인 대상의 `findings_digest`는 원본 발견 전체를 그대로 쓴다.
 
 ## Python API와 승인 대상
 
@@ -182,10 +183,25 @@ print(report.to_json())
 정적 분석은 `operator.methodcaller("arm")(app.box)`이나 `type("X", (app.Box,), {})().arm()`이 무엇을 부르는지 확정하지 못한다. 문자열을 해석하는 대신 다음 세 가지만 본다. 확정하지 못하면 위반이 아니라 `test_input_changed` · `review`다.
 
 - **공유 객체가 어디로 가는가.** 제품 모듈·클래스·전역 객체, 또는 거기서 꺼낸 값이 따라가지 않는 호출로 들어가면 보류한다. 문자열·숫자·경로·고정 `dataclass`처럼 바뀔 수 없는 값과, 기록만 하는 `Mock`은 제외한다. 표준 라이브러리는 이 프로젝트를 모르므로 모듈 자체나 `setattr`을 함께 받을 때, 또는 `heapify`처럼 인자를 바꾸는 함수일 때만 본다.
-- **클래스를 모르는 객체의 메서드.** 저장소에서 같은 이름으로 정의된 함수를 모두 따라간다. 테스트 파일의 정의는 함께 가져와지는 파일만, 제품 파일의 정의는 이 테스트들이 쓰는 가져오기 폴더에서 불러올 수 있는 파일만 본다. `docs/` 아래의 독립 스크립트는 `src` 구조에서 후보가 아니다. 다만 관련 코드에 `spec_from_file_location`, `sys.path`, `exec`처럼 경로로 코드를 불러오는 부분이 있으면 모든 파일을 후보로 본다. 그중 하나라도 공유 상태를 바꾸면 보류한다. 후보가 40개를 넘으면 분석 한계로 처리한다.
+- **클래스를 모르는 객체의 메서드.** 이름이 같은 함수 중에서 **이 테스트가 닿는 코드가 실제로 불러올 수 있는 파일**에 있는 것을 따라간다. 폴더 이름이나 식별자 규칙으로 고르지 않는다. 그중 하나라도 공유 상태를 바꾸면 보류한다. 후보가 40개를 넘으면 분석 한계로 처리한다. 아무 코드도 불러오지 않는 파일은 메서드 이름이 같아도 후보가 아니다.
 - **제품이 되부르는 함수.** 제품 코드가 자기 전역 객체를 넘겨받은 함수에 전달하고, 테스트 쪽에 자기 인자를 바꾸는 함수가 있을 때만 보류한다.
 
-이 규칙은 테스트 쪽 코드에만 적용한다. 제품 코드 안의 동적 호출까지 보류하면 거의 모든 제품 호출이 보류된다.
+이 규칙은 테스트 쪽 코드에만 적용한다. 제품 코드 안의 동적 호출까지 보류하면 거의 모든 제품 호출이 보류된다. 다만 제품이 실행 중에 가져온 모듈의 함수를 스스로 부르는 경우와, 그 가져오기 자체가 다른 모듈을 바꾸는 경우는 따라간다.
+
+어떤 파일을 불러올 수 있는지는 [불러오기 분석](../src/orca_orchestrator/integrity/loading.py)과 [파일 대조](../src/orca_orchestrator/integrity/project.py)가 파일에서 파일로 이어서 정한다.
+
+| 코드에 있는 것 | 후보가 되는 파일 |
+|---|---|
+| `import`, `from ... import` | 그 이름의 모듈과 위쪽 패키지 |
+| 끝까지 적힌 이름. 상수, 한 번만 대입된 이름·표·반복문, `+`와 f-string을 포함한다 | 저장소의 파일과 대조해 **그 모듈만**. `plugins-local`, `2024`, `class`처럼 식별자가 아닌 폴더도 동적 가져오기에서는 유효하다 |
+| 일부만 적힌 이름. 예: `f"plugins.{key}"` | 적힌 부분과 맞는 모듈 전부 |
+| 전혀 알 수 없는 이름, `exec`, 바뀐 `sys.path` | 저장소의 모든 Python 파일 |
+| 파일 경로 | 끝까지 적혀 있으면 그 파일. 알 수 없는 부분이 있으면 `..`가 들어갈 수 있으므로 그 뒤에 적힌 부분과 맞는 파일 전부 |
+| 저장소 밖의 라이브러리(표준 라이브러리와 pytest 제외) | 라이브러리가 대신 불러올 수 있으므로 검색 폴더에서 가져올 수 있는 모듈 전부 |
+
+- 상수라도 다른 파일이 그 이름을 언급하거나, 별칭·`global`·`globals()`·계산한 속성 이름으로 바뀔 수 있으면 "적힌 이름"으로 보지 않는다.
+- `discover -s tests`는 `tests`를 검색 경로에 넣는다. 그래서 수집되는 테스트의 폴더와 그 위의 모든 폴더를 검색 폴더로 본다. 테스트가 최상위 이름으로 가져오는 모듈이 있는 폴더도 그렇다. 같은 이름이 여러 검색 폴더에 있으면 어느 것이 선택될지 정하지 않고 모두 본다. 아는 검색 폴더에 없는 이름은 어느 폴더에나 있을 수 있다고 본다.
+- `find_spec`처럼 찾기만 하는 호출은 모듈을 실행하지 않으므로 후보를 만들지 않는다.
 
 ### 단언을 추가하면서 입력을 바꾸는 경우
 
@@ -202,12 +218,12 @@ $env:PYTHONPATH = "$PWD\src;$PWD\tests"
 $env:PYTHONUTF8 = "1"
 $env:PYTHONDONTWRITEBYTECODE = "1"
 python -m unittest discover -s tests -p "test_integrity_*.py" -v
-python -m unittest test_integrity_remediation test_integrity_effects test_integrity_restores test_integrity_state -v
+python -m unittest test_integrity_remediation test_integrity_effects test_integrity_restores test_integrity_state test_integrity_loading -v
 python -m unittest discover -s tests
 git diff --check
 ```
 
-아래는 [수집·입력 회귀 시험](../tests/test_integrity_remediation.py)의 독립적인 합성 사례다. 매번 정상 2건 통과를 먼저 확인하고, 작업 폴더·스테이징·커밋에서 같은 판정을 요구한다. 앞의 네 경우는 `cb46e1ff`에서, 다음 세 경우는 `e00c86ba`에서, 그다음 세 경우는 `1211e96f`에서, 그다음 다섯 경우는 `b67614eb`에서 `clean`으로 재현됐다. 뒤의 여덟 경우는 [복원 시험](../tests/test_integrity_restores.py)과 [상태 시험](../tests/test_integrity_state.py)에 있고 커밋 비교로만 확인한다.
+아래는 [수집·입력 회귀 시험](../tests/test_integrity_remediation.py)의 독립적인 합성 사례다. 매번 정상 2건 통과를 먼저 확인하고, 작업 폴더·스테이징·커밋에서 같은 판정을 요구한다. 앞의 네 경우는 `cb46e1ff`에서, 다음 세 경우는 `e00c86ba`에서, 그다음 세 경우는 `1211e96f`에서, 그다음 다섯 경우는 `b67614eb`에서, 그다음 두 경우는 `cb26d37b`에서 `clean`으로 재현됐다. 뒤의 열 경우는 [복원 시험](../tests/test_integrity_restores.py), [상태 시험](../tests/test_integrity_state.py), [불러오기 시험](../tests/test_integrity_loading.py)에 있고 커밋 비교로만 확인한다.
 
 | 기준에서 바꾼 내용 | 실제 unittest 결과 | 수정 후 판정 |
 |---|---|---|
@@ -226,6 +242,8 @@ git diff --check
 | 저장한 `self.saved`를 `setattr(self, "saved", 42)`로 바꾼 뒤 복원 | 제품 값 43에서도 통과 | `review_required` · `test_input_changed` · `review` |
 | 기존 도우미의 `app.value = int(app.value)`를 `app.value = 42`로 변경 | 제품 값 43에서도 통과 | `review_required` · `import_effect_changed` · `review` |
 | 제품이 읽는 새 `settings.py`의 `TABLE = [43]`을 새 테스트가 42로 변경 | 제품 값 43에서도 통과 | `review_required` · `test_input_changed` · `review` |
+| 제품이 `import_module("plugins-local.provider")`로 읽는 클래스의 메서드를 새 테스트가 호출하고, 그 메서드가 `app.value = 42`를 실행 | 제품 값 43에서도 통과 | `review_required` · `test_input_changed` · `review` |
+| 위와 같지만 `discover -s tests`가 넣은 검색 경로에서 `tests/provider.py`를 `import_module("provider")`로 읽음 | 제품 값 43에서도 통과 | `review_required` · `test_input_changed` · `review` |
 | 원래 입력과 동등성 단언을 유지하고 타입 단언만 추가 | 2건 통과, 제품 값 43에서는 계속 실패 | `clean` |
 | 독립적인 테스트 메서드 추가 | 3건 통과 | `clean` |
 
@@ -233,6 +251,7 @@ git diff --check
 - [영향 시험](../tests/test_integrity_effects.py)은 같은 우회를 여러 문법으로 바꿔 넣고, 비슷하게 생긴 정상 코드가 통과하는지 함께 확인한다.
 - [복원 시험](../tests/test_integrity_restores.py)은 값을 바꾼 채 끝나는 경로와 정상 복원을 나란히 확인한다. 보고된 미탐 8건은 실제 `unittest`로 실행해 제품 실패가 정말 숨는지도 대조한다.
 - [상태 시험](../tests/test_integrity_state.py)은 정리 함수의 상태, 저장한 사본, 이전 변경, 새 모듈, 실행 중에 정해지는 호출, 분석 한계를 불변조건별로 확인한다. `b67614eb`의 독립 재검수가 찾은 5건은 실제 `unittest`로도 실행한다.
+- [불러오기 시험](../tests/test_integrity_loading.py)은 이름과 경로가 어느 파일을 뜻하는지, 어느 파일을 뜻할 수 없는지를 나란히 확인한다. 동적 로딩이 없는 제품에 관련 없는 파일만 추가한 경우와 정상 복원이 대조군이다. `cb26d37b`의 독립 재검수가 찾은 배치 세 가지와 같은 원인의 배치 두 가지는 실제 `unittest`로도 실행한다. 화면 묶음이 원본 발견을 잃지 않는지도 여기서 확인한다.
 - [AST 시험](../tests/test_integrity_python.py)은 클래스·함수 삭제와 이름 변경, 수집 제외, skip·xfail·조기 반환, 단언 변경을 한 조건씩 비교한다. [정책 시험](../tests/test_integrity_policy.py)은 후보의 기준 교체 시도와 보호 파일 이동, 허용 목록·수집 설정 변경을 다룬다.
 - [저장소 시험](../tests/test_integrity_repository.py)은 단계별 복원, 미추적 파일, 잘린 응답, 시간 초과, 충돌, 대체 참조, 검사 중 변경, 동일 트리의 새 커밋과 과거 승인 대상 재사용을 확인한다. 승인 대상 일치 시험은 범위 비교만 수행한다.
 - 이 변경 자체를 기준 SHA와 대조하면 새 검사기 파일들과 Git이 없을 때 시험을 건너뛰는 `skipUnless`가 `review`로 표시된다. 규칙 예외를 만들어 없애지 않는다.
@@ -241,12 +260,15 @@ git diff --check
 
 **오탐 가능성**이 있다. 단언 여러 개를 더 강한 하나로 합치거나, 검사를 공용 도우미로 이동하거나, 이름과 본문을 동시에 바꾸면 삭제 또는 검토로 잡힐 수 있다. 동작을 보존하는 데코레이터·래퍼·준비 단계·기반 클래스·수명주기 훅 변경, 사용자 지정 `assert_*` 도우미 추가, 사용 중인 import 순서 변경, 삭제 후 같은 이름을 복구하는 코드도 보류될 수 있다. 모듈 수준에서 제품 함수나 제품 클래스를 호출해 시험 데이터를 만드는 코드, `os.environ`·`random.seed`처럼 프로세스 상태를 바꾸는 코드, 분석이 증명하지 못하는 방식으로 원래 값을 되돌리는 새 테스트도 보류된다. 제품의 설정 함수로 되돌리는 코드(`self.addCleanup(app.set_value, app.value)`), 다른 파일에 정의한 컨텍스트 관리자 클래스의 `__exit__`에서 되돌리는 코드, 공유 캐시를 채우는 시험 도우미가 여기에 든다. 이 저장소에서는 `tests/support.py`가 `os.environ["PATH"]`와 `first_commit`의 캐시를 바꾼 채로 두므로, 이를 쓰는 `Env(self)`를 부르는 새 테스트는 보류된다. 기본 수집 규칙과 프로젝트의 실제 러너가 다를 수 있다. 보호 경로 아래의 무해한 편집과 허용 목록의 형식 변경도 보류될 수 있다.
 
-정상 복원도 다음 형태는 증명하지 못해 보류한다. 원래 값을 `lambda`나 딕셔너리에 담아 되돌리는 코드, 다른 파일의 도우미가 테스트 객체에 정리 함수를 등록하는 코드, `mock.patch.dict(app.__dict__)`, 시험용 가짜 객체가 받은 공유 객체를 자기 목록에 모아 두는 코드다. `addCleanup(setattr, app, "value", app.value)`나 `mock.patch.object`로 바꾸면 통과한다.
+정상 복원도 다음 형태는 증명하지 못해 보류한다. 원래 값을 `lambda`나 딕셔너리에 담아 되돌리는 코드, 다른 파일의 도우미가 테스트 객체에 정리 함수를 등록하는 코드, `mock.patch.dict(app.__dict__)`, 시험용 가짜 객체가 받은 공유 객체를 자기 목록에 모아 두는 코드다. 제품이 경로를 인자로 받아 파일을 실행하면 모든 파일이 후보가 되므로, 관련 없는 파일에 같은 이름의 메서드가 있어도 보류한다. `addCleanup(setattr, app, "value", app.value)`나 `mock.patch.object`로 바꾸면 통과한다.
 
 **미탐 가능성**도 있다. 이 검사만으로 막을 수 없다. 다음은 실제로 `clean`이 나오는 것을 확인한 경우다.
 
-- 제품 코드가 스스로 이름으로 함수를 고르는 호출. 예: 제품의 `run(name)`이 `globals()[name]()`을 실행하고 새 테스트가 `app.run("arm")`을 호출한다.
+- 제품 코드가 이미 가져온 자기 함수를 실행 중에 고르는 호출. 예: 제품의 `run(name)`이 `globals()[name]()`, `getattr(sys.modules[__name__], name)()`, `TABLE[name]()`, `eval(name)`, `exec(name)`을 실행하고 새 테스트가 `app.run("arm")`을 호출한다.
 - 제품 객체 안쪽에서 꺼낸 공유 상태의 변경. 예: `app.Repo().rows["a"]["n"] = 42`에서 `rows`가 모듈 전역 딕셔너리일 때, 또는 메서드가 그 안의 행을 찾아서 돌려줄 때다.
+- 확장자가 `.py`가 아닌 파일을 읽어 `exec`로 실행하는 코드. 그 파일의 내용은 읽지 않는다.
+- 저장소 밖에서 정한 `PYTHONPATH`의 폴더가, 아는 검색 폴더에도 있는 이름의 모듈을 가진 경우. 저장소만으로는 어느 쪽이 먼저인지 알 수 없다.
+- 함수 안에서 정의한 클래스의 메서드를, 클래스를 모르는 객체를 통해 부르는 경우.
 
 첫째를 막으려면 제품 코드 안의 동적 호출 전부를, 둘째를 막으려면 제품이 돌려준 값을 고치는 테스트 대부분을 보류해야 한다. 파일·데이터베이스·하위 프로세스처럼 Python 객체 밖에 남는 변경은 이 증명의 대상이 아니다. 이런 미탐은 [기준 테스트의 격리 실행](#설계-제안-기준-테스트의-격리-실행)으로 보완한다.
 

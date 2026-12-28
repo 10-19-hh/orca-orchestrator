@@ -18,16 +18,21 @@ class _Parser(argparse.ArgumentParser):
 
 def summary(report: Report) -> str:
     lines = [
-        f"{report.verdict.value} · 변경 {len(report.changes)}건 · 발견 {len(report.findings)}건",
+        f"{report.verdict.value} · 변경 {len(report.changes)}건 · 발견 {len(report.findings)}건 · 원인 {len(report.groups)}묶음",
         f"기준 {report.base_sha or '-'}",
         f"대상 {report.target_sha or '-'} · {'인덱스·작업 폴더 포함' if report.include_worktree else '커밋만'}",
         f"입력 지문 {report.input_fingerprint or '-'}",
     ]
-    for item in report.findings:
-        path = json.dumps(item.path, ensure_ascii=False) if item.path else "-"
-        location = f"{path}:{item.line}" if item.line else path
+    for group in report.groups:
+        item = group[0]
+        places: dict[str, list[str]] = {}
+        for found in group:
+            path = json.dumps(found.path, ensure_ascii=False) if found.path else "-"
+            places.setdefault(path, []).extend([str(found.line)] if found.line else [])
+        shown = [f"{path}:{', '.join(at)}" if at else path for path, at in places.items()]
         lines.append(f"[{item.severity.value}] {item.kind} · {item.layer.value}/{item.side} · "
-                     f"{location} · {item.reason}")
+                     f"{shown[0] if len(group) == 1 else f'{len(group)}곳'} · {item.reason}")
+        lines += [f"    {place}" for place in shown] if len(group) > 1 else []
     if report.verdict == Verdict.REVIEW_REQUIRED:
         lines.append("별도 검토·승인 증거 필요 · 자동 승인 없음")
     elif report.verdict == Verdict.UNKNOWN:

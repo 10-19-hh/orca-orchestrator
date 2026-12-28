@@ -101,6 +101,14 @@ class Report:
         return Verdict.REVIEW_REQUIRED if self.findings else Verdict.CLEAN
 
     @property
+    def groups(self) -> tuple[tuple[Finding, ...], ...]:
+        """The same findings by cause, for display. Nothing is left out, and the verdict and digest do not use it."""
+        found: dict[tuple, list[Finding]] = {}
+        for item in self.findings:
+            found.setdefault((item.severity, item.kind, item.layer, item.side, item.reason), []).append(item)
+        return tuple(tuple(items) for items in found.values())
+
+    @property
     def blocks_completion(self) -> bool:
         return self.verdict != Verdict.CLEAN
 

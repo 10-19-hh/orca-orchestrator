@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import ast
-import warnings
+import posixpath
+import re
+import sys
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from functools import lru_cache
 
@@ -14,52 +17,23 @@ from .discovery import (
     imported_paths,
     unpack_targets,
 )
+from .loading import ANYTHING, MODULE, PACKAGE, PATH, Call, Target, loads, parse, place
 from .repository import Tree
 from .restores import FUNCTIONS, pairs
 
-_ROOTS = {"src", "test", "tests", "lib"}
+_IMPORTS = re.compile(rb"^[ \t]*(?:from[ \t]+(\w+)|import[ \t]+([^\r\n#;]+))", re.MULTILINE)
 _CONSTANT = (ast.Constant, ast.JoinedStr, ast.UnaryOp, ast.BinOp, ast.Compare)
 _CONTAINER = (ast.Dict, ast.List, ast.Set, ast.Tuple)
 _IMMUTABLE = {"datetime", "decimal", "fractions", "pathlib", "re", "uuid", "zoneinfo"}  # modules of value types
+_ABSOLUTE = re.compile(r"/|[A-Za-z]:")
+_RUNNERS = {"pytest", "_pytest"}  # they load the tests, which are known
 _MAX_STEPS = 12  # aliases and re-exports followed for one name
-# Code with one of these can run a file that is not in an import folder.
-_BY_PATH = frozenset({"spec_from_file_location", "spec_from_loader", "SourceFileLoader", "SourcelessFileLoader", "FileFinder",
-                      "exec", "eval", "run_path", "run_module", "addsitedir", "meta_path", "path_hooks", "load_source",
-                      "zipimporter", "__path__"})
-
-
-@lru_cache(maxsize=1024)
-def _parse(data: bytes) -> ast.Module | None:
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            return ast.parse(data.decode("utf-8-sig"), filename="<verification-input>")
-    except (SyntaxError, ValueError, RecursionError, OverflowError, MemoryError):
-        return None
-
-
-@lru_cache(maxsize=4096)
-def _imports(data: bytes) -> tuple[str, ...]:
-    """Everything that any code in this source imports, as written."""
-    module = _parse(data)
-    return tuple(dict.fromkeys(path for stmt in (ast.walk(module) if module else ())
-                               if isinstance(stmt, (ast.Import, ast.ImportFrom)) for path in imported_paths(stmt)))
-
-
-@lru_cache(maxsize=4096)
-def loads_by_path(data: bytes) -> bool:
-    """Whether a file has code that can run a file from any folder."""
-    return any(isinstance(n, ast.Attribute) and (n.attr in _BY_PATH or name(n) == "sys.path")
-               or isinstance(n, ast.Name) and n.id in _BY_PATH
-               or isinstance(n, ast.ImportFrom) and any(a.name in _BY_PATH or n.module == "sys" and a.name in {"path", "*"}
-                                                        for a in n.names)
-               for n in ast.walk(_parse(data) or ast.Module([], [])))
 
 
 @lru_cache(maxsize=4096)
 def _functions(data: bytes) -> tuple[tuple[str, str], ...]:
     """Name and path inside the module of each function and method."""
-    module, found = _parse(data), []
+    module, found = parse(data), []
     waiting: list[tuple[str, ast.stmt]] = [("", s) for s, _ in (executed_statements(module.body) if module else ())]
     while waiting:
         above, stmt = waiting.pop()
@@ -91,37 +65,132 @@ class Item:
 
 
 class Project:
-    def __init__(self, tree: Tree) -> None:
+    def __init__(self, tree: Tree, tests: Iterable[str] = ()) -> None:
+        """tests are the files that a test run imports by itself."""
         self._tree = tree
+        self._tests = list(tests)
         self._files: dict[str, str] = {}
         self._names: dict[str, str] = {}
-        for path in sorted((p for p in tree if p.endswith(".py")), key=lambda p: (p.count("/"), p)):
+        self._same: dict[str, dict[str, str]] = {}  # for each import path: search folder -> file
+        # A test run can put the folder of a test, or any folder above it, on the search path.
+        self._starts = {"", *("/".join(p.split("/")[:n]) for p in self._tests for n in range(1, p.count("/") + 1))}
+        self._folders: set[str] | None = None
+        self._on_path: set[str] | None = None
+        roots, below = self._bare(), []
+        for path in sorted((p for p in tree if p.endswith(".py")), key=lambda p: (
+                p.removesuffix("/__init__.py").count("/"), not p.endswith("/__init__.py"), p)):
             parts = path[:-3].split("/")
             if parts[-1] == "__init__":
                 parts.pop()
+            package = False
             for skip in range(len(parts)):
-                # A folder is left out of the import path when it is a search root or not a package.
-                if skip and parts[skip - 1] not in _ROOTS and "/".join((*parts[:skip], "__init__.py")) in tree:
-                    break
-                self._files.setdefault(".".join(parts[skip:]), path)
-                self._names[path] = ".".join(parts[skip:])
+                # A folder is left out of the import path when it is a search folder or not a package.
+                above = "/".join(parts[:skip])
+                package = above not in roots and (package or bool(skip) and f"{above}/__init__.py" in tree)
+                key = ".".join(parts[skip:])
+                if not package and self._files.setdefault(key, path) == path:
+                    self._names[path] = key
+                if not package or above in self._starts:
+                    below += [(key, path)] if package else []
+                    if not any("." in p for p in parts[skip:]):
+                        self._same.setdefault(key, {}).setdefault(above, path)
+            if path not in self._names:  # a package with the same name hides it
+                self._names[path] = path.replace("/", ".")
+                self._files.setdefault(self._names[path], path)
+        for key, path in below:
+            self._files.setdefault(key, path)
+        for places in self._same.values():  # a name that several search folders have does not tell which file it is
+            for path in places.values() if len(places) > 1 else ():
+                self._names[path] = path.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
         self._tables: dict[str, dict[str, ast.stmt]] = {}
         self._loads: dict[str, list[tuple[int, str]]] = {}
         self._runs: dict[str, set[str]] = {}
         self._found: dict[str, Item | None] = {}
         self._taken: dict[str, dict[str, set[str]]] = {}
         self._named: dict[str, list[tuple[str, str]]] | None = None
+        self._options: dict[str, list[str]] = {}
+        self._sets: dict[str, tuple[str, ...]] = {}
+        self._marks: dict[tuple[str, ...], str] = {}
+        self._fits: dict[str, set[str]] = {}
+        self._edges: dict[str, tuple[set[str], ...]] = {}
+        self._kept: dict[tuple[str, str], bool] = {}
+
+    def _bare(self) -> set[str]:
+        """The packages that are search folders too: a test imports a module in it by its bare name, which no other place has."""
+        used = {n.split(b".")[0].split()[0].decode() for path in self._tests for first, more in _IMPORTS.findall(self._tree[path].data)
+                for n in ([first] if first else more.split(b",")) if n.split(b".")[0].split()} - sys.stdlib_module_names
+        places: dict[str, set[str]] = {key: set() for key in used}
+        for path in self._tree:
+            parts = path.removesuffix(".py").split("/") if path.endswith(".py") else []
+            for at, part in enumerate(parts):
+                if part in used:
+                    places[part].add("/".join(parts[:at]))
+        packages = {above for found in places.values() for above in found if f"{above}/__init__.py" in self._tree}
+        return {above for found in places.values() if found <= packages for above in found}
 
     # Names
 
     def source(self, file: str) -> ast.Module | None:
-        return _parse(self._tree[file].data)
+        return parse(self._tree[file].data)
 
     def files(self, path: str) -> list[str]:
-        """The files that an import of this path runs: the packages above it, and the module."""
-        file, _ = self._split(path)
-        parts = self._names[file].split(".") if file else []
-        return [f for n in range(1, len(parts) + 1) if (f := self._files.get(".".join(parts[:n])))]
+        """The files that an import of this path can run: the packages above it, and the module."""
+        parts = path.split(".")
+        found = next((f for n in range(len(parts), 0, -1) if (f := self._where(".".join(parts[:n])))), [])
+        return list(dict.fromkeys(f for file in found for f in self._run(file)))
+
+    def _run(self, file: str) -> list[str]:
+        parts = self.module_name(file).split(".")
+        return [*(f for n in range(1, len(parts)) if (f := self._files.get(".".join(parts[:n])))), file]
+
+    def _where(self, key: str) -> list[str]:
+        """The files that an import of this module can find. More than one when several search folders have it."""
+        found = self._same.get(key, {})
+        if len(found) < 2:
+            return [*found.values()] or [f for f in [self._files.get(key)] if f]
+        return [f for above, f in found.items() if above in self._search()] or [*found.values()]
+
+    def _search(self) -> set[str]:
+        """The folders that the imports of a test run start from."""
+        if self._folders is None:
+            self._folders = self._starts  # for the imports that are followed here
+            run = self.closure(self._tests)
+            self._runs.clear()
+            moves = any(loads(self._tree[f].data).moves for f in run)
+            self._folders = self._starts | {above for found in self._same.values() for above, f in found.items() if moves or f in run}
+        return self._folders
+
+    def options(self, path: str) -> list[str]:
+        """The places that a written path can mean, each with a name that only one file has."""
+        if path not in self._options:
+            self._options[path] = self._places(path)
+        return self._options[path]
+
+    def _places(self, path: str) -> list[str]:
+        mark, _, rest = path.partition(".")
+        if mark.startswith("*"):  # see several
+            first = rest.split(".")[0]
+            files = self._sets.get(mark, ())
+            if first == "*":  # something in it, by a name that is not known
+                return [f"{self._names[f]}.{key}" for f in files for key, stmt in self._table(f).items()
+                        if isinstance(stmt, (ast.ClassDef, *FUNCTIONS))]
+            return [f"{self._names[f]}.{rest}".rstrip(".") for f in files
+                    if not first or first in self._table(f) or f"{self._names[f]}.{first}" in self._files]
+        parts = path.split(".")
+        for size in range(len(parts), 0, -1):
+            if found := self._where(key := ".".join(parts[:size])):
+                return [path if self._files.get(key) == f else ".".join([self._names.get(f, key), *parts[size:]]) for f in found]
+        return [path]
+
+    def several(self, files: Iterable[str]) -> str:
+        """One path for a module that is one of these files. Empty for none of them."""
+        chosen = tuple(sorted(files))
+        if not chosen:
+            return ""
+        if chosen not in self._marks:
+            self._marks[chosen] = f"*{len(self._marks) + 1}"
+            self._sets[self._marks[chosen]] = chosen
+        return self._marks[chosen]
 
     def _table(self, file: str) -> dict[str, ast.stmt]:
         """The last definition of each module-level name."""
@@ -164,8 +233,12 @@ class Project:
     def find(self, path: str, steps: int = _MAX_STEPS) -> Item | None:
         if steps != _MAX_STEPS:
             return self._find(path, steps)
+        return next((f for p in self.options(path) if (f := self.exact(p))), None)
+
+    def exact(self, path: str) -> Item | None:
+        """The same for one of the options."""
         if path not in self._found:
-            self._found[path] = self._find(path, steps)
+            self._found[path] = self._find(path, _MAX_STEPS)
         return self._found[path]
 
     def is_property(self, path: str) -> bool:
@@ -295,7 +368,7 @@ class Project:
             above = self.path(stmt.value, file)
         return self.origin(".".join([above, *rest[1:]]), steps - 1) if above else ".".join([self._names[file], *rest])
 
-    def loads(self, file: str) -> list[tuple[int, str]]:
+    def imports(self, file: str) -> list[tuple[int, str]]:
         """What the import of a file imports, with the line."""
         if file not in self._loads:
             module = self.source(file)
@@ -308,7 +381,7 @@ class Project:
         """The names that any code in this file imports from each other file. "*" is the module itself."""
         if file not in self._taken:
             found: dict[str, set[str]] = {}
-            for path in _imports(self._tree[file].data):
+            for path in loads(self._tree[file].data).imports:
                 source, rest = self._split(self.absolute(path, file))
                 if source:
                     found.setdefault(source, set()).add(rest[0] if rest else "*")
@@ -332,7 +405,7 @@ class Project:
             if file not in seen:
                 seen.add(file)
                 if file not in self._runs:
-                    self._runs[file] = {f for _, path in self.loads(file) for f in self.files(path)}
+                    self._runs[file] = {f for _, path in self.imports(file) for f in self.files(path)}
                 waiting += self._runs[file] - seen
         return seen
 
@@ -341,7 +414,7 @@ class Project:
 
     def kind(self, path: str) -> str:
         """Empty when the path does not start in this tree. Unclear parts of the tree count as an object."""
-        if not self._split(path)[0]:
+        if not self._split(path)[0] and not (path.startswith("*") and self.options(path)):
             return ""
         found = self.find(path)
         return found.kind if found else "object"
@@ -352,13 +425,104 @@ class Project:
     def module_name(self, path: str) -> str:
         return self._names.get(path, "")
 
-    def root(self, path: str) -> str:
-        """The folder that an import of this file starts from."""
-        parts = path.removesuffix("/__init__.py").removesuffix(".py").split("/")
-        return "/".join(parts[:len(parts) - self.module_name(path).count(".") - 1])
+    # Run-time imports
 
-    def importable(self, path: str, roots: set[str]) -> bool:
-        """Whether code that imports from these folders can load the file. A folder needs no __init__.py for that."""
-        root = self.root(path)
-        return any(not (rest := root.removeprefix(r).strip("/")) or all(p.isidentifier() for p in rest.split("/"))
-                   for r in roots if not r or root == r or root.startswith(r + "/"))
+    def loaded(self, node: ast.expr, file: str) -> Call:
+        """What this call of a loader or sys.modules[...] gets, with the names of the file and its package filled in."""
+        return self._filled(loads(self._tree[file].data).places.get(place(node), Call()), file)
+
+    def _filled(self, call: Call, file: str) -> Call:
+        if not all(self._keeps(file, key) for key in call.constants):
+            return replace(call, targets=(ANYTHING,))
+        module = self.module_name(file)
+        package = module if file.endswith("/__init__.py") else module.rpartition(".")[0]
+        found = []
+        for target in call.targets:
+            first, *rest = [p if p is None else p.replace(PACKAGE, package).replace(MODULE, module) for p in target]
+            found.append((first if first is None else self.absolute(first, file), *rest))
+        return replace(call, targets=tuple(found))
+
+    def _keeps(self, file: str, key: str) -> bool:
+        """Whether a name of this module keeps the value in the source: no other file mentions it, and no code that can
+        get at the module writes to a name that it does not show."""
+        if (file, key) not in self._kept:
+            word = re.compile(rb"\b" + re.escape(key.encode()) + rb"\b")
+            self._kept[file, key] = not loads(self._tree[file].data).rewrites and not any(
+                word.search(f.data) or loads(f.data).rewrites and file in self.taken(path)
+                for path, f in self._tree.items() if path != file and path.endswith(".py"))
+        return self._kept[file, key]
+
+    def targets(self, parts: Target) -> set[str]:
+        """The files that a run-time import can run. Only a name that is written out names one module."""
+        if None not in parts and parts[0] != PATH:
+            return set(self.files("".join(p or "" for p in parts).replace(":", ".")))
+        pattern = "".join(".*" if p is None else re.escape(p) for p in parts)
+        if pattern not in self._fits:
+            if parts[0] == PATH:
+                self._fits[pattern] = self._placed(parts[1:])
+            else:
+                test = re.compile(pattern, re.DOTALL).fullmatch
+                found = [(above, f) for key, places in self._same.items() if test(key) for above, f in places.items()]
+                on_path = [f for above, f in found if above in self._search()]
+                self._fits[pattern] = {r for f in on_path or [f for _, f in found] for r in self._run(f)}
+        return self._fits[pattern]
+
+    def _placed(self, parts: Target) -> set[str]:
+        """The files that a path can mean. The folder that it starts from is not known, and case can make no difference.
+        A part that is not written out can have .. in it, so only what follows the last one counts."""
+        text = "".join("\0" if p is None else p for p in parts).replace("\\", "/").lower()
+        sources = {f: f"/{f}".lower() for f in self._tree if f.endswith(".py")}
+        if "\0" in text:
+            end = text.rpartition("\0")[2]
+            return {f for f, place in sources.items() if place.endswith(posixpath.normpath(end) if end else "")}
+        path = posixpath.normpath(text)
+        if _ABSOLUTE.match(path):
+            return {f for f, place in sources.items() if f"/{path}".endswith(place)}
+        while path.startswith("../"):
+            path = path[3:]
+        return {f for f, place in sources.items() if place.endswith(f"/{path}")}
+
+    def _spelled(self, text: str) -> list[str]:
+        """The files behind a text that is the import path of a module, or of something that a module defines."""
+        path = text.replace(":", ".")
+        parts = path.split(".")
+        for size in range(len(parts), 0, -1):
+            if found := self._where(".".join(parts[:size])):
+                return self.files(path) if size == len(parts) or any(parts[size] in self._table(f) for f in found) else []
+        return []
+
+    def _next(self, file: str) -> tuple[set[str], ...]:
+        """What code in this file loads: by an import, by a name that is written out, by any other name or path, by a
+        changed search path, and by a library outside the tree, which can import any module that a search folder has."""
+        if file not in self._edges:
+            found = loads(self._tree[file].data)
+            every = {f for f in self._tree if f.endswith(".py")}
+            exact = {f for text in found.texts for f in self._spelled(text)}
+            wide = set(every) if found.any_file else set()
+            for _, call in found.calls:
+                for parts in self._filled(call, file).targets if call.runs else ():
+                    (wide if None in parts else exact).update(self.targets(parts))
+            self._edges[file] = ({f for p in found.imports for f in self.files(self.absolute(p, file))}, exact, wide,
+                                 every if found.moves else set(),
+                                 self._importable() if any(self._outside(p) for p in found.imports) else set())
+        return self._edges[file]
+
+    def _outside(self, path: str) -> bool:
+        first = path.split(".")[0]
+        return bool(first) and first not in sys.stdlib_module_names and first not in _RUNNERS and not self.files(path)
+
+    def _importable(self) -> set[str]:
+        if self._on_path is None:
+            self._on_path = {f for places in self._same.values() for above, f in places.items() if above in self._search()}
+        return self._on_path
+
+    def reach(self, start: Iterable[str], kinds: Callable[[str], int]) -> set[str]:
+        """Every file that code in these files can load, now or later. kinds tells how many of these ways count for a file."""
+        waiting, seen = list(start), set()
+        while waiting:
+            file = waiting.pop()
+            if file not in seen:
+                seen.add(file)
+                for found in self._next(file)[:kinds(file)]:
+                    waiting += found - seen
+        return seen

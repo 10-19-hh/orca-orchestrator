@@ -17,6 +17,7 @@ from .effects import (
     ENDS,
     EVERYTHING,
     LIMIT,
+    MAX_NAMED,
     MUTATORS,
     UNKNOWN,
     UNRESOLVED,
@@ -24,7 +25,8 @@ from .effects import (
     Effect,
     Module,
 )
-from .project import Item, Project, loads_by_path
+from .loading import Target
+from .project import Item, Project
 from .repository import Tree
 from .restores import FUNCTIONS, ITEMS
 from .versions import Row, program, rows
@@ -72,7 +74,8 @@ def _roots(node: ast.AST | None) -> set[str]:
 
 class Files:
     def __init__(self, tree: Tree, first: Files | None = None) -> None:
-        self.project = Project(tree)
+        self._collected = [f for f in tree if _collected(f)]
+        self.project = Project(tree, self._collected)
         self._tree = tree
         self._first = first  # the version before the change
         self._modules: dict[str, Module | None] = {}
@@ -81,13 +84,15 @@ class Files:
         self._cut: set[ast.AST] = set()  # functions that were still running and that the current result lacks
         self._partial: dict[tuple, tuple[Outcome, set[ast.AST]]] = {}
         self._count = 0
-        self._imports: dict[tuple[str, str], set[str]] = {}
+        self._imports: dict[tuple[str | Target, str], set[str]] = {}
         self._run_by: dict[str, set[str]] = {}
         self._programs: dict[str, list[str]] = {}
         self._outside: dict[str, bool] = {}
         self._used: dict[tuple[str, frozenset[str]], set[str]] = {}
         self._settled: dict[str, bool] = {}
         self._loadable: dict[str, set[str]] = {}
+        self._late: dict[str, set[str]] = {}
+        self._run_loads: set[str] | None = None
         self._met: dict[str, set[str]] = {}
         self._alters: dict[str, set[str]] = {}
         self._writers: dict[ast.AST, bool] = {}
@@ -115,12 +120,26 @@ class Files:
             self._imports[path, user] = {slot for file in files for slot in self.changes(file, user)}
         return self._imports[path, user]
 
-    def loaded(self, file: str, old: str) -> dict[str, int]:
-        """The same for a file, with the line in it that causes each change. old is its path before a rename."""
-        own, here = self.project.module_name(file) + ".", self.outward(file)
-        found = {slot: line for line, path in self.project.loads(file) for slot in self.imported(path, file)
-                 if not slot.startswith(own)}
-        return {**found, **here} if here and not self.same(file, old) else found
+    def arriving(self, parts: Target, user: str) -> set[str]:
+        """The same for an import at run time that can load one of several files. A test run has the collected files already."""
+        first = self._first
+        if first is None:
+            return set()
+        if (parts, user) not in self._imports:
+            met = first.run_by("")
+            files = self.project.closure(sorted(self.project.targets(parts)))
+            self._imports[parts, user] = {slot for file in files if not (file in met and self.same(file, file))
+                                          for slot in self.changes(file, user)}
+        return self._imports[parts, user]
+
+    def loaded(self, file: str, old: str) -> dict[int, set[str]]:
+        """The same for a file: what each line of it changes. old is its path before a rename."""
+        own, found = self.project.module_name(file) + ".", {}
+        rows = [(line, slot) for line, path in self.project.imports(file) for slot in self.imported(path, file)
+                if not slot.startswith(own)]
+        for line, slot in rows + ([] if self.same(file, old) else self._outward(file)):
+            found.setdefault(line, set()).add(slot)
+        return found
 
     def used_from(self, file: str) -> set[str]:
         """Names that other test files take from this one. "*" stands for all of them."""
@@ -130,11 +149,11 @@ class Files:
                 found |= self.project.taken(other).get(file, set())
         return found
 
-    def changes(self, file: str, user: str) -> dict[str, int]:
+    def changes(self, file: str, user: str) -> set[str]:
         """What the statements of this file change in other modules, unless the tests already met that change."""
         first = self._first
         found = self.outward(file)
-        return {} if found and first is not None and file in first.run_by(user) and self.same(file, file) else found
+        return set() if found and first is not None and file in first.run_by(user) and self.same(file, file) else found
 
     def same(self, file: str, old: str) -> bool:
         """Whether both versions of a file do the same to other modules when they are imported."""
@@ -142,10 +161,14 @@ class Files:
         return first is not None and first.project.readable(old) and (
             first._tree[old].data == self._tree[file].data or first.program(old) == self.program(file))
 
-    def outward(self, file: str) -> dict[str, int]:
+    def outward(self, file: str) -> set[str]:
+        return {slot for _, slot in self._outward(file)}
+
+    def _outward(self, file: str) -> list[tuple[int, str]]:
+        """What the import of this file changes in other modules, with the line."""
         module, own = self.module(file), self.project.module_name(file) + "."
-        return {slot: entry.stmt.lineno for entry in (module.entries if module else ()) for effect in entry.effects
-                if (slot := self._slot(effect, own)) and not slot.startswith((own, CALLS_OUT))}
+        return [(entry.stmt.lineno, slot) for entry in (module.entries if module else ()) for effect in entry.effects
+                if (slot := self._slot(effect, own)) and not slot.startswith((own, CALLS_OUT))]
 
     def program(self, file: str) -> list[str]:
         """The code that decides what an import of this file does to other modules."""
@@ -161,7 +184,7 @@ class Files:
         """Files that the import of this file runs. A file can be run alone. For a file that does not exist
         in this version these are the files that a run of all tests imports before the first test."""
         if user not in self._run_by:
-            start = [user] if user in self._tree else [f for f in self._tree if _collected(f)]
+            start = [user] if user in self._tree else self._collected
             self._run_by[user] = self.project.closure(start)
         return self._run_by[user]
 
@@ -200,20 +223,33 @@ class Files:
         return test_side(file) or _collected(file)
 
     def named(self, key: str, file: str) -> list[str]:
-        """Definitions with this name that code in a file can meet. Objects of a test file only get to the files that
-        are imported in the same run, but the product can import any of its own modules later."""
-        met, near = self._meets(file), self._near(file)
-        return [path for path, source in self.project.named(key) if source in met or not self.tests(source) and source in near]
+        """Definitions with this name that code in a file of the tests can meet: those in every file that it can load, and
+        those of the product that any other test loads, because the objects of the product can keep them."""
+        near = self._reached(file)
+        return [path for path, source in self.project.named(key) if source in near]
 
-    def _near(self, file: str) -> set[str]:
-        """The files that code which this file meets can load, now or later."""
+    def late(self, key: str, file: str) -> list[str]:
+        """Definitions with this name that only a run-time import brings to code in a file of the product."""
+        return [path for path, source in self.project.named(key) if source in self._arrivals(file)]
+
+    def met(self, files: set[str], file: str) -> set[str]:
+        """Those of the files that a test run with this file can have loaded."""
+        return files & self._reached(file) if files else files
+
+    def _reached(self, file: str) -> set[str]:
         if file not in self._loadable:
-            met = self._meets(file)
-            roots = {self.project.root(f) for f in met}
-            every = {f for f in self._tree if f.endswith(".py")}
-            near = met | {f for f in every if not self.tests(f) and self.project.importable(f, roots)}
-            self._loadable[file] = every if any(loads_by_path(self._tree[f].data) for f in near) else near
+            if self._run_loads is None:
+                found = self.project.reach(self._collected, lambda f: 2 if self.tests(f) else 4)
+                self._run_loads = {f for f in found if not self.tests(f)}
+            self._loadable[file] = self.project.reach(self._meets(file), lambda f: 5) | self._run_loads
         return self._loadable[file]
+
+    def _arrivals(self, file: str) -> set[str]:
+        """The files that only a run-time import loads for the code that meets this file."""
+        if file not in self._late:
+            met = self._meets(file)
+            self._late[file] = self.project.reach(met, lambda f: 2 if self.tests(f) else 3) - self.project.reach(met, lambda f: 1)
+        return self._late[file]
 
     def _meets(self, file: str) -> set[str]:
         if file not in self._met:
@@ -226,7 +262,8 @@ class Files:
         called is the name of the method, or empty for a call of the thing itself."""
         if file not in self._alters:
             self._alters[file] = set()  # a cycle
-            self._alters[file] = {n for f in self._meets(file) if self.tests(f) for n in self._altering(f)}
+            given = {f for f in self._meets(file) if self.tests(f)} | self._arrivals(file)
+            self._alters[file] = {n for f in given for n in self._altering(f)}
         return bool(self._alters[file] if not called else self._alters[file] & {called, ""})
 
     def _altering(self, file: str) -> set[str]:
@@ -325,7 +362,21 @@ class Files:
     def call(self, path: str, receiver: Binding | None = None, given: tuple[Binding, ...] = (),
              named: tuple[tuple[str, Binding], ...] = (), *, managed: bool = False) -> Outcome:
         """receiver is the object of a method call that the path names by its class."""
-        item = self.project.find(path)
+        options = self.project.options(path)
+        if not options:
+            return _NOTHING
+        if len(options) > 1:
+            if len(options) > MAX_NAMED:
+                return Outcome(frozenset({(LIMIT, "")}))
+            found = [self._call(p, receiver, given, named, managed) for p in options]
+            same = {o.value for o in found}
+            return Outcome(frozenset().union(*(o.changes for o in found)), frozenset().union(*(o.inside for o in found)),
+                           same.pop() if len(same) == 1 else Binding("unknown", made=path))
+        return self._call(options[0], receiver, given, named, managed)
+
+    def _call(self, path: str, receiver: Binding | None, given: tuple[Binding, ...],
+              named: tuple[tuple[str, Binding], ...], managed: bool) -> Outcome:
+        item = self.project.exact(path)
         if item is None or not isinstance(item.node, (ast.ClassDef, *FUNCTIONS, ast.Lambda)):
             return _NOTHING
         key = item, receiver, given, named, managed
