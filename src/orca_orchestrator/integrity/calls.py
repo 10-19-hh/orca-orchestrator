@@ -134,7 +134,8 @@ class Files:
 
     def loaded(self, file: str, old: str) -> dict[int, set[str]]:
         """The same for a file: what each line of it changes. old is its path before a rename."""
-        own, found = self.project.module_name(file) + ".", {}
+        own = self.project.module_name(file) + "."
+        found: dict[int, set[str]] = {}
         rows = [(line, slot) for line, path in self.project.imports(file) for slot in self.imported(path, file)
                 if not slot.startswith(own)]
         for line, slot in rows + ([] if self.same(file, old) else self._outward(file)):
@@ -240,6 +241,8 @@ class Files:
         if file not in self._loadable:
             if self._run_loads is None:
                 found = self.project.reach(self._collected, lambda f: 2 if self.tests(f) else 4)
+                if any(self.tests(f) and self.project.opens(f) for f in found):
+                    found |= self.project.importable()
                 self._run_loads = {f for f in found if not self.tests(f)}
             self._loadable[file] = self.project.reach(self._meets(file), lambda f: 5) | self._run_loads
         return self._loadable[file]

@@ -28,7 +28,16 @@ from .discovery import (
     pattern_names,
     unpack_targets,
 )
-from .loading import ANYTHING, BY_NAME, BY_PATH, IMPORTS, PATH, REGISTRY, loader
+from .loading import (
+    ANYTHING,
+    BY_NAME,
+    BY_PATH,
+    IMPORTS,
+    PATH,
+    REGISTRY,
+    canonical,
+    loader,
+)
 from .restores import FUNCTIONS, ITEMS, RETURNED, STOPALL, UNKNOWN_SLOT, Proof, Unproven
 from .versions import defines
 
@@ -935,6 +944,11 @@ class Module:
     def _absolute(self, path: str) -> str:
         return self.files.project.absolute(path, self.file)
 
+    def _loader(self, path: str) -> str:
+        """The usual path of a loader that has another name here, or the same path."""
+        found = path if loader(path) or path in BY_NAME else canonical(self.files.project.alias(self._absolute(path)))
+        return found if loader(found) or found in BY_NAME else path
+
     def _elsewhere(self, node: ast.AST, changes: Iterable[tuple[str, str]]) -> Iterator[Effect]:
         """Changes made by code in another file."""
         for slot, when in self._handed(node, sorted(changes)):
@@ -1022,9 +1036,9 @@ class Module:
 
     def _product(self, node: ast.Call, found: Binding, env: Env, followed: Outcome | None) -> Iterator[Effect]:
         """What a function in another file of the compared tree changes."""
-        if found.path in BY_NAME or found.path in BY_PATH:
+        if self._loader(found.path) in {*BY_NAME, *BY_PATH}:
             call = self.files.project.loaded(node, self.file)
-            for parts in call.targets if call.runs else ():
+            for parts in (*call.targets, *call.also) if call.runs else ():
                 changes = self.files.arriving(parts, self.file) if None in parts or parts[0] == PATH else self.files.imported(
                     "".join(p or "" for p in parts).replace(":", "."), self.file)
                 yield from self._elsewhere(node, ((s, "") for s in changes))
@@ -1723,7 +1737,7 @@ class Module:
             return self._holding("value" if found.kind in {"data", "container"} else "unknown", None,
                                  [node.func.value if isinstance(node.func, ast.Attribute) else node.func,
                                   *node.args, *(k.value for k in node.keywords)], env)
-        path, args = found.path, node.args
+        path, args = self._loader(found.path), node.args
         first = args[0] if args else None
         if path in PATCHES:
             if isinstance(first, ast.Constant) and isinstance(first.value, str):
@@ -1797,7 +1811,8 @@ class Module:
         project = self.files.project
         if path not in IMPORTS | {"runpy.run_module", "runpy.run_path", "imp.load_source", "pkgutil.resolve_name", "pydoc.locate"}:
             return ""
-        targets = project.loaded(node, self.file).targets
+        call = project.loaded(node, self.file)
+        targets = (*call.targets, *call.also) if path.startswith("runpy.") else call.targets
         parts = targets[0]
         if len(targets) > 1 or None in parts or parts[0] == PATH:
             if path in {"pkgutil.resolve_name", "pydoc.locate"}:

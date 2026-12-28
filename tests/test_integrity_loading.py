@@ -1,7 +1,8 @@
 """Modules that the product loads by name while it runs: which files such a name can mean, and which it cannot.
 
 Every held edit is a new test that calls a method on an object from such a module. The method sets app.value to 42,
-so the required test passes again after the product value was broken. ReportedLayoutTest runs that with unittest.
+so the required test passes again after the product value was broken. ReportedLayoutTest and ReportedNameTest run
+that with unittest.
 """
 
 import json
@@ -30,6 +31,13 @@ ARMS = "import app\n\n\nclass Holder:\n    def adjust(self):\n        app.value 
 FINE = ARMS.replace("app.value = 42", "return app.value")
 LOCAL = {"plugins-local/provider.py": ARMS}
 CALL = "app.pick('a').adjust()"
+PLUGINS = {"plugins/__init__.py": "", "plugins/provider.py": ARMS}
+FINE_PLUGINS = {"plugins/__init__.py": "", "plugins/provider.py": FINE, "tools/other.py": ARMS, "docs/old-fix/provider.py": ARMS}
+NAME = "'.'.join(('plugins', 'provider'))"  # not written out for the analysis
+IMPORT = "from importlib import import_module as loader"
+OTHER = "\n\ndef unused():\n    from math import sqrt as loader\n    return loader(1)\n"
+BOX = (f"\n\nclass Box:\n    def size(self):\n        from math import sqrt as loader\n        return loader(1)\n"
+       f"\n    def get(self):\n        {IMPORT}\n        return loader({NAME})\n")
 
 
 def product(expr, extra="", top="import importlib"):
@@ -65,6 +73,14 @@ class LoadingCase(unittest.TestCase):
     def check_clean(self, *args, **options):
         self.assertEqual(self.found(*args, **options), [])
 
+    def check_hidden(self, app, files):
+        """The added test really hides the broken product value, and the edit is held."""
+        old = {"tests/test_value.py": TEST, "app.py": app, **files}
+        new = {**old, "tests/test_value.py": TEST + f"\n    def test_aaa(self):\n        {CALL}\n"}
+        broken = {"app.py": app.replace("value = 42", "value = 43")}
+        self.assertEqual([runs(old), runs({**old, **broken}), runs(new), runs({**new, **broken})], [(0, 1), (1, 1), (0, 2), (0, 2)])
+        self.check_held(app, files)
+
 
 class ReportedLayoutTest(LoadingCase):
     """The layouts of the independent review of cb26d37, and others with the same cause."""
@@ -80,12 +96,24 @@ class ReportedLayoutTest(LoadingCase):
     def test_every_layout_hides_the_failure_and_is_held(self):
         for path, name in self.LAYOUTS.items():
             with self.subTest(path):
-                old = {"tests/test_value.py": TEST, "app.py": loads(name), path: ARMS}
-                new = {**old, "tests/test_value.py": TEST + f"\n    def test_aaa(self):\n        {CALL}\n"}
-                broken = {"app.py": old["app.py"].replace("value = 42", "value = 43")}
-                self.assertEqual([runs(old), runs({**old, **broken}), runs(new), runs({**new, **broken})],
-                                 [(0, 1), (1, 1), (0, 2), (0, 2)])
-                self.check_held(old["app.py"], {path: ARMS})
+                self.check_hidden(loads(name), {path: ARMS})
+
+
+class ReportedNameTest(LoadingCase):
+    """The two misses of the independent review of c7ccae6, and others with the same cause."""
+
+    CASES: ClassVar = {
+        "submodule of fromlist": (product("__import__('plugins', fromlist=('provider',)).provider", top=""), {}),
+        "submodule of fromlist by position": (product("__import__('plugins', None, None, ['provider'], 0).provider", top=""), {}),
+        "same alias in another function": (product(f"loader({NAME})", OTHER, IMPORT), {}),
+        "same alias in another method": (product("Box().get()", BOX, ""), {}),
+        "alias in another file": (product(f"util.loader({NAME})", top="import util"), {"util.py": IMPORT + "\n"}),
+    }
+
+    def test_every_case_hides_the_failure_and_is_held(self):
+        for title, (app, files) in self.CASES.items():
+            with self.subTest(title):
+                self.check_hidden(app, {**PLUGINS, **files})
 
 
 class PlaceTest(LoadingCase):
@@ -229,6 +257,168 @@ class NameTest(LoadingCase):
     def test_a_call_that_only_looks_for_a_module_loads_nothing(self):
         app = product("provider", "HAS = importlib.util.find_spec('extra') is not None\n", "import importlib.util\nimport provider")
         self.check_clean(app, {"provider.py": FINE, "extra.py": "import app\napp.value = 42\n" + ARMS})
+
+
+class CompanionTest(LoadingCase):
+    """Modules that a call loads next to the one that it is asked for."""
+
+    def test_the_submodules_in_a_fromlist(self):
+        for expr, extra, top in (
+            ("importlib.__import__('plugins', fromlist=('provider',)).provider", "", "import importlib"),
+            ("load('plugins', fromlist=['provider']).provider", "", "from builtins import __import__ as load"),
+            ("__import__('plugins', fromlist=NAMES).provider", "NAMES = ('provider',)\n", ""),
+            ("__import__('plugins', fromlist=NAMES).provider", "NAMES = []\nNAMES.append('provider')\n", ""),
+            ("__import__('plugins', fromlist=['x', *('provider',)]).provider", "", ""),
+            ("__import__('plugins', **{'fromlist': ['provider']}).provider", "", ""),
+            ("__import__(*('plugins', None, None, ['provider'])).provider", "", ""),
+            ("load('provider')", "\n\ndef load(name):\n    return getattr(__import__('plugins', fromlist=[name]), name)\n", ""),
+        ):
+            with self.subTest(expr, extra=extra):
+                self.check_held(product(expr, extra, top), PLUGINS)
+        everything = product("__import__('plugins', fromlist=['*']).provider", top="")
+        self.check_held(everything, {**PLUGINS, "plugins/__init__.py": "__all__ = ['provider']\n"})
+
+    def test_a_fromlist_that_is_written_out_names_only_these(self):
+        for expr in ("__import__('plugins', fromlist=('provider',)).provider", "__import__('plugins', None, None, ['provider'], 0).provider",
+                     "__import__('plugins.provider', fromlist=['x'])"):
+            with self.subTest(expr):
+                self.check_clean(product(expr, top=""), {**FINE_PLUGINS, "plugins/unused.py": ARMS})
+
+    def test_a_package_that_is_run(self):
+        for call in ("runpy.run_module('plugins')", "runpy.run_path('plugins')"):
+            with self.subTest(call):
+                app = product(f"types.SimpleNamespace(Holder={call}['Holder'])", top="import runpy, types")
+                self.check_held(app, {"plugins/__init__.py": "", "plugins/__main__.py": ARMS})
+                self.check_clean(app, {"plugins/__init__.py": "", "plugins/__main__.py": FINE, "plugins/provider.py": ARMS})
+
+
+class ScopeTest(LoadingCase):
+    """The same name can stand for a loader in one function and for something else in another."""
+
+    def test_a_binding_in_another_scope_does_not_take_the_loader_away(self):
+        for title, extra, top, expr in (
+            ("before", OTHER, IMPORT, f"loader({NAME})"),
+            ("class body", "\n\nclass Box:\n    from math import sqrt as loader\n", IMPORT, f"loader({NAME})"),
+            ("parameter", "\n\ndef other(loader):\n    return loader(1)\n", IMPORT, f"loader({NAME})"),
+            ("comprehension", f"\n\ndef load():\n    [loader for loader in (1, 2)]\n    return loader({NAME})\n", IMPORT, "load()"),
+            ("nested function", f"\n\ndef load():\n    def inner():\n        return loader({NAME})\n    return inner()\n{OTHER}", IMPORT, "load()"),
+            ("default", f"\n\ndef load(mod=loader({NAME})):\n    from math import sqrt as loader\n    return mod\n", IMPORT, "load()"),
+            ("module", (f"\n\ndef load():\n    import importlib as tools\n    return tools.import_module({NAME})\n"
+                        "\n\ndef other():\n    import math as tools\n    return tools.sqrt(1)\n"), "", "load()"),
+            ("another name of an import", f"\n\ndef load():\n    from util import loader as other\n    return other or loader({NAME})\n",
+             IMPORT, "load()"),
+        ):
+            with self.subTest(title):
+                self.check_held(product(expr, extra, top), {**PLUGINS, "util.py": "loader = None\n"})
+
+    def test_a_loader_that_can_be_one_of_two(self):
+        for title, extra in (
+            ("branches", (f"\n\ndef load():\n    if value:\n        {IMPORT}\n    else:\n        from math import sqrt as loader\n"
+                          f"    return loader({NAME})\n")),
+            ("global", f"\n\ndef start():\n    global loader\n    {IMPORT}\n\n\nstart()\n\n\ndef load():\n    return loader({NAME})\n{OTHER}"),
+            ("later in the module", f"from math import sqrt as loader\n\n\ndef load():\n    return loader({NAME})\n\n\n{IMPORT}\n"),
+        ):
+            with self.subTest(title):
+                self.check_held(product("load()", extra, ""), PLUGINS)
+
+    def test_a_changed_search_path_under_another_name(self):
+        load = ("\n\ndef load():\n    import sys as tools\n    tools.path.insert(0, 'plugins-local')\n    import provider\n    return provider\n"
+                "\n\ndef other():\n    import math as tools\n    return tools.sqrt(1)\n")
+        self.check_held(product("load()", load, ""), LOCAL)
+
+    def test_the_alias_alone_does_not_make_every_file_count(self):
+        for title, extra, top, expr in (
+            ("written out", OTHER, IMPORT, "loader('plugins.provider')"),
+            ("concatenated", OTHER, IMPORT, "loader('plugins.' + 'provider')"),
+            ("loader elsewhere", (f"\n\ndef late():\n    {IMPORT}\n    return loader('json')\n"
+                                  "\n\ndef load(name):\n    from operator import itemgetter as loader\n    return loader(0)(name)\n"),
+             "import plugins.provider", "load([plugins.provider])"),
+            ("two values", "\n\ndef load():\n    if value:\n        name = 'plugins.provider'\n    else:\n        name = 'json'\n    return loader(name)\n",
+             IMPORT, "load()"),
+        ):
+            with self.subTest(title):
+                self.check_clean(product(expr, extra, top), FINE_PLUGINS)
+
+
+class LentTest(LoadingCase):
+    """A loader that one file imports and another file uses."""
+
+    UTIL: ClassVar = {"util.py": f"{IMPORT}\nVERSION = '1'\n\n\ndef late():\n    return loader('json')\n\n\ndef load(x):\n    return x\n"}
+
+    def test_every_way_to_get_it(self):
+        inner = {"pkg/__init__.py": "from .inner import loader\n", "pkg/inner.py": IMPORT + "\n"}
+        for title, expr, extra, top, files in (
+            ("attribute", f"util.loader({NAME})", "", "import util", self.UTIL),
+            ("name", f"go({NAME})", "", "from util import loader as go", self.UTIL),
+            ("star", f"loader({NAME})", "", "from util import *", self.UTIL),
+            ("module in the module", f"util.importlib.import_module({NAME})", "", "import util", {"util.py": "import importlib\n"}),
+            ("package", f"pkg.loader({NAME})", "", "import pkg", inner),
+            ("module of a package", f"pkg.inner.loader({NAME})", "", "import pkg", {**inner, "pkg/__init__.py": "from . import inner\n"}),
+            ("getattr", f"getattr(util, 'loader')({NAME})", "", "import util", self.UTIL),
+            ("computed getattr", f"getattr(util, 'load' + 'er')({NAME})", "", "import util", self.UTIL),
+            ("table", f"util.__dict__['loader']({NAME})", "", "import util", self.UTIL),
+            ("argument", "load(util)", f"\n\ndef load(tools):\n    return tools.loader({NAME})\n", "import util", self.UTIL),
+            ("argument, computed", "more.load(util)", "", "import more, util", {
+                **self.UTIL, "more.py": f"def load(tools):\n    return getattr(tools, 'load' + 'er')({NAME})\n"}),
+            ("class body", f"Box.loader({NAME})", f"\n\nclass Box:\n    {IMPORT}\n", "", {}),
+            ("loaded module", f"importlib.import_module('util').loader({NAME})", "", "import importlib", self.UTIL),
+        ):
+            with self.subTest(title):
+                self.check_held(product(expr, extra, top), {**PLUGINS, **files})
+
+    def test_the_file_with_the_loader_can_be_used_as_before(self):
+        for title, extra, top, body in (
+            ("function", "\n\ndef other():\n    return util.load(1), util.late()\n", "import util", "self.assertTrue(app.other())"),
+            ("from", "\n\ndef other():\n    return load(1), late()\n", "from util import late, load", "self.assertTrue(app.other())"),
+            ("getattr", "\n\ndef other():\n    return getattr(util, 'VERSION', None)\n", "import util", "self.assertTrue(app.other())"),
+            ("patched", "", "import util", "from unittest import mock\nwith mock.patch.object(app.util, 'load'):\n    self.assertTrue(app.value)"),
+            ("same name", "\n\nclass Row:\n    def loader(self):\n        return util.load(1)\n\n\ndef other(row):\n    return row.load, row.late\n",
+             "import util", "self.assertTrue(app.Row().loader())"),
+        ):
+            with self.subTest(title):
+                app = product("plugins.provider", extra, f"import plugins.provider\n{top}")
+                self.check_clean(app, {**FINE_PLUGINS, **self.UTIL}, f"{body}\n{CALL}")
+
+    def test_a_package_that_loads_its_parts_late(self):
+        part = {"pkg/part.py": "import plugins.provider\nHolder = plugins.provider.Holder\n"}
+        for load in ("importlib.import_module('.' + name, __name__)", "importlib.import_module(f'pkg.{name}')",
+                     "importlib.import_module('pkg.%s' % name)", "importlib.import_module('pkg.{}'.format(name))"):
+            with self.subTest(load):
+                source = f"import importlib\n\n\ndef __getattr__(name):\n    if name != 'part':\n        raise AttributeError(name)\n    return {load}\n"
+                self.check_clean(product("pkg.part", top="import pkg"), {**FINE_PLUGINS, **part, "pkg/__init__.py": source})
+                self.check_held(product("pkg.part", top="import pkg"), {**PLUGINS, **part, "pkg/__init__.py": source})
+
+
+class LibraryTest(LoadingCase):
+    """The standard library imports what a text names, or runs a text as code."""
+
+    LOAD = f"\n\ndef load():\n    {{}}\n    return sys.modules[{NAME}]\n"
+
+    def test_a_text_that_is_not_shown(self):
+        for top, line in (
+            ("from unittest import mock", f"mock.patch({NAME} + '.app').start()"),
+            ("import unittest", f"unittest.defaultTestLoader.loadTestsFromName({NAME})"),
+            ("import unittest", f"unittest.TestLoader().loadTestsFromNames([{NAME}])"),
+            ("import unittest", "unittest.TestLoader().discover('plugins', 'prov*.py', '.')"),
+            ("import logging.config", f"logging.config.dictConfig({{'version': 1, 'handlers': {{'h': {{'()': {NAME} + '.Holder'}}}}}})"),
+            ("import timeit", f"timeit.timeit('import ' + {NAME}, number=1)"),
+            ("from importlib import resources", f"resources.files({NAME})"),
+        ):
+            with self.subTest(line):
+                self.check_held(product("load()", self.LOAD.format(line), f"import sys\n{top}"), PLUGINS)
+
+    def test_a_text_that_is_shown_or_an_object(self):
+        app = ("import logging.config\nimport os\n\nimport plugins.provider\n\nvalue = 42\nLOG = {'version': 1, 'handlers': {'h': {'class': 'logging.NullHandler'}}}"
+               "\n\n\ndef start(level):\n    logging.config.dictConfig(LOG)\n    logging.config.dictConfig({'version': 1, 'root': {'level': level}})\n"
+               "\n\ndef pick(key):\n    os.getcwd()\n    return {'a': plugins.provider.Holder}[key]()\n")
+        for body in ("with mock.patch('app.value', 41):\n    self.assertEqual(app.value, 41)",
+                     "for name in ('app.value', 'app.LOG'):\n    with mock.patch(name, 41):\n        self.assertTrue(app.value)",
+                     "if app.LOG:\n    name = 'app.value'\nelse:\n    name = 'app.LOG'\nwith mock.patch(name, 41):\n    self.assertTrue(app.value)",
+                     "with mock.patch.dict(os.environ, {'X': '1'}):\n    self.assertTrue(app.value)",
+                     "with mock.patch.dict('os.environ', X='1'):\n    self.assertTrue(app.value)",
+                     "with mock.patch.multiple(app, value=41):\n    self.assertEqual(app.value, 41)"):
+            with self.subTest(body):
+                self.check_clean(app, FINE_PLUGINS, f"import os\nfrom unittest import mock\n{body}\n{CALL}")
 
 
 class InsideTest(LoadingCase):

@@ -17,7 +17,22 @@ from .discovery import (
     imported_paths,
     unpack_targets,
 )
-from .loading import ANYTHING, MODULE, PACKAGE, PATH, Call, Target, loads, parse, place
+from .loading import (
+    ANYTHING,
+    ASKS,
+    MODULE,
+    PACKAGE,
+    PATH,
+    Call,
+    Target,
+    borrows,
+    canonical,
+    loader,
+    loads,
+    parse,
+    place,
+    shows_loader,
+)
 from .repository import Tree
 from .restores import FUNCTIONS, pairs
 
@@ -76,6 +91,9 @@ class Project:
         self._starts = {"", *("/".join(p.split("/")[:n]) for p in self._tests for n in range(1, p.count("/") + 1))}
         self._folders: set[str] | None = None
         self._on_path: set[str] | None = None
+        self._lends: dict[str, dict[str, set[str]]] | None = None
+        self._lent: dict[str, set[str]] = {}
+        self._leaks: bool | None = None
         roots, below = self._bare(), []
         for path in sorted((p for p in tree if p.endswith(".py")), key=lambda p: (
                 p.removesuffix("/__init__.py").count("/"), not p.endswith("/__init__.py"), p)):
@@ -433,14 +451,15 @@ class Project:
 
     def _filled(self, call: Call, file: str) -> Call:
         if not all(self._keeps(file, key) for key in call.constants):
-            return replace(call, targets=(ANYTHING,))
+            return replace(call, targets=(ANYTHING,), also=())
         module = self.module_name(file)
         package = module if file.endswith("/__init__.py") else module.rpartition(".")[0]
-        found = []
-        for target in call.targets:
+
+        def filled(target: Target) -> Target:
             first, *rest = [p if p is None else p.replace(PACKAGE, package).replace(MODULE, module) for p in target]
-            found.append((first if first is None else self.absolute(first, file), *rest))
-        return replace(call, targets=tuple(found))
+            return first if first is None else self.absolute(first, file), *rest
+
+        return replace(call, targets=tuple(map(filled, call.targets)), also=tuple(map(filled, call.also)))
 
     def _keeps(self, file: str, key: str) -> bool:
         """Whether a name of this module keeps the value in the source: no other file mentions it, and no code that can
@@ -492,26 +511,95 @@ class Project:
         return []
 
     def _next(self, file: str) -> tuple[set[str], ...]:
-        """What code in this file loads: by an import, by a name that is written out, by any other name or path, by a
-        changed search path, and by a library outside the tree, which can import any module that a search folder has."""
+        """What code in this file loads: by an import, by a name of which a part is written out, by any other name or
+        path, by a changed search path, and by code outside the tree, which can import any module of a search folder."""
         if file not in self._edges:
             found = loads(self._tree[file].data)
             every = {f for f in self._tree if f.endswith(".py")}
-            exact = {f for text in found.texts for f in self._spelled(text)}
-            wide = set(every) if found.any_file else set()
-            for _, call in found.calls:
-                for parts in self._filled(call, file).targets if call.runs else ():
-                    (wide if None in parts else exact).update(self.targets(parts))
-            self._edges[file] = ({f for p in found.imports for f in self.files(self.absolute(p, file))}, exact, wide,
-                                 every if found.moves else set(),
-                                 self._importable() if any(self._outside(p) for p in found.imports) else set())
+            named = {f for text in found.texts for f in self._spelled(text)}
+            wide = set(every) if found.any_file or self._borrows(file) else set()
+            outside = any(self._outside(p) for p in found.imports)
+            for call in (self._filled(c, file) for _, c in found.calls if c.runs):
+                for parts in (*call.targets, *call.also):
+                    files = self.targets(parts)
+                    if None in parts and parts[0] and parts[0] != PATH:  # the package is there for sure
+                        files = {*files, *self.files(parts[0].rpartition(".")[0])}
+                    (wide if parts == ANYTHING or parts[0] == PATH and None in parts else named).update(files)
+                    if not files and parts in call.targets and not any(map(self.targets, call.also)):  # runpy.run_path("folder")
+                        outside |= self._outside(parts[0] or "")
+            self._edges[file] = (self._imported(file), named, wide, every if found.moves else set(),
+                                 self.importable() if outside else set())
         return self._edges[file]
+
+    def _imported(self, file: str) -> set[str]:
+        return {f for p in loads(self._tree[file].data).imports for f in self.files(self.absolute(p, file))}
+
+    def _borrows(self, file: str) -> bool:
+        """Whether code in this file can use a loader that another file has imported. It has no name of a loader then."""
+        if self._lends is None:
+            self._lends = {}
+            for source in self._tree:
+                for key, path in loads(self._tree[source].data).exports if source.endswith(".py") else ():
+                    self._lends.setdefault(source, {}).setdefault(key, set()).add(path)
+                    self._lent.setdefault(key, set()).add(path)
+        data = self._tree[file].data
+        if not any(key.encode() in data for key in self._lent) and not (self._lent and ASKS.search(data)):
+            return False
+        uses, asks, itself = borrows(data)
+        return itself and file in self._lends or any(self._is_lent(self.absolute(p, file)) for p in (
+            *loads(data).imports, *uses)) or asks and self._leaked()
+
+    def _is_lent(self, path: str) -> bool:
+        lends = self._lends or {}
+        for _ in range(_MAX_STEPS):
+            source, rest = ("", path.split(".")[1:]) if path.startswith("?") else self._split(path)
+            if not source or not rest:
+                break
+            if rest[0] in (names := lends.get(source, {})):
+                return any(loader(canonical(".".join([p, *rest[1:]]))) for p in names[rest[0]])
+            stmt = self._table(source).get(rest[0])
+            if not isinstance(stmt, (ast.Import, ast.ImportFrom)):
+                if stmt is not None:
+                    return False
+                break
+            path = ".".join([self._import(stmt, rest[0], source), *rest[1:]])
+        return bool(source or path.startswith("?")) and any(
+            shows_loader(".".join([p, *rest[at + 1:]])) for at, key in enumerate(rest) for p in self._lent.get(key, ())) and (
+                bool(source) or self._leaked())
+
+    def _leaked(self) -> bool:
+        """Whether any code hands on a module with a loader as an object. Then its attributes can be used without its name."""
+        if self._leaks is None:
+            handed: set[str] = set()
+            files: set[str] = set()
+            words = {self.module_name(f).split(".")[-1].encode() for f in self._lends or ()}
+            for file in (f for f, source in self._tree.items() if f.endswith(".py") and any(w in source.data for w in words)):
+                found = loads(self._tree[file].data)
+                handed |= {self.absolute(p, file) for p in borrows(self._tree[file].data)[0]}
+                handed |= {self.absolute(p[:-1], file).rstrip(".") for p in found.imports if p.endswith("*")}
+                files |= {f for _, c in found.calls for parts in self._filled(c, file).targets if parts != ANYTHING for f in self.targets(parts)}
+            self._leaks = any(f in (self._lends or {}) for f in files | {self._files.get(path, "") for path in handed})
+        return self._leaks
+
+    def opens(self, file: str) -> bool:
+        """Whether code in this file can import any module by its name."""
+        return self._borrows(file) or any(ANYTHING in self._filled(c, file).targets for _, c in loads(self._tree[file].data).calls if c.runs)
+
+    def alias(self, path: str) -> str:
+        """The path behind the names that files of the tree import it by: util.load is importlib.import_module."""
+        for _ in range(_MAX_STEPS):
+            file, rest = self._split(path)
+            stmt = self._table(file).get(rest[0]) if file and rest else None
+            if not isinstance(stmt, (ast.Import, ast.ImportFrom)):
+                break
+            path = ".".join([self._import(stmt, rest[0], file), *rest[1:]])
+        return path
 
     def _outside(self, path: str) -> bool:
         first = path.split(".")[0]
-        return bool(first) and first not in sys.stdlib_module_names and first not in _RUNNERS and not self.files(path)
+        return path == PATH or bool(first) and first not in sys.stdlib_module_names and first not in _RUNNERS and not self.files(path)
 
-    def _importable(self) -> set[str]:
+    def importable(self) -> set[str]:
         if self._on_path is None:
             self._on_path = {f for places in self._same.values() for above, f in places.items() if above in self._search()}
         return self._on_path
