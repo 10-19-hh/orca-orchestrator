@@ -47,7 +47,8 @@ from .verification import (
 HANDOFF_SCHEMA = "orca-orchestrator/handoff@1"
 SESSION_ID = f"s-{uuid.uuid4().hex[:8]}"  # this process
 EXECUTOR_LOCAL = "local-unittest"
-MAX_ATTEMPTS = 200  # oldest finished attempts are dropped beyond this
+EXECUTOR_WORKER = "orca-worker"  # "orca-worker:<agent>": the attempt is a Worker's
+MAX_ATTEMPTS = 200  # oldest finished attempts are dropped beyond this, except those _kept names
 
 
 def _now_iso(now: Callable[[], datetime]) -> str:
@@ -294,6 +295,17 @@ def last_attempts(attempts: tuple[Attempt, ...]) -> dict[str, Attempt]:
     return out
 
 
+def worker_sent(a: Attempt) -> bool:
+    """Whether a Worker got, or may have got, this attempt's task; not for a start known never to have reached Orca.
+
+    A running attempt without any run counts: the record of its start may be what could not be written.
+    """
+
+    if a.executor.split(":")[0] != EXECUTOR_WORKER:
+        return False
+    return any(r.end is not RunEnd.NOT_STARTED for r in a.runs) or (not a.runs and a.state is AttemptState.RUNNING)
+
+
 # --- executor status ---------------------------------------------------------------
 
 
@@ -343,6 +355,17 @@ def _unresolved(a: Attempt | None) -> bool:
     return a is not None and not a.resolved and a.state in (AttemptState.RUNNING, AttemptState.UNKNOWN)
 
 
+def _kept(docs: list[dict]) -> set[int]:
+    """Never dropped: each task's last Worker run and the last Worker attempt of all.
+
+    The loop's approvals name the run they were given for (loop.carryover), and local rechecks alone can
+    fill the file: an approved run that is gone would look like a record that lost something.
+    """
+
+    workers = [(i, a) for i, a in enumerate(map(parse_attempt, docs)) if a.executor.split(":")[0] == EXECUTOR_WORKER]
+    return {*{a.task: i for i, a in workers if worker_sent(a)}.values(), *(i for i, _ in workers[-1:])}
+
+
 def _update_file(results_path: Path, change: Callable[[list[dict]], None], lock_timeout: float) -> None:
     """Read-modify-replace the handoff file under its own lock. Never overwrites an unreadable file."""
 
@@ -358,7 +381,9 @@ def _update_file(results_path: Path, change: Callable[[list[dict]], None], lock_
             docs = data["attempts"]
         change(docs)
         while len(docs) > MAX_ATTEMPTS:
-            oldest = next((i for i, d in enumerate(docs) if d.get("state") == "ended" or d.get("resolved")), None)
+            kept = _kept(docs)
+            oldest = next((i for i, d in enumerate(docs)
+                           if i not in kept and (d.get("state") == "ended" or d.get("resolved"))), None)
             if oldest is None:
                 break
             docs.pop(oldest)

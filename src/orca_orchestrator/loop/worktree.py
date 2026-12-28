@@ -12,6 +12,9 @@ is read from that folder's own state, so nothing has to be cleaned up when a tas
 * its loop is between tasks (idle, stopped, done) and its store has no active run: the worktree is free;
 * anything else, including a state that cannot be read: refused, whatever the task.
 
+It also names the attempt of that send and its results file. The execution record next to the results
+(handoff@1) has the same attempt; when it does not, it has lost its latest entry (:func:`last_send`).
+
 ``holder.lock`` is held from that check until the answer to worker-start is stored, so a second
 process finds either the lock or a stored phase that says a task is under way.
 """
@@ -89,26 +92,47 @@ class Assignment:
     def __init__(self, folder: Path, home: Path):
         self.folder, self.home = folder, home
 
-    def record(self, task_id: str, attempt_id: str) -> None:
+    def record(self, task_id: str, attempt_id: str, results: Path) -> None:
         """Names this state folder as the one that sends now. Must be stored before anything is sent."""
 
         try:
             write_json(self.folder / HOLDER_FILE, {"schema": HOLDER_SCHEMA, "home": str(self.home.resolve()),
-                                                   "task": task_id, "attempt": attempt_id})
+                                                   "task": task_id, "attempt": attempt_id,
+                                                   "results": str(results.resolve())})
         except OSError as exc:
             raise WorktreeHeld(f"worktree 배정 기록을 저장하지 못해 보내지 않음 ({type(exc).__name__})") from None
 
 
-def _check(path: Path, home: Path) -> None:
+def _read(path: Path) -> dict | None:
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
-        if doc["schema"] != HOLDER_SCHEMA:
+        if doc["schema"] != HOLDER_SCHEMA or not isinstance(doc["home"], str):
             raise ValueError
-        other = Path(doc["home"])
+        return doc
     except FileNotFoundError:
-        return
+        return None
     except (OSError, ValueError, TypeError, KeyError):
         raise WorktreeHeld(f"worktree 배정 기록을 읽을 수 없어 보내지 않음 · {path}") from None
+
+
+def last_send(repo: Path) -> tuple[str, str] | None:
+    """(results file, attempt) of the last send recorded in this worktree; None without one, or without a results
+    file (written by an older version). Raises WorktreeHeld when the record cannot be read."""
+
+    path = holder_folder(repo) / HOLDER_FILE
+    doc = _read(path)
+    if doc is None or "results" not in doc:
+        return None
+    if not isinstance(doc["results"], str) or not isinstance(doc.get("attempt"), str):
+        raise WorktreeHeld(f"worktree 배정 기록을 읽을 수 없어 보내지 않음 · {path}")
+    return doc["results"], doc["attempt"]
+
+
+def _check(path: Path, home: Path) -> None:
+    doc = _read(path)
+    if doc is None:
+        return
+    other = Path(doc["home"])
     if _same_folder(other, home):
         return
     why = _unfinished(other)

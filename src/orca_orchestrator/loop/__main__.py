@@ -42,7 +42,7 @@ from ..tasks.flow import inspect
 from ..tasks.progress import TaskState
 from ..tasks.verification import SUPPORTED_CHECKS, VerificationSetupError
 from ..store import StoreError
-from . import cross_review, gate, scheduler, usage
+from . import carryover, cross_review, gate, scheduler, usage
 from .engine import Loop, LoopRefused, iso
 from .state import DEFAULT_CHECK_TIMEOUT_MINUTES, Phase, Session, StateError, default_home, select_backend, state_document
 
@@ -153,8 +153,7 @@ def visible_state(backend):
     st = backend.read()
     if cross_review.stale(st):
         if not st.candidate and st.last_approval:
-            st.task = st.last_approval["task"]
-            st.approved = [t for t in st.approved if t != st.task]
+            carryover.withdraw(st)
         st.phase, st.message = Phase.STALE, "검증·승인 대상이 변경됨 · 재검증과 재승인 필요"
     return st
 
@@ -194,6 +193,9 @@ def print_status(home: Path, *, portable: bool = False) -> int:
         print(f"  Dispatch {st.dispatch_id} · 보낸 시각 {st.dispatched_at} · HANDOFF {st.handoff_file}")
     if st.message:
         print(f"  {st.message}")
+    waiting = carryover.unapproved(st) if st.phase in (Phase.IDLE, Phase.STOPPED, Phase.DONE) else []
+    if waiting:
+        print("  승인하지 않은 작업: " + ", ".join(waiting))
     for e in st.events[-10:]:
         print(f"  {e['at']} [{e['kind']}] {e.get('task') or '-'}: {e['text'].splitlines()[0] if e['text'] else ''}")
     return EXIT_OK

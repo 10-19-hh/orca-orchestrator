@@ -43,6 +43,7 @@ from ..orca.workers import (
     worker_start_args,
 )
 from .handoff import (
+    EXECUTOR_WORKER,
     WORKER_RUN_PREFIX,
     Attempt,
     CheckRun,
@@ -60,7 +61,6 @@ from .handoff import (
 )
 from .verification import DEFAULT_LOCK_TIMEOUT_SECONDS
 
-EXECUTOR_WORKER = "orca-worker"
 WORKER_CHECK = "worker"  # the run's name in the attempt: one Worker Dispatch per attempt
 
 PHASE_TO_PROBE = {WorkerPhase.WORKING: ProbeState.RUNNING, WorkerPhase.FINISHING: ProbeState.FINISHING,
