@@ -104,6 +104,30 @@ class DiscoveryAndInputsTest(GitCase):
         self.check_blocked(report, "test_logic_changed", Severity.REVIEW)
         self.assertEqual(report.findings[0].layer, Layer.WORKTREE)
 
+    def check_hidden_failure(self, new, kind, count=2):
+        """The edited suite passes although the product value is wrong."""
+        self.write(REQUIRED, new)
+        self.write("app.py", "value = 43\n")
+        self.check_suite(count)
+        self.write("app.py", "value = 42\n")
+        self.check_suite(count)
+        self.check_layers(kind, Severity.REVIEW)
+
+    def test_run_replaced_by_assignment(self):
+        self.check_hidden_failure(SOURCE + "\nRequired.run = lambda self, result=None: result\n",
+                                  "import_effect_changed", 1)
+
+    def test_product_module_under_another_name(self):
+        self.check_hidden_failure(SOURCE + "\nimport app as product\nproduct.value = 42\n", "import_effect_changed")
+
+    def test_two_step_patch_in_a_class_body(self):
+        self.check_hidden_failure(
+            SOURCE + "\nfrom unittest import mock\n\nclass Config:\n    patcher = mock.patch.object(app, 'value', 42)\n"
+            "    patcher.start()\n", "import_effect_changed")
+
+    def test_new_test_that_runs_first(self):
+        self.check_hidden_failure(SOURCE + "\n    def test_app(self):\n        app.value = 42\n", "test_input_changed", 3)
+
     def test_staticmethod_on_class_removes_all_tests_across_layers(self):
         self.write(REQUIRED, SOURCE.replace("class Required", "@staticmethod\nclass Required"))
         self.check_suite(1)

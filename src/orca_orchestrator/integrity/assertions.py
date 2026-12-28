@@ -35,6 +35,8 @@ _IMPURE_CALLS = frozenset({
     "update", "pop", "popitem", "clear", "setdefault",
     "append", "extend", "insert", "remove", "sort", "reverse",
 })
+# Harmful even when only passed on, as in map(setattr, ...).
+IMPURE_NAMES = frozenset({"setattr", "delattr", "exec", "eval", "compile", "__import__", "globals", "locals", "vars"})
 
 
 def shape(node: ast.AST) -> str:
@@ -129,6 +131,14 @@ def _extra_check(node: object, changed_symbols: frozenset[str] = frozenset()) ->
     for child in ast.walk(check):
         if isinstance(child, (ast.NamedExpr, ast.Yield, ast.YieldFrom, ast.Await)):
             return False
+        if isinstance(child, (ast.Name, ast.Attribute, ast.Subscript)) and not isinstance(child.ctx, ast.Load):
+            if not isinstance(child, ast.Name):
+                return False  # [... for app.value in [42]]
+        elif isinstance(child, ast.Name) and child.id in IMPURE_NAMES:
+            return False
+        elif (isinstance(child, ast.Attribute) and child.attr in changed_symbols
+              and name(child.value) in ("self", "cls")):
+            return False  # a property or another descriptor runs without a call
         if isinstance(child, ast.Call) and child is not check:
             callee = name(child.func)
             if not callee:
@@ -136,6 +146,8 @@ def _extra_check(node: object, changed_symbols: frozenset[str] = frozenset()) ->
             root = callee.split(".", 1)[0]
             tail = callee.rsplit(".", 1)[-1]
             if tail in _IMPURE_CALLS:
+                return False
+            if any(isinstance(a, ast.Attribute) and a.attr in _IMPURE_CALLS for a in child.args):
                 return False
             if root in changed_symbols or callee in changed_symbols:
                 return False

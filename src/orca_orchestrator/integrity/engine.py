@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+from functools import partial
 from pathlib import Path
 
+from .calls import Files
 from .model import SCHEMA, Change, Findings, Layer, Policy, Report, Severity, digest
 from .policy import Rules, inspect_policy
 from .python_tests import inspect_python
@@ -17,8 +19,9 @@ def _inspect_layer(before: Tree, after: Tree, rules: Rules, out: Findings, layer
                    hints: dict[str, str] | None = None) -> list[Change]:
     out.layer = layer
     delta = changes(before, after, layer, hints)
+    files = Files.pair(before, after)
     for change in delta:
-        for analyze in (inspect_policy, inspect_python):
+        for analyze in (inspect_policy, partial(inspect_python, files=files)):
             try:
                 analyze(change, before, after, rules, out)
             except Incomplete as exc:
