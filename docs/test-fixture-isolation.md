@@ -2,9 +2,34 @@
 
 - **기준 브랜치 / SHA:** `origin/main` (`baf6232e7a02cb5088dece58e1d0406d527db0f7`)
 - **작업 브랜치:** `fix/test-fixture-isolation` (독립 worktree)
-- **비교 분석 도구:** PR #31 HEAD (`b67614ebe609c72e45ab310fae797e8991100fca`, 별도 읽기 전용 임시 경로에서 분석 전용으로만 실행; 제품 코드는 미변경)
+- **과거 비교 분석 도구:** PR #31 (`b67614ebe609c72e45ab310fae797e8991100fca`, 별도 읽기 전용 임시 경로에서 분석 전용으로만 실행; 제품 코드는 미변경)
 
 ---
+
+## R4 재검수 기준과 수정 범위
+
+검수 기준은 PR #33의 `ded466dac0a2a27312604087114d94a6e084d97a`다. 아래 1~6절은 이 기준본을 만들 때의 과거 분석과 측정 기록이다. 현재 동작과 판정은 이 절을 따른다.
+
+- [공용 헬퍼](../tests/support.py)는 import 시 캐시 폴더를 만들거나 삭제 대상으로 등록하지 않는다. 첫 캐시 사용 시 `mkdtemp`가 만든 고유 폴더만 등록한다. `ORCA_TEST_GIT_CACHE_DIR`은 기존 상위 디렉터리를 지정한다. 정상 인터프리터 종료 시 생성 PID와 폴더 식별자를 확인하고 정리한다. 강제 종료, `os._exit`, 시스템 장애나 파일 잠금에서는 잔존할 수 있다. 다음 프로세스가 기존 TEMP 폴더를 찾아 지우지 않는다.
+- 기본 인자, 키워드 전용 기본값, 불변 클로저와 초기 트리, `GIT_*`를 키에 반영한다. 저장소만 초기화하는 네 픽스처의 메서드는 클래스별로 구분한다. 다른 바인딩 인스턴스나 검증할 수 없는 캡처는 재사용을 생략한다. `extra_key`를 주면 호출자가 불투명한 상태와 외부 의존성까지 구별할 책임을 진다. 저장소 경로는 위치와 무관한 출력이라는 전제로 정규화한다.
+- 첫 사용자가 Git 경로를 추가하고 마지막 사용자가 그 항목만 제거한다. 잠금으로 사용자 수를 보호한다. 기존 구현에서는 A와 B 진입 후 A를 먼저 정리하면 다른 픽스처가 만든 환경변수도 사라졌다. 수정본은 LIFO와 교차 종료 모두 다른 키를 유지한다. 독립 캐시 범위는 스레드별로 관리하며 공유 시 `cache_dir`을 전달한다. PATH 자체는 프로세스 전역이므로 다른 코드가 같은 항목을 직접 교체하거나 환경 전체를 복원하는 경우까지 격리하지 않는다.
+- [전용 회귀 시험](../tests/test_fixture_isolation.py)의 13~15번이 기존 폴더 보존, 동일 입력 히트와 다른 태그 구분, 교차 종료를 검사한다. 원본 `orca_r4_review.py 33`은 기준본 3건 실패, 수정본 3건 통과였다.
+- Windows Python 3.11에서 전용 15건과 D6 1건이 170.907초에 모두 통과했다. Git 초기화 6회는 캐시 없이 2.934초, 예열 후 1.594초였다. 동일 입력의 웜 히트는 6회였다. 이 수치로 전체 스위트의 성능 변화율을 추정할 수는 없다.
+- #32의 자식 프로세스는 `Env(test, ...)` 팩토리가 반환한 실제 클래스 `LoopEnv`를 사용한다. #32 단독에서는 클래스가 `Env`다. #32 담당자의 미커밋 수정본과 조합해 JSON·SQLite 재시작 2건 및 다른 결과 파일 시나리오 2건이 통과했다. 해당 시험 파일은 #33에 포함하지 않는다.
+- D6의 `test_older_process_naming_a_member_id_is_not_a_child`에서 검수 환경은 `csrss.exe` 조회 중 `StopIteration`을 보고했다. 기존 main에서도 재현됐다. 이번 Windows 호스트에서 단독 실행은 통과했다. 시험 삭제나 skip 추가는 없었다.
+
+### FR-06 합성 표본
+
+각 엔진으로 수정본에 신규 unittest 메서드 하나를 추가한 변경을 분석했다. 숫자는 `test_input_changed` 건수다. 네 결과 모두 `review_required`이며 런타임 복원 시험과 별개다.
+
+| 엔진 | `env = Env(self)`만 실행 | 이어서 `env.start()` 호출 |
+|---|---:|---:|
+| `b67614eb` | 1 | 1 |
+| `cb26d37b` | 1 | 2 |
+
+이전 독립 검수의 생성과 시작을 모두 포함한 표본에서는 픽스처 변경 전부터 `ded466da`까지 `b67614eb`가 1→0건, `cb26d37b`가 2→1건이었다. 이번 수정본에서 정적 보류가 남으므로 과거 clean 판정을 적용할 수 없다. 88개 커밋과 전체 회귀는 이번에 다시 측정하지 않았다.
+
+## 과거 기록 · `baf6232` 대비 `ded466da`
 
 ## 1. 배경 및 요약
 
@@ -77,22 +102,22 @@ Windows 환경에서의 런타임 실측과 PR #31 정적 분석기 AST 추적�
 
 ### 3.2 주요 변경 사항
 
-1. **환경 변수 복원 보장 및 멱등성 ([tests/support.py](file:///C:/Users/lee/orca-test-fixture-isolation/tests/support.py)):**
+1. **환경 변수 복원 보장 및 멱등성 ([tests/support.py](../tests/support.py)):**
    - `prefer_direct_git(test)`가 `test.enterContext(mock.patch.dict(os.environ, _direct_git_env_updates()))`를 사용하도록 개선했다.
    - `PATH` 선두에 이미 `mingw64\bin`이 있으면 재추가하지 않아 동일 테스트 내 반복 픽스처 생성 시 `PATH` 문자열 비대화를 막고, 플랫폼 분기와 무관하게 `mock.patch.dict` 컨텍스트를 일관되게 진입하여 정적 분석 증명과 런타임 복원 동작을 일치시켰다.
    - `TestCase` 외부에서도 동일 수명 관리를 쓸 수 있도록 `direct_git_context()` 컨텍스트 매니저를 함께 제공한다.
 
-2. **임시 디렉터리 수명 및 Windows 읽기 전용 Git 객체 정리 ([tests/support.py](file:///C:/Users/lee/orca-test-fixture-isolation/tests/support.py), [tests/test_multi_check_d6.py](file:///C:/Users/lee/orca-test-fixture-isolation/tests/test_multi_check_d6.py)):**
+2. **임시 디렉터리 수명 및 Windows 읽기 전용 Git 객체 정리 ([tests/support.py](../tests/support.py), [tests/test_multi_check_d6.py](../tests/test_multi_check_d6.py)):**
    - `temp_dir(test, prefix=...)`와 `managed_temp_dir(prefix=...)`, `rmtree_force(path)`를 도입해 픽스처 초기화 직후 즉시 cleanup 스택에 등록되도록 표준화했다.
    - `test_multi_check_d6.Repo`의 `mkdtemp` + `shutil.rmtree(..., ignore_errors=True)`를 `temp_dir(test, prefix="orca-d6-")`로 교체하여 Windows 읽기 전용 Git 객체 누수를 근본적으로 차단했다.
 
-3. **Git 템플릿 캐시 소유권·완전 키·병렬 원자성 확립 ([tests/support.py](file:///C:/Users/lee/orca-test-fixture-isolation/tests/support.py)):**
+3. **Git 템플릿 캐시 소유권·완전 키·병렬 원자성 확립 ([tests/support.py](../tests/support.py)):**
    - 모듈 전역 가변 `_GIT_FOLDERS` dict를 제거하고, 프로세스별 격리 루트(`%TEMP%\orca-git-cache-<pid>`)를 첫 `first_commit` 호출 시에만 지연 생성하며 `_ProcessGitCacheOwner`(`weakref.finalize`)가 프로세스 종료 시 읽기 전용 파일까지 강제 정리하도록 소유권을 명확화했다.
    - 테스트/스위트 단위 독립 캐시 스코프를 위해 `isolated_git_cache()`, `clear_git_cache()`, `cached_git_templates()`, `current_git_cache_dir()`를 제공한다.
    - `_template_cache_key`가 ① 빌더 모듈·한정자(`__module__:__qualname__`), ② 재귀 바이트코드·상수 해시(`_hash_code`, 메모리 주소 비포함), ③ 정규화된 불변 클로저 캡처 값(`repo` 상대/조상 경로 정규화), ④ `GIT_*` 환경변수, ⑤ 초기 작업 트리의 모든 파일·심볼릭 링크·빈 디렉터리를 모두 포함하도록 강화했다.
    - 캐시 저장 시 스레드 고유 스테이징 폴더(`.stage-<pid>-<tid>-<uuid>`)에 복사한 뒤 `os.replace(stage, saved)`로 원자적 게시하고 경쟁 패배 시 스테이징 폴더를 정리하여 다중 스레드/프로세스 병렬 실행 안전성을 확보했다. 캐시 히트 시 `git update-index --refresh`가 실패하면 손상된 캐시와 `.git`을 삭제하고 즉시 `build()`로 자가 복구한다.
 
-4. **픽스처 팩토리와 데이터 클래스 분리 ([tests/test_loop.py](file:///C:/Users/lee/orca-test-fixture-isolation/tests/test_loop.py), [tests/test_loop_checks.py](file:///C:/Users/lee/orca-test-fixture-isolation/tests/test_loop_checks.py), [tests/test_review.py](file:///C:/Users/lee/orca-test-fixture-isolation/tests/test_review.py), [tests/test_multi_check_d6.py](file:///C:/Users/lee/orca-test-fixture-isolation/tests/test_multi_check_d6.py)):**
+4. **픽스처 팩토리와 데이터 클래스 분리 ([tests/test_loop.py](../tests/test_loop.py), [tests/test_loop_checks.py](../tests/test_loop_checks.py), [tests/test_review.py](../tests/test_review.py), [tests/test_multi_check_d6.py](../tests/test_multi_check_d6.py)):**
    - 기존 호출부 시그니처(`Env(self, ...)`, `ChecksEnv(self, ...)`, `Repo(self, ...)`)를 100% 호환 유지하면서 `prefer_direct_git(test)`와 `temp_dir(test)` 등록을 팩토리 함수에서 수행하고, 생성된 `root` 경로를 `LoopEnv` / `ChecksLoopEnv` / `ReviewRepo` / `MultiCheckRepo`에 주입하도록 분리했다. 이로써 `calls.py`의 `ClassDef` 암묵적 재평가 오탐과 파일 간 `super().__init__(test)` 전달에 따른 `<lifecycle>` 보류 판정을 동시에 해소했다.
    - `StartCliTest.run_start`의 `loop_cli.make_loop` 교체를 `mock.patch.object`로 감싸고 `os.chdir(env.repo)`를 `try ... finally: os.chdir(cwd)` 내부로 이동했다.
 
@@ -100,7 +125,7 @@ Windows 환경에서의 런타임 실측과 PR #31 정적 분석기 AST 추적�
 
 ## 4. 3단계 — 독립 검증 및 Windows 실행 시간 비교
 
-### 4.1 12개 독립 검증 시나리오 ([tests/test_fixture_isolation.py](file:///C:/Users/lee/orca-test-fixture-isolation/tests/test_fixture_isolation.py))
+### 4.1 12개 독립 검증 시나리오 ([tests/test_fixture_isolation.py](../tests/test_fixture_isolation.py))
 
 | 번호 | 시나리오 | 테스트 메서드 | 검증 내용 요약 | 결과 |
 |---:|---|---|---|---|
@@ -156,7 +181,7 @@ PR #31 HEAD(`b67614ebe609c72e45ab310fae797e8991100fca`)를 별도 임시 경로�
 | 기존 `tests/test_loop.py`에 신규 `Env(self)` 테스트 메서드 추가 | `review_required` / **1건** (`test_input_changed`) | **`clean` / 0건** | 기존 파일 내 회귀 테스트 증설 시 오탐 없음 |
 | 4대 픽스처(`Env`, `ChecksEnv`, `ReviewRepo`, `MultiCheckRepo`)를 모두 호출하는 신규 테스트 파일 추가 | `review_required` / **4건** (`test_input_changed` × 4) | **`clean` / 0건** | 모든 Git 픽스처 조합에서 `clean` 판정 |
 | 신규 독립 검증 스위트 `tests/test_fixture_isolation.py`(12개 시나리오) 추가 | — | **`clean` / 0건** | 신규 회귀 테스트 자체도 무결성 검사 `clean` 통과 |
-| 적대적 사례: `Env(self)` 호출 후 제품 모듈 속성(`gate.ALLOWLIST_FILE`) 미복원 변이 | `review_required` / **1건** (`test_input_changed`) | **`review_required` / 1건** (`test_input_changed`) | 실제 제품 상태 오염 탐지력 100% 유지 |
+| 적대적 사례: `Env(self)` 호출 후 제품 모듈 속성(`gate.ALLOWLIST_FILE`) 미복원 변이 | `review_required` / **1건** (`test_input_changed`) | **`review_required` / 1건** (`test_input_changed`) | 해당 표본에서 오염 탐지 유지 |
 
 ### 5.3 정적 분석으로 증명되지 않는 영역 및 결함 은폐 가능성 검토
 
@@ -164,9 +189,7 @@ PR #31 HEAD(`b67614ebe609c72e45ab310fae797e8991100fca`)를 별도 임시 경로�
    - `3c762c8e`(`tests/test_yard_app.py:251`)와 같이 동적으로 조회된 위젯/객체 그래프의 내부 속성(`yard.actor.x = ...`)을 직접 변경하는 코드는 정적 구문만으로 새로 생성된 로컬 객체인지 공유 싱글턴인지 확정할 수 없어 FR-06 엔진이 보수적으로 `review`를 유지한다.
    - 프로세스 작업 디렉터리 변경(`os.chdir`)은 Python 모듈 네임스페이스 슬롯을 직접 바꾸지 않으므로, 기존 테스트가 `os.getcwd`에 의존하지 않는 파일에서는 정적 분석만으로 미복원 `os.chdir`를 모두 잡아내지 못한다. 따라서 `StartCliTest.run_start` 및 `test_fixture_isolation.py`와 같이 런타임 `try ... finally` / `addCleanup(os.chdir, cwd)`와 독립 환경 비교 테스트로 교차 보장해야 한다.
 2. **실제 결함이 숨겨지는 사례 유무 검토 (분류 E):**
-   - `prefer_direct_git(test)`가 `test.enterContext(mock.patch.dict(os.environ, ...))`를 등록하므로, `Env(self)` 또는 `Repo(self)`를 호출한 테스트가 본문에서 다른 환경변수(`os.environ["FOO"] = "1"`)를 추가로 수정하더라도 테스트 종료 시 `mock.patch.dict`가 전체 `os.environ` 스냅샷을 되돌려 타 테스트로의 누수를 실제로 차단한다. 만약 Windows 조건문(`if os.name == "nt":`) 내부에서만 `patch.dict`를 진입했다면 정적 분석은 `clean`으로 통과시키면서 Linux/macOS 런타임에서는 환경변수가 누수되는 불일치가 생길 수 있었으나, 모든 플랫폼에서 일관되게 `mock.patch.dict(os.environ, ...)`를 진입하도록 설계하여 해당 사각지대를 제거했다.
-   - 제품 모듈 속성 변이, `sys.modules` 오염, 테스트 삭제/약화, `@skip` 추가 등에 대한 FR-06의 탐지력은 수정 전과 동일하게 작동함을 적대적 테스트(`7a`)로 검증했다.
-   - **LIFO 중첩 주의사항:** Python 표준 라이브러리의 `mock.patch.dict(os.environ, ...)`는 진입 시점의 전체 `os.environ` 사본을 퇴장 시점에 복원하므로, `unittest.TestCase` 메서드 안에서 `isolated_git_cache()`(또는 다른 `os.environ` 패치)와 `Env(self)`(`test.enterContext` 기반)를 함께 사용할 때는 수명이 역전되지 않도록 동일하게 `self.enterContext(isolated_git_cache())`로 등록하거나 `Env(self)` 생성 이후에 `with mock.patch.dict(os.environ, ...):` 블록을 열어야 한다.
+   - 기준본의 `mock.patch.dict`는 환경 전체를 복원해 다른 픽스처의 변경도 지웠다. R4에서 이 동작을 제거했다.
 
 ---
 
@@ -174,8 +197,7 @@ PR #31 HEAD(`b67614ebe609c72e45ab310fae797e8991100fca`)를 별도 임시 경로�
 
 전체 저장소 테스트 스위트(`python -m unittest discover -s tests`, 총 47개 `test_*.py` 모듈) 및 공용 픽스처 의존 25개 모듈을 회귀 검증했다.
 
-- **전체 저장소 회귀 (`unittest discover -s tests`):** `Ran 1110 tests in 1143.036s` — **전 항목 PASS (`OK (skipped=63)`, 실패·오류 0건)** (기존 실패 시험 삭제 0건, 신규 skip 추가 0건; 기존 건너뜀 63건 동일 유지)
-- **공용 픽스처 의존 25개 모듈 회귀:** `Ran 530 tests` — **전 항목 PASS (`OK (skipped=22)`, 실패·오류 0건)**
+- **전체 저장소 회귀 (`unittest discover -s tests`):** `Ran 1110 tests in 1143.036s` — **총 1,110건 중 통과 1,047건, 건너뜀 63건 (`OK (skipped=63)`, 실패·오류 0건)** (기존 실패 시험 삭제 0건, 신규 skip 추가 0건; 기존 건너뜀 63건 동일 유지)
+- **공용 픽스처 의존 25개 모듈 회귀:** `Ran 530 tests` — **총 530건 중 통과 508건, 건너뜀 22건 (`OK (skipped=22)`, 실패·오류 0건)**
 - **임시 디렉터리·캐시 잔존 점검:** 격리 `TMP`/`TEMP` 환경 실행 종료 후 `orca-d6-*`, `orca-git*`, `orca-loop-*`, `orca-checks-*`, `orca-review-*` 잔존 디렉터리 **0건** 확인.
 - **허용·금지 범위 검증:** `src/orca_orchestrator/`(`integrity/`, `loop/`, `store/` 등 실제 제품 코드), `tests/test_integrity_*.py`, `PRD.md`, `ROADMAP.md`, `DECISION_REGISTER.md` 변경 **0건**.
-

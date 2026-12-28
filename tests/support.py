@@ -1,20 +1,21 @@
 from __future__ import annotations
 
+import atexit
+import functools
 import hashlib
 import json
 import os
 import shutil
 import stat
+import sys
 import tempfile
 import threading
 import types
 import unittest
 import uuid
-import weakref
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Iterator, Sequence
-from unittest import mock
 
 from orca_orchestrator.orca.runner import CommandResult
 
@@ -70,69 +71,142 @@ def resolve_direct_git_dir() -> Path | None:
     return None
 
 
-def _direct_git_env_updates() -> dict[str, str]:
-    direct = resolve_direct_git_dir()
-    if direct is None:
-        return {}
-    current = os.environ.get("PATH", "")
-    first = current.split(os.pathsep, 1)[0] if current else ""
-    if first and os.path.normcase(os.path.normpath(first)) == os.path.normcase(os.path.normpath(str(direct))):
-        return {}
-    updated = f"{direct}{os.pathsep}{current}" if current else str(direct)
-    return {"PATH": updated}
+class _GitPath:
+    """All overlapping users share one prefix, regardless of cleanup order."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.users = 0
+        self.direct = None
+        self.had_path = False
+
+    @contextmanager
+    def acquire(self) -> Iterator[None]:
+        with self.lock:
+            if not self.users:
+                self.direct = resolve_direct_git_dir()
+                self.had_path = "PATH" in os.environ
+                before = os.environ.get("PATH")
+                if self.direct:
+                    os.environ["PATH"] = str(self.direct) + (os.pathsep + before if before else "")
+            self.users += 1
+        try:
+            yield
+        finally:
+            with self.lock:
+                self.users -= 1
+                if not self.users and self.direct:
+                    # Never restore an environment snapshot over another fixture's changes.
+                    parts = os.environ.get("PATH", "").split(os.pathsep)
+                    if str(self.direct) in parts:
+                        parts.remove(str(self.direct))
+                        if parts or self.had_path:
+                            os.environ["PATH"] = os.pathsep.join(parts)
+                        else:
+                            os.environ.pop("PATH", None)
+                    self.direct = None
 
 
-@contextmanager
-def direct_git_context() -> Iterator[None]:
-    """Context manager that prepends direct Git on Windows and guarantees os.environ restoration."""
-    with mock.patch.dict(os.environ, _direct_git_env_updates()):
-        yield
+_git_path = _GitPath()
+
+
+def direct_git_context():
+    return _git_path.acquire()
 
 
 def prefer_direct_git(test: unittest.TestCase) -> None:
-    """Avoid Git for Windows' extra launcher process in Git-heavy fixtures."""
-    # Windows resolves bare executable names using the parent's PATH.
-    test.enterContext(mock.patch.dict(os.environ, _direct_git_env_updates()))
+    test.enterContext(direct_git_context())
 
 
-class _ProcessGitCacheOwner:
-    """Owns the lazy per-process Git template cache directory and cleans it on interpreter exit."""
-
-    def __init__(self, root: Path) -> None:
-        self.root = root
-        self._finalizer = weakref.finalize(self, rmtree_force, root)
+def git_executable() -> str:
+    with _git_path.lock:
+        return str(_git_path.direct / "git.exe") if _git_path.direct else "git"
 
 
-_PROCESS_CACHE_ROOT = Path(tempfile.gettempdir()) / f"orca-git-cache-{os.getpid()}"
-_PROCESS_CACHE_OWNER = _ProcessGitCacheOwner(_PROCESS_CACHE_ROOT)
+def active_direct_git_lease_count() -> int:
+    with _git_path.lock:
+        return _git_path.users
 
 
-def current_git_cache_dir() -> Path:
-    """Return the active Git template cache root (created lazily on first commit)."""
-    configured = os.environ.get(GIT_CACHE_ENV)
-    return Path(configured) if configured else _PROCESS_CACHE_ROOT
+def is_direct_git_active() -> bool:
+    return active_direct_git_lease_count() > 0
+
+
+_cache_lock = threading.Lock()
+_scopes = threading.local()
+
+
+class _ProcessCache:
+    def __init__(self, pid: int, parent: str):
+        self.pid = pid
+        self.parent = parent
+        self.root: Path | None = None
+
+    def owned(self) -> bool:
+        return (self.pid == os.getpid() and self.root is not None and self.root.is_dir()
+                and os.path.samestat(self.identity, self.root.lstat()))
+
+    def cleanup(self) -> None:
+        if self.owned():
+            rmtree_force(self.root)
+
+    def get(self, create: bool) -> Path | None:
+        if self.root is not None and not self.owned():
+            raise RuntimeError("Git cache directory disappeared or was replaced")
+        if create and self.root is None:
+            root = Path(tempfile.mkdtemp(prefix=f"orca-git-cache-{self.pid}-", dir=self.parent))
+            self.identity = root.lstat()
+            self.root = root
+            atexit.register(self.cleanup)
+        return self.root
+
+
+@functools.cache
+def _cache_for(pid: int, parent: str) -> _ProcessCache:
+    return _ProcessCache(pid, parent)
+
+
+def _process_root(create: bool) -> Path | None:
+    parent = os.environ.get(GIT_CACHE_ENV) or tempfile.gettempdir()
+    with _cache_lock:
+        return _cache_for(os.getpid(), os.path.abspath(parent)).get(create)
+
+
+def current_git_cache_dir() -> Path | None:
+    scopes = getattr(_scopes, "roots", ())
+    return scopes[-1] if scopes else _process_root(False)
 
 
 def cached_git_templates(cache_dir: Path | None = None) -> tuple[Path, ...]:
     """Return materialized template directories inside the active cache root."""
     root = cache_dir if cache_dir is not None else current_git_cache_dir()
-    if not root.is_dir():
+    if root is None or not root.is_dir():
         return ()
     return tuple(sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".stage-")))
 
 
 def clear_git_cache(cache_dir: Path | None = None) -> None:
-    """Explicitly remove all cached Git template directories for the target cache scope."""
-    rmtree_force(cache_dir if cache_dir is not None else current_git_cache_dir())
+    """Clear only templates in a live, owned scope. Never remove a caller's directory."""
+    root = cache_dir if cache_dir is not None else current_git_cache_dir()
+    if root is None:
+        return
+    if root != _process_root(False) and root not in getattr(_scopes, "roots", ()):
+        raise ValueError("cannot clear an unowned cache")
+    for entry in cached_git_templates(root):
+        rmtree_force(entry)
 
 
 @contextmanager
 def isolated_git_cache() -> Iterator[Path]:
-    """Run inside a dedicated, isolated Git template cache directory deleted upon exit."""
-    with tempfile.TemporaryDirectory(prefix="orca-git-isolated-") as tmp:
-        root = Path(tmp)
-        with mock.patch.dict(os.environ, {GIT_CACHE_ENV: str(root)}):
+    """Thread-local by default. Pass cache_dir explicitly to share with worker threads."""
+    with managed_temp_dir(prefix="orca-git-isolated-") as root:
+        if not hasattr(_scopes, "roots"):
+            _scopes.roots = []
+        _scopes.roots.append(root)
+        try:
             yield root
+        finally:
+            _scopes.roots.remove(root)
 
 
 def _hash_code(code: types.CodeType) -> bytes:
@@ -146,58 +220,58 @@ def _hash_code(code: types.CodeType) -> bytes:
     return digest.digest()
 
 
-def _normalize_closure_value(value: object, repo: Path) -> str | None:
-    if value is None or isinstance(value, (bool, int, float, bytes)):
-        return f"{type(value).__name__}:{value!r}"
-    if isinstance(value, (str, Path)):
-        try:
-            as_path = Path(value)
-            if as_path == repo:
-                return "<REPO>"
-            if as_path.is_absolute():
-                try:
-                    return f"<REL:{as_path.relative_to(repo).as_posix()}>"
-                except ValueError:
-                    try:
-                        return f"<ANC:{repo.relative_to(as_path).as_posix()}>"
-                    except ValueError:
-                        return f"Path:{as_path.as_posix()}" if isinstance(value, Path) else f"str:{value!r}"
-        except OSError:
-            pass
-        return f"{type(value).__name__}:{value!r}"
-    if isinstance(value, (tuple, frozenset)):
-        parts = [_normalize_closure_value(v, repo) for v in value]
-        if any(p is None for p in parts):
+# These fixture methods use only the initial repository tree and fixed Git commands.
+# Other bound methods must supply their own state key or run uncached.
+_REPO_BUILDERS = {
+    ("test_loop", "LoopEnv", "_commit"),
+    ("test_loop_checks", "ChecksLoopEnv", "_commit"),
+    ("test_review", "ReviewRepo", "_commit_base"),
+    ("test_multi_check_d6", "MultiCheckRepo", "_commit_base"),
+}
+
+
+def _input(value: object, repo: Path) -> str:
+    if value is None or type(value) in (bool, int, float, bytes, str):
+        return repr(value)
+    if type(value) is type(repo) and str(value) == str(repo):
+        return "<repo>"
+    if type(value) is tuple:
+        return repr(tuple(_input(item, repo) for item in value))
+    raise ValueError("opaque builder input")
+
+
+def _builder_key(repo: Path, build: Callable[[], None], extra_key: str) -> bytes | None:
+    fn = build.__func__ if isinstance(build, types.MethodType) else build
+    if not isinstance(fn, types.FunctionType):
+        return repr(("explicit", extra_key)).encode() if extra_key else None
+    inputs = []
+    if fn is not build:
+        cls = type(build.__self__)
+        signature = (cls.__module__, cls.__name__, fn.__name__)
+        if not extra_key and (signature not in _REPO_BUILDERS
+                              or getattr(sys.modules.get(cls.__module__), cls.__name__, None) is not cls
+                              or getattr(cls, fn.__name__, None) is not fn):
             return None
-        ordered = sorted(parts) if isinstance(value, frozenset) else parts
-        return f"{type(value).__name__}:({','.join(p for p in ordered if p is not None)})"
-    return None
+        inputs.append(signature)
+    try:
+        inputs.append(_input(fn.__defaults__, repo))
+        for name, value in sorted((fn.__kwdefaults__ or {}).items()):
+            inputs.append((name, _input(value, repo)))
+        for cell in fn.__closure__ or ():
+            inputs.append(_input(cell.cell_contents, repo))
+    except ValueError:
+        if not extra_key:
+            return None
+        inputs.append("<explicit>")
+    return repr((fn.__module__, fn.__qualname__, _hash_code(fn.__code__), inputs, extra_key)).encode()
 
 
-def _template_cache_key(repo: Path, build: Callable[[], None], extra_key: str) -> str:
-    func = getattr(build, "__func__", build)
-    key = hashlib.sha256()
-    identity = f"{getattr(func, '__module__', '')}:{getattr(func, '__qualname__', repr(build))}"
-    key.update(identity.encode("utf-8"))
-    code = getattr(func, "__code__", None)
-    if code is not None:
-        key.update(b"|code:" + _hash_code(code))
-    closure = getattr(func, "__closure__", None)
-    freevars = getattr(code, "co_freevars", ()) if code is not None else ()
-    if closure:
-        for idx, cell in enumerate(closure):
-            var_name = freevars[idx] if idx < len(freevars) else f"#{idx}"
-            try:
-                cell_val = cell.cell_contents
-            except ValueError:
-                cell_val = "<EMPTY>"
-            norm = _normalize_closure_value(cell_val, repo)
-            if norm is not None:
-                key.update(f"|cell:{var_name}={norm}".encode("utf-8"))
-    for env_key in sorted(k for k in os.environ if k.startswith("GIT_")):
-        key.update(f"|env:{env_key}={os.environ[env_key]}".encode("utf-8"))
-    if extra_key:
-        key.update(f"|extra:{extra_key}".encode("utf-8"))
+def _template_cache_key(repo: Path, build: Callable[[], None], extra_key: str) -> str | None:
+    builder = _builder_key(repo, build, extra_key)
+    if builder is None:
+        return None
+    key = hashlib.sha256(builder)
+    key.update(repr(sorted((k, v) for k, v in os.environ.items() if k.startswith("GIT_"))).encode())
     if repo.exists():
         for path in sorted(p for p in repo.rglob("*") if ".git" not in p.relative_to(repo).parts):
             rel = path.relative_to(repo).as_posix().encode("utf-8")
@@ -228,10 +302,15 @@ def first_commit(
     """``build()`` makes the first commit of ``repo``; later fixtures with the same inputs copy its .git.
 
     Saves the Git processes of one set-up per test. The key covers the builder module/qualname/bytecode,
-    captured closure parameters, GIT_* environment variables, and every pre-commit entry in ``repo``.
+    defaults, closure parameters, GIT_* environment and pre-commit tree. Opaque inputs bypass
+    caching unless extra_key identifies them. Builders must key any other external dependencies.
     """
-    cache_root = cache_dir if cache_dir is not None else current_git_cache_dir()
     digest = _template_cache_key(repo, build, extra_key)
+    if digest is None:
+        build()
+        return
+    cache_root = cache_dir if cache_dir is not None else current_git_cache_dir() or _process_root(True)
+    assert cache_root is not None
     saved = cache_root / digest
     if (saved / "HEAD").is_file():
         shutil.copytree(saved, repo / ".git")
@@ -240,14 +319,22 @@ def first_commit(
             return
         except Exception:
             rmtree_force(repo / ".git")
+            if cache_root != _process_root(False) and cache_root not in getattr(_scopes, "roots", ()):
+                # Caller-supplied storage may predate this process.
+                build()
+                return
             rmtree_force(saved)
     build()
     cache_root.mkdir(parents=True, exist_ok=True)
     stage = cache_root / f".stage-{os.getpid()}-{threading.get_ident()}-{uuid.uuid4().hex}"
-    shutil.copytree(repo / ".git", stage, ignore=shutil.ignore_patterns("hooks", "*.lock"))
     try:
-        os.replace(stage, saved)
-    except OSError:
+        shutil.copytree(repo / ".git", stage, ignore=shutil.ignore_patterns("hooks", "*.lock"))
+        try:
+            os.replace(stage, saved)
+        except OSError:
+            if not (saved / "HEAD").is_file():
+                raise
+    finally:
         rmtree_force(stage)
 
 
