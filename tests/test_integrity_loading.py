@@ -73,14 +73,6 @@ class LoadingCase(unittest.TestCase):
     def check_clean(self, *args, **options):
         self.assertEqual(self.found(*args, **options), [])
 
-    def check_hidden(self, app, files):
-        """The added test really hides the broken product value, and the edit is held."""
-        old = {"tests/test_value.py": TEST, "app.py": app, **files}
-        new = {**old, "tests/test_value.py": TEST + f"\n    def test_aaa(self):\n        {CALL}\n"}
-        broken = {"app.py": app.replace("value = 42", "value = 43")}
-        self.assertEqual([runs(old), runs({**old, **broken}), runs(new), runs({**new, **broken})], [(0, 1), (1, 1), (0, 2), (0, 2)])
-        self.check_held(app, files)
-
 
 class ReportedLayoutTest(LoadingCase):
     """The layouts of the independent review of cb26d37, and others with the same cause."""
@@ -96,7 +88,12 @@ class ReportedLayoutTest(LoadingCase):
     def test_every_layout_hides_the_failure_and_is_held(self):
         for path, name in self.LAYOUTS.items():
             with self.subTest(path):
-                self.check_hidden(loads(name), {path: ARMS})
+                old = {"tests/test_value.py": TEST, "app.py": loads(name), path: ARMS}
+                new = {**old, "tests/test_value.py": TEST + f"\n    def test_aaa(self):\n        {CALL}\n"}
+                broken = {"app.py": old["app.py"].replace("value = 42", "value = 43")}
+                self.assertEqual([runs(old), runs({**old, **broken}), runs(new), runs({**new, **broken})],
+                                 [(0, 1), (1, 1), (0, 2), (0, 2)])
+                self.check_held(old["app.py"], {path: ARMS})
 
 
 class ReportedNameTest(LoadingCase):
@@ -111,9 +108,14 @@ class ReportedNameTest(LoadingCase):
     }
 
     def test_every_case_hides_the_failure_and_is_held(self):
-        for title, (app, files) in self.CASES.items():
+        for title, (app, more) in self.CASES.items():
             with self.subTest(title):
-                self.check_hidden(app, {**PLUGINS, **files})
+                old = {"tests/test_value.py": TEST, "app.py": app, **PLUGINS, **more}
+                new = {**old, "tests/test_value.py": TEST + f"\n    def test_aaa(self):\n        {CALL}\n"}
+                broken = {"app.py": app.replace("value = 42", "value = 43")}
+                self.assertEqual([runs(old), runs({**old, **broken}), runs(new), runs({**new, **broken})],
+                                 [(0, 1), (1, 1), (0, 2), (0, 2)])
+                self.check_held(app, {**PLUGINS, **more})
 
 
 class PlaceTest(LoadingCase):
