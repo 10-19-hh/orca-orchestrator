@@ -102,6 +102,7 @@ python -m orca_orchestrator.loop start --tasks C:\Users\lee\orca-loop\plan.json 
 
 1. 계획 순서에서 다음 작업을 고른다(선행 완료, 검증 미통과). 이전에 통과했지만 뒤의 커밋으로
    재확인이 필요해진 작업은 Worker 없이 로컬 검증만 다시 한다.
+   이 세션이 보냈지만 사람이 승인하지 않은 작업은 검증을 통과했어도 끝난 것으로 보지 않는다.
 2. 작업 계약으로 지시문을 만들어 `worker-start`로 보낸다. 지시문에는 요구사항·수락 기준·경로·보호 경로,
    금지 사항(push·merge·브랜치 변경·과금 설정), HANDOFF 파일 경로와 형식이 들어간다.
    보내기 **전에** 전송 의도를 상태 파일에 쓰고, 응답이 없거나 불분명하면 다시 보내지 않는다.
@@ -113,6 +114,8 @@ python -m orca_orchestrator.loop start --tasks C:\Users\lee\orca-loop\plan.json 
    검증 조건(`unit-tests`)을 실행하고 보호 경로 변경을 확인한다. HANDOFF의 자기 보고는 근거로 쓰지 않는다.
 5. 통과하면 `approval_pending`에서 멈추고 알린다. 실패하거나 Worker가 `blocked`로 멈추면 실패 요약을 붙여
    **보완 지시를 한 번** 보낸다. 두 번째 실패는 `blocked`로 멈춘다.
+   검증은 끝났지만 결과 저장이 거부된 경우는 실패로 세지 않으며 보완 지시도 보내지 않는다. 통과한 결과이고 검증 대상이
+   그대로면 로컬 검증만 한 번 더 실행한다. 다시 거부되거나, 대상이 바뀌었거나, 통과하지 않은 결과였으면 `blocked`에서 기다린다.
 
 ## 추가 검증 명령 쓰기 (`start --checks`, M2-2)
 
@@ -165,7 +168,7 @@ python -m orca_orchestrator.loop start --tasks C:\Users\lee\orca-loop\plan.json 
 | 단계 | 뜻 | 할 일 |
 |---|---|---|
 | `approval_pending` | 검증 통과 | 변경을 보고 `loop approve --note "..."` (승인 후 다음 작업을 이어서 실행, `--no-run`이면 기록만). `--providers` 세션은 `--models-checked "..."`도 필요 |
-| `blocked` | 두 번째 실패, `need-input`, HANDOFF 없음·형식 오류, 전송 조건 미충족 | 원인을 고친 뒤 `loop reset --note "..."` → `loop run` |
+| `blocked` | 두 번째 실패, `need-input`, HANDOFF 없음·형식 오류, 검증 결과 저장 거부, 전송 조건 미충족 | 원인을 고친 뒤 `loop reset --note "..."` → `loop run` |
 | `reconcile` | 구현 완료 후 로컬 검증 시간 초과, 메시지에 `retry-checks` 표시 | 아래 절차로 검증 프로세스 종료를 확인한 뒤 검증만 다시 실행 |
 | `reconcile` | 전송 응답 누락, Worker 종료 미확인 등 | Orca에서 실행을 대조하고 종료 확인 후에만 `loop reset --note "..."` 사용. 이후 `run`은 구현을 다시 보낼 수 있다 |
 | `stopped` | 세션 상한 도달 또는 `loop stop` | 새 세션은 `loop start` |
@@ -203,7 +206,10 @@ python -m orca_orchestrator.loop retry-checks --note "검증 PID와 자식 프�
 
 단일 Provider의 `approve`는 검증 때 저장한 `verified_target`과 현재 대상을 다시 대조한다.
 파일 내용이 같은 새 커밋도 다른 대상으로 본다. 이전 버전에서 이미 승인 대기 중이던 기록에 이 값이 없다면
-승인하지 않는다. 원본 기록을 보존하고 실행 ID와 작업 상태를 확인한다. `reset` 후에는 구현이 다시 전송될 수 있다.
+승인하지 않는다. 원본 기록을 보존하고 실행 ID와 작업 상태를 확인한다.
+
+`reset`은 승인이 아니다. 승인이 거부된 작업을 `reset`한 뒤 `run`하면 같은 작업의 구현 지시를 다시 보내고,
+승인하기 전에는 그 작업에 의존하는 작업을 보내지 않는다. 이 구분은 세션 안에서만 유지된다.
 
 ## 전송 조건 (감독 모드 게이트)
 

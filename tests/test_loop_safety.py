@@ -8,7 +8,7 @@ from orca_orchestrator.loop.state import Phase, read_state, save_state
 from orca_orchestrator.orca.workers import StartDisposition, parse_worker_start
 from orca_orchestrator.tasks import verification
 from orca_orchestrator.tasks.handoff import AttemptState, read_attempts
-from test_loop import CommandResult, CommandTimeout, Env, EXITED, git
+from test_loop import CommandResult, CommandTimeout, Env, EXITED, FAIL_STDERR, OK_STDERR, git
 from test_loop_checks import ChecksEnv
 from test_loop_cross_review import setup_review
 from test_loop_store import use_store
@@ -187,3 +187,187 @@ class VerificationTargetTest(unittest.TestCase):
 
         self.assertEqual(env.loop(verify_fn=race).retry_checks("tree stopped").phase, Phase.BLOCKED)
         self.assertEqual(env.agents, ["claude"])
+
+
+class RefusedSaveTest(unittest.TestCase):
+    """A check whose outcome could not be stored did not fail: no Worker is sent for it."""
+
+    @staticmethod
+    def file_that_comes_and_goes(env, times=99):
+        original, extra, saves = verification.save_result, env.repo / "notes.txt", []
+
+        def save(*args, **kwargs):
+            saves.append(1)
+            if len(saves) <= times:
+                extra.write_text("x", encoding="utf-8")
+            try:
+                return original(*args, **kwargs)
+            finally:
+                extra.unlink(missing_ok=True)
+
+        return patch.object(verification, "save_result", side_effect=save)
+
+    @staticmethod
+    def disk_error(env):
+        return patch.object(verification, "write_results", side_effect=PermissionError("held open"))
+
+    def assert_stopped(self, env, st, sent=1):
+        self.assertEqual(st.phase, Phase.BLOCKED, st.message)
+        self.assertIn("보완 지시를 보내지 않음", st.message)
+        self.assertEqual(len(env.worker.specs), sent)
+        self.assertEqual(env.loop().run(max_steps=20).phase, Phase.BLOCKED)  # nor after a restart
+        self.assertEqual(len(env.worker.specs), sent)
+        with self.assertRaises(LoopRefused):
+            env.loop().approve("no")
+
+    def refused_twice(self, refuse):
+        for store in (False, True):
+            env = Env(self, behaviours=[{}, {}])
+            if store:
+                use_store(env)
+            with self.subTest(store=store):
+                with refuse(env):
+                    st = env.start()
+                self.assert_stopped(env, st)
+                self.assertFalse(env.results.exists())
+                self.assertEqual(env.checks.calls, ["T-1"] * 2)  # one more local run, then the person
+
+    def test_target_not_clean_at_save(self):
+        self.refused_twice(self.file_that_comes_and_goes)
+
+    def test_result_file_cannot_be_written(self):
+        self.refused_twice(self.disk_error)
+
+    def test_one_refusal_of_a_pass_is_checked_again_without_a_worker(self):
+        env = Env(self, behaviours=[{}, {}])
+        use_store(env)
+        with self.file_that_comes_and_goes(env, times=1):
+            st = env.start()
+        self.assertEqual((st.phase, st.task, st.round), (Phase.APPROVAL_PENDING, "T-1", 1), st.message)
+        self.assertEqual((len(env.worker.specs), env.checks.calls), (1, ["T-1"] * 2))
+        self.assertEqual(env.loop().approve("ok").approved, ["T-1"])
+
+    def test_allowlisted_check(self):
+        env = ChecksEnv(self, behaviours=[{}, {}], task_checks=("lint",))
+        with self.disk_error(env):
+            st = env.start()
+        self.assert_stopped(env, st)
+
+    def test_failing_outcome_that_was_not_stored(self):
+        env = Env(self, behaviours=[{}, {}], outcomes=[(1, FAIL_STDERR), (0, OK_STDERR)])
+        with self.disk_error(env):
+            st = env.start()
+        self.assert_stopped(env, st)
+        self.assertEqual(env.checks.calls, ["T-1"])  # a later pass must not hide the failure
+
+    def test_retry_checks(self):
+        env = Env(self, behaviours=[{}, {}], outcomes=[CommandTimeout()])
+        use_store(env)
+        self.assertEqual(env.start().phase, Phase.RECONCILE)
+        with self.file_that_comes_and_goes(env):
+            st = env.loop().retry_checks("tree stopped")
+        self.assert_stopped(env, st)
+
+    def test_cross_review(self):
+        env = Env(self)
+        setup_review(env)
+        with self.file_that_comes_and_goes(env):
+            st = env.loop().run(max_steps=50)
+        self.assert_stopped(env, st)
+        self.assertEqual(env.agents, ["claude"])  # neither a second implementation nor a review
+
+    def test_cross_review_goes_on_after_one_refusal(self):
+        env = Env(self)
+        setup_review(env)
+        with self.file_that_comes_and_goes(env, times=1):
+            st = env.loop().run(max_steps=50)
+        self.assertEqual((st.phase, env.agents), (Phase.APPROVAL_PENDING, ["claude", "codex"]), st.message)
+
+
+class UnapprovedTaskTest(unittest.TestCase):
+    """Single provider: reset is not an approval, so the next task never overtakes the refused one."""
+
+    T1, T2 = "# 작업 T-1: 덧셈 구현", "# 작업 T-2: 곱셈 구현"
+
+    def sent(self, env):
+        return [spec.splitlines()[0] for spec in env.worker.specs]
+
+    @staticmethod
+    def empty_commit(env):
+        git(env.repo, "commit", "--allow-empty", "-qm", "moved")
+
+    @staticmethod
+    def code_commit(env):
+        (env.repo / "src" / "q.py").write_text("q = 1\n", encoding="utf-8")
+        git(env.repo, "add", "src")
+        git(env.repo, "commit", "-qm", "q")
+
+    @staticmethod
+    def no_target(env):
+        backend = env.loop().state_backend()
+        st = backend.read()
+        st.verified_target = None
+        backend.save(st, st.updated_at)
+
+    def refused_then_reset(self, change):
+        for store in (False, True):
+            env = Env(self, behaviours=[{}, {"commit": False}, {}])  # round two finds the work already done
+            if store:
+                use_store(env)
+            with self.subTest(store=store):
+                self.assertEqual(env.start().phase, Phase.APPROVAL_PENDING)
+                change(env)
+                with self.assertRaises(LoopRefused):
+                    env.loop().approve("no")
+                env.loop().reset("원인 확인")
+                st = env.loop().run(max_steps=60)
+                self.assertEqual((st.phase, st.task, st.approved), (Phase.APPROVAL_PENDING, "T-1", []), st.message)
+                self.assertEqual(self.sent(env), [self.T1, self.T1])
+                self.assertEqual(st.tasks_started, ["T-1"])  # not a second task for the session's cap
+                env.loop().approve("확인")  # the way out: only now does T-2 go
+                st = env.loop().run(max_steps=60)
+                self.assertEqual((st.phase, st.task, st.approved), (Phase.APPROVAL_PENDING, "T-2", ["T-1"]))
+                self.assertEqual(self.sent(env), [self.T1, self.T1, self.T2])
+
+    def test_reset_after_an_empty_commit(self):
+        self.refused_then_reset(self.empty_commit)
+
+    def test_reset_after_a_code_change(self):
+        self.refused_then_reset(self.code_commit)
+
+    def test_reset_of_a_record_without_a_target(self):
+        self.refused_then_reset(self.no_target)
+
+    def test_target_moved_after_the_result_was_stored(self):
+        env = Env(self, behaviours=[{}, {}, {}])
+
+        def race(*args, **kwargs):
+            run = env.checks(*args, **kwargs)
+            if len(env.checks.calls) == 1:
+                self.empty_commit(env)
+            return run
+
+        env.loop().start(env.session())
+        self.assertEqual(env.loop(verify_fn=race).run(max_steps=20).phase, Phase.BLOCKED)
+        self.assertTrue(env.results.exists())
+        env.loop().reset("원인 확인")
+        st = env.loop().run(max_steps=60)
+        self.assertEqual((st.phase, st.task, st.approved), (Phase.APPROVAL_PENDING, "T-1", []), st.message)
+        self.assertEqual(self.sent(env), [self.T1, self.T1])
+
+    def test_unapproved_last_task_is_not_done(self):
+        env = Env(self, behaviours=[{}, {}, {}])
+        env.start()
+        env.loop().approve("ok")
+        self.assertEqual(env.loop().run(max_steps=60).task, "T-2")
+        env.loop().reset("다시 확인")
+        st = env.loop().run(max_steps=60)
+        self.assertEqual((st.phase, st.task, st.approved), (Phase.APPROVAL_PENDING, "T-2", ["T-1"]), st.message)
+        self.assertEqual(self.sent(env), [self.T1, self.T2, self.T2])
+
+    def test_result_from_before_the_session_is_not_sent_again(self):
+        env = Env(self, behaviours=[{}])
+        env.checks(env.plan, env.results, "T-1", "unit-tests", repo=env.repo)  # the person's own verify
+        st = env.start()
+        self.assertEqual((st.phase, st.task), (Phase.APPROVAL_PENDING, "T-2"), st.message)
+        self.assertEqual(self.sent(env), [self.T2])
