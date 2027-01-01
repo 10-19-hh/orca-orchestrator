@@ -1,0 +1,37 @@
+name: Report a bug / 오류 제보
+description: Share a small, reproducible example. 한국어로 작성해도 됩니다.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Remove tokens, account names, local paths and private code.
+        공개 글입니다. 인증 정보, 계정명, 로컬 경로, 비공개 코드를 지워 주세요.
+        Please do not attach state databases, full logs or real Worker conversations.
+  - type: input
+    id: environment
+    attributes:
+      label: Environment / 실행 환경
+      placeholder: "Windows 11, Python 3.12, Git 2.48, commit abc1234"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce / 재현 순서
+      description: Include a minimal sanitized command or synthetic task plan if possible.
+      placeholder: "python -B examples/try_review.py"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result / 기대한 결과
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result / 실제 결과
+      description: Include the exit code and only the relevant lines of output.
+    validations:
+      required: true

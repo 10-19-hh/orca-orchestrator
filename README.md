@@ -13,19 +13,25 @@
 > [!IMPORTANT]
 > Only the supervised loop can send real work to a Provider. Live acceptance (M6) stopped during verification after a Claude handoff. Subscription billing remains unverified. See the [run report](docs/mvp-acceptance-report.md) before enabling dispatch.
 
-<p align="center">
-  <img src="docs/images/pixel-yard-demo.png" width="860"
-       alt="Pixel-art terminal UI: a blue Codex mascot and an orange Claude mascot in a dark room with a desk. A speech bubble and an inbox list ask the user to confirm that task T-2's last run has stopped.">
-</p>
-<p align="center"><sub>
-  The interactive console on <code>main</code>, started with <code>--demo</code>. It replays bundled fixtures and never calls Orca or a model.<br>
-  Here a demo task's last run could not be confirmed as stopped, so the console asks for a check and will not run the task again.<br>
-  The mascots illustrate task state. The interface is currently in Korean.
-</sub></p>
+![Local demo showing two current results, both becoming stale after an edit, and both becoming current after a rerun.](docs/images/review-demo.gif)
 
 ## Try it offline
 
-From a checkout with Python 3.11+, run this in Bash. No installation, Orca account or network access is needed.
+**See what happens when code changes after tests pass.** With Git and Python 3.11+, clone the repository and run the example. No package installation, Orca account or API key is needed.
+
+```sh
+git clone https://github.com/10-19-hh/orca-orchestrator.git
+cd orca-orchestrator
+python -B examples/try_review.py
+```
+
+Use `python3` if needed. The [example](examples/try_review.py) runs real tests in a temporary copy of a two-task project. A one-line edit makes both results stale (**2/2 → 0/2**). Running the checks again restores **2/2**. No approval is recorded. The temporary copy is removed on exit.
+
+[Share first-run feedback](https://github.com/10-19-hh/orca-orchestrator/issues/new?template=feedback.yml) · [Report a bug](https://github.com/10-19-hh/orca-orchestrator/issues/new?template=bug_report.yml) · [Contribute](CONTRIBUTING.md)
+
+### Replay a failed check
+
+To see a dependency blocked by a failed test, run this Bash command from the checkout.
 
 ```bash
 PYTHONPATH=src python3 -m orca_orchestrator --demo --demo-results failed --once
@@ -85,6 +91,16 @@ PYTHONPATH=src python3 -P -B -m orca_orchestrator.integrity --repo . --base "$(g
 For example, deleting `tests/test_ops.py` from a committed copy of the [example project](examples/review_project) changes the verdict from `clean` to `review_required` with a `test_file_removed` finding.
 
 ### Terminal UI
+
+<p align="center">
+  <img src="docs/images/pixel-yard-demo.png" width="860"
+       alt="Pixel-art terminal UI: a blue Codex mascot and an orange Claude mascot in a dark room with a desk. A speech bubble and an inbox list ask the user to confirm that task T-2's last run has stopped.">
+</p>
+<p align="center"><sub>
+  The interactive console on <code>main</code>, started with <code>--demo</code>. It replays bundled fixtures and never calls Orca or a model.<br>
+  Here a demo task's last run could not be confirmed as stopped, so the console asks for a check and will not run the task again.<br>
+  The mascots illustrate task state. The interface is currently in Korean.
+</sub></p>
 
 Install the optional [Textual](https://textual.textualize.io/) extra for the interactive console.
 
@@ -312,7 +328,7 @@ These are experimental; the review gate is BLOCKED. There are also live modes: `
 PYTHONPATH=src:tests python -m unittest discover -s tests
 ```
 
-The suite uses a fake Orca runner, bundled fixtures, local subprocesses and temporary Git repositories. It never calls Orca or a model. Textual UI tests are skipped when Textual is not installed. No CI is configured yet, so tests run locally.
+The suite uses a fake Orca runner, bundled fixtures, local subprocesses and temporary Git repositories. It never calls Orca or a model. Textual UI tests are skipped when Textual is not installed. The [offline preview workflow](.github/workflows/preview.yml) runs the quick demo and a focused subset of tests. Run the full suite separately.
 
 ## Development status
 
@@ -396,7 +412,7 @@ Phase 2.7 (experimental; review gate BLOCKED):
 
 ## Contributing
 
-There is no separate contributing guide yet.
+See the [contribution guide](CONTRIBUTING.md) for setup, focused tests and the pull request checklist. English and Korean are welcome.
 
 - **Large changes** (new features, architecture, data contracts such as `snapshot@1`, `orchestrator-graph@1` or `topology@1`): open an issue to discuss the change before sending a pull request.
 - **Small changes** (bug fixes, documentation fixes and clarifications): pull requests are welcome directly.

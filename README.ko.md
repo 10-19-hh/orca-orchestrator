@@ -4,10 +4,26 @@
 
 **Orca Orchestrator는 테스트가 통과한 코드와 지금 승인할 코드가 같은지 확인합니다.** Git 작업 폴더에서 계획의 선행 관계를 확인하고, 로컬 검증을 실행하고, 검증 뒤 바뀐 작업을 표시합니다. Orca 데스크톱 앱과 연결하면 사람이 승인한 범위에서 Claude Code와 Codex에 작업을 맡길 수 있습니다.
 
-[아키텍처](#아키텍처) · [로컬 시작](#로컬-시작) · [예제로 따라 하기](#로컬-검증부터-승인까지) · [감독 모드](#감독-모드) · [검증 무결성 검사](#검증-무결성-검사) · [개발 현황](#개발-현황)
+[바로 실행](#설치-없이-직접-실행하기) · [아키텍처](#아키텍처) · [로컬 시작](#로컬-시작) · [예제로 따라 하기](#로컬-검증부터-승인까지) · [감독 모드](#감독-모드) · [검증 무결성 검사](#검증-무결성-검사) · [개발 현황](#개발-현황)
 
 > [!IMPORTANT]
 > 실제 Worker를 보낼 수 있는 경로는 감독 모드뿐입니다. M6-1은 Claude가 작업을 인계한 뒤 검증 시간 초과로 중단됐습니다. 구독 과금 경로도 확인되지 않았습니다. 실행 전에 [인수 현황과 재개 조건](docs/mvp-acceptance-report.md)을 확인하세요.
+
+## 설치 없이 직접 실행하기
+
+![임시 저장소에서 검증한 두 작업이 코드 수정 후 모두 재검증 대상으로 바뀌고, 검사를 다시 실행하면 두 결과가 다시 유효해지는 과정](docs/images/review-demo.gif)
+
+Git과 Python 3.11 이상이 필요합니다. 이미 저장소를 받았다면 루트에서 마지막 줄만 실행하세요. 환경에 따라 `python` 대신 `python3`를 사용합니다.
+
+```sh
+git clone https://github.com/10-19-hh/orca-orchestrator.git
+cd orca-orchestrator
+python -B examples/try_review.py --ko
+```
+
+[예제](examples/try_review.py)는 임시 저장소에 두 작업을 복사해 실제 테스트를 실행합니다. 코드 한 줄을 바꾸면 유효한 결과가 **2/2 → 0/2**로 줄어 승인이 차단됩니다. 다시 검사하면 **2/2**로 돌아옵니다. 승인 기록을 만들지 않고 임시 폴더를 정리합니다. Orca나 API 키는 필요 없습니다.
+
+[첫 사용 후기 남기기](https://github.com/10-19-hh/orca-orchestrator/issues/new?template=feedback.yml) · [오류 제보](https://github.com/10-19-hh/orca-orchestrator/issues/new?template=bug_report.yml) · [기여 방법](CONTRIBUTING.md)
 
 ## 한눈에 보기
 
@@ -20,7 +36,7 @@
 | [상태 조회](#상태-화면)와 [전송 전 점검](#worker-전송-전-점검) | `--once --json`, `preflight` | 상태 스냅샷 또는 예정 명령과 차단 사유. 실제 전송 없음 |
 | [감독 모드](#감독-모드) | `loop` | 세션 승인, Worker 전송, 검증, 교차 리뷰와 작업별 승인 |
 
-**설치 없이 데모 보기** — Python 3.11 이상이 있는 PC에서 저장소 루트를 열고 PowerShell로 실행합니다. 저장된 예시를 재생하므로 Orca나 모델에 연결하지 않습니다.
+**실패 장면 재생하기** — Python 3.11 이상이 있는 PC에서 저장소 루트를 열고 PowerShell로 실행합니다. 저장된 예시를 재생하므로 Orca나 모델에 연결하지 않습니다.
 
 ```powershell
 $env:PYTHONPATH = "src"
@@ -1064,7 +1080,7 @@ Phase 2.7-R 변경과 실행자 검증 범위는 [재검수 기록](docs/ORCA_ST
 
 ## 기여
 
-별도 기여 가이드는 아직 없습니다.
+[기여 가이드](CONTRIBUTING.md)에 개발 환경 설정과 검증 방법을 정리했습니다. [GitHub Actions](.github/workflows/preview.yml)는 오프라인 예제와 일부 시험을 실행합니다. 전체 회귀와 독립 검수는 별도로 진행합니다.
 
 - **큰 변경**(새 기능, 아키텍처, `snapshot@1`·`orchestrator-graph@1`·`topology@1` 같은 데이터 계약): Pull Request 전에 Issue에서 먼저 논의해 주세요.
 - **작은 변경**(버그 수정, 문서 수정·보완): Pull Request를 바로 보내도 됩니다.
