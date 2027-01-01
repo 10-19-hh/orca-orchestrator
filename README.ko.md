@@ -1,33 +1,35 @@
 # Orca Orchestrator
 
-[English](README.md) · **한국어** — 이 문서는 명령별 출력 예시와 판정 규칙을 담은 상세 사용 설명서입니다.
+[English](README.md) · **한국어**
 
-**지금 승인할 코드가 테스트를 통과한 버전과 같을까요?**
+**Orca Orchestrator는 테스트가 통과한 코드와 지금 승인할 코드가 같은지 확인합니다.** Git 작업 폴더에서 계획의 선행 관계를 확인하고, 로컬 검증을 실행하고, 검증 뒤 바뀐 작업을 표시합니다. Orca 데스크톱 앱과 연결하면 사람이 승인한 범위에서 Claude Code와 Codex에 작업을 맡길 수 있습니다.
 
-코딩 에이전트가 테스트를 마친 뒤 같은 작업 공간에서 파일을 한 번 더 수정하면, 앞선 테스트 결과만으로는 새 변경을 확인할 수 없습니다. Orca Orchestrator는 작업별 검증 결과를 실행 당시의 코드와 연결해 다시 검증할 작업을 표시합니다. 검토자는 변경 내역과 검증 결과를 보고 최종 승인 여부를 결정합니다.
+[로컬 시작](#로컬-시작) · [예제로 따라 하기](#로컬-검증부터-승인까지) · [감독 모드](#감독-모드) · [검증 무결성 검사](#검증-무결성-검사) · [개발 현황](#개발-현황)
 
-PRD의 요구사항을 작업으로 나누고 의존성을 확인하는 과정부터 로컬 검사와 변경 검토까지 Python으로 구현했습니다. 설치 후 `python -m orca_orchestrator --demo --once`를 실행하면 Orca나 모델에 연결하지 않고 예제 상태를 한 번 출력합니다.
-
-[로컬 시작](#로컬-시작) · [데모와 작업 상태](#데모와-작업-상태) · [검토 로직](src/orca_orchestrator/tasks/review.py)
-
-> **실제 Worker 전송은 [감독 모드 루프](docs/mvp-acceptance.md)에서만 가능합니다.** `preflight`와 `WorkDispatcher`는 전송하지 않습니다. 감독 모드는 허용된 worktree, Provider별 과금 확인 기록, 사람의 세션 승인과 실행 조건을 확인한 뒤 Claude 또는 Codex에 작업을 하나씩 보냅니다.
-> M6-1은 실제 Claude 인계 후 검증 시간 초과로 중단됐습니다. [인수 현황과 재개 조건](docs/mvp-acceptance-report.md)을 확인하세요.
+> [!IMPORTANT]
+> 실제 Worker를 보낼 수 있는 경로는 감독 모드뿐입니다. M6-1은 Claude가 작업을 인계한 뒤 검증 시간 초과로 중단됐습니다. 구독 과금 경로도 확인되지 않았습니다. 실행 전에 [인수 현황과 재개 조건](docs/mvp-acceptance-report.md)을 확인하세요.
 
 ## 한눈에 보기
 
-- **Orca 터미널 안의 TUI:** Orca 터미널 탭에서 `python -m orca_orchestrator`를 실행하면 작업 목록·상세·변경 검토·복구·전송 전 점검 탭과 확인 대화상자를 갖춘 대화형 TUI가 그 터미널 안에서 열립니다. 작업을 골라 로컬 검증을 실행하고, 흐름을 시작·이어가고, 변경을 검토해 승인·보류하고, 실행 없는 전송 전 점검을 볼 수 있습니다. 브라우저·웹 서버·별도 앱은 없고 Worker도 시작하지 않습니다. [대화형 TUI](#대화형-tui)
-- **Orca 터미널에서 보이는 것:** Orca 터미널 탭에서 `python -m orca_orchestrator`를 실행하면 Runtime 연결·버전, Coordinator 바인딩, 현재 Run, 작업 전송 보류 이유, 사용량(`미확인`)이 한 화면에 나옵니다. `--tasks`로 작업 정의 파일을 지정하면 작업별 상태, 요구사항 충족 여부, 다음 작업, 흐름이 멈춘 이유와 함께 **어떤 코드를 검증했는지, 기준 버전 대비 변경 파일이 어느 작업에 속하는지, 무엇이 승인을 막는지**가 나옵니다. 아래 텍스트 화면(`--once`, `--plain`)은 읽기 전용입니다.
-- **로컬 검증부터 승인까지:** `flow`가 작업을 골라 단위 테스트로 검증하고, `review`로 변경과 증거를 확인한 뒤 사용자가 `--approve`로 직접 승인합니다. 승인 후 코드나 작업 정의가 바뀌면 화면에 `재승인 필요`가 표시됩니다. 자동 승인은 없습니다. [예제로 따라 하기](#로컬-검증부터-승인까지)
-- **중단과 이어받기:** 작업마다 실행 기록을 남겨, 새 세션이 `handoff`로 어디까지 했고 무엇이 남았는지와 다음 행동을 확인한 뒤 `flow`로 직접 이어갑니다. 끝났는지 모르는 실행이나 다른 세션이 잡고 있는 작업은 다시 실행하지 않습니다. [예제로 따라 하기](#중단과-이어받기)
-- **Worker 전송 전 점검:** `python -m orca_orchestrator.preflight`가 예정 Provider, Coordinator 바인딩, Run과 보낼 작업, 그대로 보낼 `worker-start` 명령, Worker 명령의 근거 수준, 필요한 승인과 차단 사유를 보여줍니다. Run을 만들거나 Worker를 기동하거나 작업을 보내지 않습니다. [예제로 따라 하기](#worker-전송-전-점검)
-- **Orca 없이 데모 열기:** 저장소 루트의 PowerShell에서 아래 두 줄을 실행합니다. 포함된 응답 픽스처만 재생하므로 Orca가 꺼져 있어도 열리고 실제 CLI는 호출하지 않습니다.
+| 하려는 일 | 명령 | 확인할 내용 |
+| --- | --- | --- |
+| 계획 작성과 점검 | `init_plan`, `loop check-plan` | 요구사항, 작업 간 의존 관계, 다음 작업 |
+| [로컬 검증과 승인](#로컬-검증부터-승인까지) | `verify`, `flow`, `review` | 검증 당시 코드와 현재 변경, 보호 경로, 승인·보류 사유 |
+| [중단한 작업 확인](#중단과-이어받기) | `handoff` | 마지막 시도, 중단 이유, 재개할 수 있는 작업 |
+| [검증 무결성 검사](#검증-무결성-검사) | `integrity` | 테스트 삭제, 단언 약화, 수집 설정 변경 |
+| [상태 조회](#상태-화면)와 [전송 전 점검](#worker-전송-전-점검) | `--once --json`, `preflight` | 상태 스냅샷 또는 예정 명령과 차단 사유. 실제 전송 없음 |
+| [감독 모드](#감독-모드) | `loop` | 세션 승인, Worker 전송, 검증, 교차 리뷰와 작업별 승인 |
+
+**설치 없이 데모 보기** — Python 3.11 이상이 있는 PC에서 저장소 루트를 열고 PowerShell로 실행합니다. 저장된 예시를 재생하므로 Orca나 모델에 연결하지 않습니다.
 
 ```powershell
-$env:PYTHONPATH = "src;tests"
-python -m orca_orchestrator --demo
+$env:PYTHONPATH = "src"
+python -m orca_orchestrator --demo --demo-results failed --once
 ```
 
-Textual이 설치되어 있으면 대화형 TUI가 열리고([대화형 TUI](#대화형-tui)), 없으면 설치 안내와 함께 아래 읽기 전용 화면이 열립니다. 데모 화면(`--demo --once` 출력):
+`T-1`의 `unit-tests`가 실패해서 `T-2`가 기다리고 최종 승인이 보류됩니다. 기본 장면을 열려면 `python -m orca_orchestrator --demo`를 실행하세요.
+
+Textual을 설치하면 [대화형 TUI](#대화형-tui)가 열립니다. 아래는 기본 장면을 읽기 전용으로 한 번 출력한 예입니다(`--demo --once`). 화면의 전송 보류 문구는 상태 조회 경로에 해당합니다.
 
 ```text
 Orca Orchestrator · 읽기 전용 상태 · 데모 (connected)
@@ -75,19 +77,35 @@ r 새로고침 · q 종료
 
 ## 지금 써볼 수 있는 범위
 
-`Python 제어 코드 → Orca CLI 어댑터 → Orca Runtime`
+### 감독 모드
 
-- **Orca 어댑터**는 Runtime 상태와 현재 Run을 조회하고, Orca 터미널 바인딩이 있는 경우 Run을 생성할 수 있습니다. Experiment 1은 Orca `1.4.264`에서 `COORDINATOR`의 Run 생성과 바인딩을 확인했습니다. Run은 실행 컨텍스트이며 생성만으로 Worker가 시작되지는 않습니다. Worker Dispatch의 상태는 `worker-show`로 읽습니다. 간략 `--json` 응답의 필드는 설치된 `1.4.264` CLI 기준이고, 상태 값과 그 순서는 Experiment 4-B에서 Claude Worker 한 번으로 관측했습니다.
-- **Worker 어댑터와 전송 전 점검**은 설치된 Orca `1.4.264`의 명령 스키마와 릴리스 소스에 맞춰 `worker-start` 명령을 구성하고 응답을 해석합니다. 구성한 명령은 `preflight`로 확인만 할 수 있고, `preflight` 자체는 전송하지 않습니다. Worker 실행 ID와 상태는 실행 기록에 연결해 재전송과 재배정을 막는 데 씁니다. 4-B에서 관측한 대로 작업 완료, 터미널 정리, 프로세스 종료를 따로 판정합니다(가짜 실행기로 검증).
-- **읽기 전용 상태 화면**은 Runtime 연결·버전, Coordinator 바인딩, 현재 Run, 작업 전송 보류 이유를 한 화면에 보여줍니다. Orca 상태를 바꾸지 않습니다.
-- **대화형 TUI**는 같은 상태를 Orca 터미널 탭 안의 패널로 보여 주고, 선택한 작업의 로컬 검증, 흐름 시작·이어가기, 변경 검토와 최종 승인·보류, 실행 없는 전송 전 점검을 확인 대화상자를 거쳐 실행합니다. 판정과 기록은 기존 로직과 파일 형식을 그대로 씁니다.
-- **작업 목록**은 직접 정의한 작업에 요구사항 ID, 작업 ID, 선행 작업, 검증 조건을 연결합니다. 중복 ID, 없는 선행 작업, 순환 의존성을 오류로 표시하고, 입력된 검증 결과로 작업 상태와 요구사항 충족 여부를 판정합니다.
-- **로컬 검증**은 사용자가 직접 호출할 때 `unit-tests` 검증 조건으로 저장소 단위 테스트를 한 번 실행하고, 종료 코드로 통과·실패를 결과 파일에 기록합니다.
-- **로컬 검증 흐름**은 다음 작업을 결정적으로 골라 하나씩 검증하고, 실패·미완료·기록 실패에서 멈추며, 저장된 결과에서 이어갑니다. 요구사항 → 작업 → 검증 조건 → 실행 결과를 추적해 보여줍니다.
-- **변경 검토와 최종 승인**은 검증 결과가 현재 코드(커밋 전 변경 포함)에 맞는지, 작업 정의의 기준 버전 대비 어떤 파일이 바뀌었고 어느 작업에 속하는지, 보호 경로가 바뀌지 않았는지 확인합니다. 승인과 보류는 사용자가 `review` 명령이나 TUI의 승인·보류 대화상자로만 기록합니다.
-- **인수인계와 중단 후 복구**는 작업을 시작할 때 범위·기준 버전·코드 기준·실행 ID를, 끝나거나 멈출 때 완료한 확인·남은 확인·중단 이유·다음 행동을 기록합니다. 재개 전에 이 기록을 현재 작업 정의·코드·결과와 대조하고, 끝났는지 모르는 실행과 다른 세션이 실행 중인 작업은 다시 실행하지 않습니다.
-- **작업 전송 게이트**는 연결·버전·바인딩·승인·과금 조건과 사용량 대기 상태를 평가합니다. 비감독 경로는 닫혀 있습니다. 감독 모드 세션에는 별도 게이트를 적용합니다.
-- **감독 모드**는 기록한 사용량을 바탕으로 Provider를 배정하고 `--providers` 세션에서 교차 리뷰와 사람의 모델 확인을 요구합니다. M6 실제 인수와 검증 실패 차단 확인은 남아 있습니다.
+먼저 [세션 설정과 실행 절차](docs/loop-m1.md)를 확인하세요. 허용된 worktree, Orca 터미널 바인딩, Provider별 과금 확인 기록, 작업 수와 시간 상한, 사람의 세션 승인이 필요합니다. `preflight`와 `WorkDispatcher`는 작업을 보내지 않습니다.
+
+- **실행 전 설정** — Orca 1.4.322에서는 **Switch accounts automatically**를 먼저 꺼야 사용 한도 초기화 후 자동 재개도 끌 수 있습니다. [설정 네 가지와 권장값](docs/orca-1.4.322-compatibility.md#사람이-확인할-orca-설정)을 순서대로 확인하세요.
+- **검증과 승인** — 내장 단위 테스트에 더해 `start --checks`로 사람이 개별 승인한 검사를 실행할 수 있습니다. 여러 Provider를 쓰는 세션(`--providers`)은 교차 리뷰와 사람의 모델 확인(`--models-checked`)이 필요합니다. 작업을 승인하면 다음 작업으로 넘어갈 수 있고, 병합 여부는 사람이 따로 결정합니다.
+- **세션 재시작** — `stop`, `reset`, 새 `start`를 거쳐도 미승인 작업은 그대로 남습니다. 검증 대상과 기록이 그대로면 재전송 없이 승인을 다시 요청할 수 있습니다. 이전 세션의 승인 상태는 `loop status`로 확인하세요. `loop check-plan`은 계획과 결과만 읽기 때문에 다음 작업이 다르게 보일 수 있습니다. 결과 파일이 다르면 다른 세션의 실행을 놓칠 수 있으므로 같은 결과 파일을 유지하세요. [세션 간 승인 규칙](docs/loop-m1.md#세션이-바뀔-때)
+- **검증 시간 초과** — `reconcile`에서 `retry-checks`가 안내되면 검증 프로세스와 자식 프로세스의 종료부터 확인하세요. 입력이 그대로면 구현을 다시 보내지 않고 로컬 검사만 재시도할 수 있습니다. [복구 절차](docs/loop-m1.md#구현을-다시-보내지-않고-검증-재개하기)
+- **상태 보관** — 세션 상태는 JSON 또는 SQLite로 관리합니다. 이전 버전은 새 승인 기록을 읽지 못할 수 있으니 업데이트 전에 상태 폴더를 백업하세요. [저장 및 가져오기·내보내기](docs/store.md)
+
+### 검증 무결성 검사
+
+테스트를 삭제해도 남은 테스트는 모두 통과할 수 있습니다. `integrity`는 Git 변경과 Python 구문을 분석해 단언 약화, 테스트 수집 설정 변경, 보호 경로 수정 등을 찾습니다. 검사 대상 코드를 실행하지 않습니다. 공개 `main`에서는 별도 명령으로 제공하며 루프와 승인 경로에 자동 적용되지 않습니다.
+
+아래 명령은 신뢰하는 저장소 사본에서 현재 커밋과 스테이징된 변경 및 작업 폴더를 비교합니다. 다른 사람이 만든 후보를 검토할 때는 [검사기와 후보를 분리](docs/verification-integrity.md#바로-실행하기)하고 미리 보관한 기준 SHA를 사용하세요.
+
+```powershell
+$env:PYTHONPATH = (Resolve-Path ./src).Path
+$base = git rev-parse HEAD
+python -P -B -m orca_orchestrator.integrity --repo . --base $base
+```
+
+| 판정 | 종료 코드 | 다음 행동 |
+| --- | ---: | --- |
+| `clean` | 0 | 비교 범위에서 차단 사유를 찾지 못했습니다. 필수 검사와 변경 검토를 이어갑니다. |
+| `review_required` | 1 | 발견 내용을 검토하고 필요한 변경을 고칩니다. |
+| `unknown` | 2 | 판정할 수 없습니다. 입력을 복구한 뒤 다시 검사합니다. |
+
+예를 들어 [예제 프로젝트](examples/review_project)를 복사해 전체를 커밋한 뒤 `tests/test_ops.py`를 지우면 `test_file_removed`가 표시되고 판정이 `clean`에서 `review_required`로 바뀝니다.
 
 ## 로컬 시작
 
@@ -95,7 +113,7 @@ Python 3.11 이상이 필요합니다. Windows PowerShell에서 저장소 루트
 
 ```powershell
 $env:PYTHONPATH = "src;tests"
-python -c "from orca_orchestrator.orca import OrcaCliAdapter, WorkDispatcher"
+python -m orca_orchestrator --demo --once
 ```
 
 로컬 테스트도 같은 셸에서 실행합니다.
@@ -315,7 +333,7 @@ python -m orca_orchestrator
 - 화면은 Orca 명령 중 `status --json`과 바인딩된 터미널의 `orchestration run-current --json`만 실행합니다. 그 밖의 Orca 명령은 실행 전에 거부합니다.
 - `--tasks`를 지정하면 `--repo`(기본: 현재 폴더)의 검증 대상 파일을 읽고, 변경 확인에 읽기 전용 Git 명령(`rev-parse`, `diff`, `ls-files`)만 실행합니다. 그 밖의 Git 명령은 실행 전에 거부하며, Git에는 모델 인증 환경변수와 Orca 터미널 바인딩을 넘기지 않습니다.
 - Runtime이 꺼졌거나 바인딩이 없으면 하단에 한 줄 안내가 나옵니다. 해석할 수 없는 응답은 `조회 불가`로 표시합니다.
-- 사용량은 아직 연동되지 않아 `미확인`으로 표시합니다. 작업 전송은 항상 보류로 표시됩니다.
+- 이 상태 화면에서는 사용량을 `미확인`으로 표시하고 전송을 보류합니다. [감독 모드](#감독-모드)는 세션의 사용량 기록과 전송 조건을 따로 확인합니다.
 - `Worker 명령`은 Worker 명령 근거 중 문서·소스로 확인한 항목과 이 호스트에서 실측한 항목의 수입니다. 자세한 내용은 [Worker 전송 전 점검](#worker-전송-전-점검)에 있습니다.
 - `재개`와 `마지막 실행`은 실행 기록을 읽어 보여줍니다. 화면은 흐름을 시작하거나 재개하지 않으며, `r`은 파일과 저장소 상태를 다시 읽기만 합니다.
 - 화면을 닫으면 이 터미널만 원래 화면으로 돌아갑니다. Orca Runtime, Run, 사용자 세션에는 영향이 없습니다.
@@ -324,7 +342,7 @@ python -m orca_orchestrator
 
 ### 계획 초안 만들기 (Plan Bootstrap)
 
-이 브랜치의 `init_plan`은 입력한 목표 하나와 작업 목록을 기존 `task-plan@1` 계약으로 검증합니다. 프로젝트 루트에서 첫 명령은 초안을 화면에만 출력하고, 두 번째 명령은 새 파일을 만듭니다.
+`init_plan`은 입력한 목표 하나와 작업 목록을 기존 `task-plan@1` 계약으로 검증합니다. 프로젝트 루트에서 첫 명령은 초안을 화면에만 출력하고, 두 번째 명령은 새 파일을 만듭니다.
 
 ```powershell
 python -m orca_orchestrator.init_plan --goal "계획 검증" --acceptance "순환 거부" --task T1 "순환 검사"
@@ -336,6 +354,7 @@ python -m orca_orchestrator.init_plan --repo . --goal "계획 검증" --acceptan
 `--output`은 `--repo` 루트에 새 JSON 파일명만 받습니다. 링크가 없는 실제 폴더와 하드 링크를 지원하는 파일 시스템이 필요합니다. 셸의 `>`는 기존 파일을 지울 수 있습니다. 초안을 열어 검토·수정하고 비교 기준을 고정하려면 `HEAD`를 커밋 SHA로 바꾸세요. 새 결과 파일명을 사용해 아래처럼 확인합니다. 검증 실행과 승인 기록은 없으며 결과가 없으면 `review`는 승인 보류로 종료 코드 1을 반환합니다. 초안을 감독 모드 루프에 쓰려면 worktree 밖에 저장해 `loop start --tasks`로 넘깁니다. [docs/loop-m1.md](docs/loop-m1.md#작업-계획-파일-planjson)를 참고하세요.
 
 ```powershell
+python -m orca_orchestrator.loop check-plan --tasks plan.json --results results.json --repo .
 python -m orca_orchestrator.flow --dry-run --tasks plan.json --results results.json --repo .
 python -m orca_orchestrator.review --tasks plan.json --results results.json --repo .
 ```
@@ -391,7 +410,7 @@ python -m orca_orchestrator --tasks plan.json --results results.json --repo .
 
 ### 로컬 검증 실행
 
-검증은 사용자가 명령으로 직접 실행합니다. 첫 버전은 `unit-tests` 검증 조건 하나만 지원하며, 프로그램에 정해 둔 `python -m unittest discover -s tests`를 저장소 루트에서 셸 없이 한 번 실행합니다. 아래는 같은 셸에서 데모 작업 정의로 확인한 명령입니다.
+로컬 `verify`는 내장 `unit-tests` 검증 조건에 따라 저장소 루트에서 `python -m unittest discover -s tests`를 셸 없이 실행합니다. 추가 검증 명령을 쓰는 [감독 모드](#감독-모드)는 별도 허용 목록을 사용합니다. 아래는 데모 작업 정의로 확인한 예입니다.
 
 ```powershell
 python -m orca_orchestrator.verify --tasks src/orca_orchestrator/fixtures/demo_task_plan.json --results "$env:TEMP\orca-demo-results.json" --task T-1 --check unit-tests
@@ -860,6 +879,8 @@ Worker 명령 근거 (문서·소스 / 실측)
 
 ### Worker 명령 근거
 
+아래 표는 Orca 1.4.264를 기준으로 한 실험 기록입니다. 1.4.322의 확인 범위는 [호환성 문서](docs/orca-1.4.322-compatibility.md)를 참고하세요.
+
 | 항목 | 문서·소스 | 실측 | 내용 |
 | --- | --- | --- | --- |
 | Run 생성·조회와 Coordinator 바인딩 | `DOCUMENTED` | `VERIFIED` | Experiment 1에서 Orca 터미널 안의 Python으로 확인 |
@@ -953,7 +974,16 @@ Worker 작업 전송에는 실제 실행 경로의 구독 인증, 구독 외 과
 
 ## 개발 현황
 
-[PRD v0.4.1](docs/PRD.md)과 [로드맵](docs/ROADMAP.md#31-현재-우선순위-2026-12-25)에 인수 조건과 순서를 정리했습니다. macOS에서 1바이트로 손상된 `store.db`를 초기화하고 가짜 Worker를 시작한 [MMV-05](docs/mvp-acceptance/macos-verification/VERIFICATION.md#6-finding)가 남아 있습니다. 손상이 의심되면 원본을 보존하고 전송을 보류하세요. [PR #20](https://github.com/10-19-hh/orca-orchestrator/pull/20)에서도 Linux에서 같은 손상 기록 시험이 실패했다고 보고했습니다.
+| 영역 | 공개 `main`에 포함된 범위 | 남은 일 |
+| --- | --- | --- |
+| 감독 모드 | 승인된 검증 명령, 사용량 기록, 교차 리뷰, 세션을 넘는 승인 확인 | [M6 실환경 인수](docs/mvp-acceptance-report.md)는 M6-1에서 중단됐습니다. Codex 리뷰와 이후 단계가 남았습니다. |
+| 검증 무결성(FR-06) | 독립 실행하는 [Git·Python 검사기](docs/verification-integrity.md) | 루프와 승인 경로에 연결해야 합니다. |
+| 요구사항 증거(FR-07) | 요구사항별 작업·검증 결과와 변경 파일 연결 | 조건별 증거와 `task-plan@2`는 공개 버전에 포함되지 않았습니다. |
+| Studio | 터미널 콘솔, 실험 단계의 그래프와 작업 공간 미리보기 | Workflow 및 Review & Audit GUI는 별도 시제품으로 검토 중입니다. |
+
+[PRD](docs/PRD.md) · [로드맵](docs/ROADMAP.md) · [통합 현황](docs/INTEGRATION_BOARD.md)
+
+**복구 시 주의** — macOS에서 1바이트로 손상된 `store.db`를 초기화하고 가짜 Worker를 시작한 [MMV-05](docs/mvp-acceptance/macos-verification/VERIFICATION.md#6-finding)가 남아 있습니다. 손상이 의심되면 원본을 보존하고 전송을 보류하세요. [PR #20](https://github.com/10-19-hh/orca-orchestrator/pull/20)에서도 Linux에서 같은 손상 기록 시험이 실패했다고 보고했습니다.
 
 ## Orchestration Graph (G1, 실험적)
 
@@ -974,7 +1004,7 @@ python -m orca_orchestrator.graph --tasks plan.json --results results.json --rep
 
 ## Orca Studio 디자인 검토
 
-[디자인 인덱스](design/orca-studio/index.html)를 브라우저에서 로컬 파일로 열면 Hero, A/B/C 콘셉트, 캐릭터·환경·상태 시안을 볼 수 있습니다. 시안은 Snapshot 픽스처를 사용하며 최종 승인된 아트나 실행 가능한 Studio 앱은 아직 없습니다. 현재 방향과 후속 단계의 승인 기준은 [Orca Studio 인계 문서](docs/ORCA_STUDIO_HANDOFF.md)에 있습니다.
+[디자인 인덱스](design/orca-studio/index.html)를 브라우저에서 로컬 파일로 열면 Hero, A/B/C 콘셉트, 캐릭터·환경·상태 시안을 볼 수 있습니다. 공개 저장소에는 Snapshot 픽스처를 사용한 시안과 터미널 미리보기가 있습니다. 현재 방향과 후속 단계의 승인 기준은 [Orca Studio 인계 문서](docs/ORCA_STUDIO_HANDOFF.md)에 있습니다.
 
 Phase 2.7은 `main`에 병합됐지만 독립 검수 Gate는 **BLOCKED**입니다. 마지막 [독립 재검수](https://github.com/10-19-hh/orca-orchestrator/blob/ebbeb6edf78c96f9b797e0a6505705e9e0174788/docs/studio-r2/evidence/independent-review/REPORT_ORIGINAL.md) 판정은 `REMEDIATION REQUIRED`입니다. 수정 후보는 [`fix/studio-r2`](https://github.com/10-19-hh/orca-orchestrator/tree/fix/studio-r2)에 있고, 병합 전이며 독립 재검수를 기다립니다. Live acceptance는 실행하지 않았습니다. 당시 체크포인트는 [Phase 2.7 인계 §9](docs/ORCA_STUDIO_PHASE_2_7_HANDOFF.md#9-end-of-day-checkpoint-2026-11-29)에 있습니다.
 
