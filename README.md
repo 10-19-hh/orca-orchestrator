@@ -8,7 +8,7 @@
 
 **Orca Orchestrator tracks which code your tests covered and what still needs human approval.** Give it a task plan and a Git worktree. It checks dependencies, runs local tests, and flags stale results when the code changes. You can also supervise Claude Code and Codex Workers through the Orca desktop app.
 
-[Offline demo](#try-it-offline) · [Install](#install) · [Local walkthrough](#workflow) · [Supervised loop](#supervised-loop) · [Verification integrity](#verification-integrity) · [Development status](#development-status)
+[Architecture](#architecture) · [Offline demo](#try-it-offline) · [Install](#install) · [Local walkthrough](#workflow) · [Supervised loop](#supervised-loop) · [Verification integrity](#verification-integrity) · [Development status](#development-status)
 
 > [!IMPORTANT]
 > Only the supervised loop can send real work to a Provider. Live acceptance (M6) stopped during verification after a Claude handoff. Subscription billing remains unverified. See the [run report](docs/mvp-acceptance-report.md) before enabling dispatch.
@@ -32,6 +32,19 @@ PYTHONPATH=src python3 -m orca_orchestrator --demo --demo-results failed --once
 ```
 
 In [PowerShell](README.ko.md#한눈에-보기), set `$env:PYTHONPATH = "src"` and use `python -m orca_orchestrator --demo --demo-results failed --once`. Look for `T-1` and `검증 실패` (check failed). T-2 depends on T-1, so it waits. The demo replays saved results. To run real local tests and see an approval expire, follow the [two-task walkthrough](#workflow).
+
+## Architecture
+
+The Python orchestrator reads a task plan and a Git worktree. Both paths use the same [verification code](src/orca_orchestrator/tasks/verification.py). Only the supervised loop can dispatch a Worker through Orca.
+
+[![Orca Orchestrator architecture. Local commands and the supervised loop share verification. Only the loop connects to Workers. Task records use JSON and loop state uses JSON or SQLite.](docs/images/architecture.svg)](docs/images/architecture.svg)
+
+### Local and supervised workflows
+
+- **Local** — Run `verify` or `flow` from the CLI or terminal UI. [Change review](src/orca_orchestrator/tasks/review.py) checks the results against the current code. A person approves the change with `review --approve` or puts it on hold.
+- **Supervised** — The [loop](src/orca_orchestrator/loop/engine.py) checks permissions, selects a provider and dispatches a Worker. It waits for both a valid handoff file and a confirmed exit before verification. Multi-provider sessions then require [cross-review](src/orca_orchestrator/loop/cross_review.py). A person approves the task with `loop approve`. Merging is a separate decision.
+
+[Task attempts](src/orca_orchestrator/tasks/handoff.py) and results stay in JSON files even when [loop state](docs/loop-m3.md) uses SQLite. If a Worker's exit is uncertain, follow the [recovery guide](docs/loop-m1.md#사람이-개입하는-지점) before retrying. The [integrity checker](#verification-integrity) runs separately.
 
 ## Features
 
@@ -104,6 +117,17 @@ The last [independent review](https://github.com/10-19-hh/orca-orchestrator/blob
 - **Live / Recorded / Demo sources.** *Live* polls the running Orca read-only and is the only source that reflects real sessions. *Recorded* replays previously saved responses. *Demo* plays 20 synthetic scenes. Recorded and Demo output is never evidence of current live state.
 - **Topology Preview.** An experimental office view with one room per worktree, and one desk and one mascot per observed session.
 
+### Workspace topology (`main`, experimental)
+
+```mermaid
+flowchart LR
+    orcacli[["Orca CLI<br/>5 read-only commands"]] --> discovery["Discovery<br/>allow-listed commands"]
+    gitwt[["git worktree list"]] --> discovery
+    discovery --> parse["Parse"] --> tracker["Topology tracker<br/>identity · lifecycle · intent"]
+    tracker --> topodoc["topology@1 JSON<br/>no paths, handles or titles"]
+    topodoc --> preview["Topology Preview<br/>rooms · desks · mascots"]
+```
+
 ## Orca Studio
 
 Orca Studio aims to be a pixel-art workspace that grows with your development environment. At a glance it should show which worktrees and agent sessions exist, and which of them need you.
@@ -156,36 +180,6 @@ On `main`, the pixel yard always has exactly one Codex mascot and one Claude mas
 Phase 2 explored three code-drawn concepts (A, B and C) along with character, environment and state studies. They are kept as records in [`design/orca-studio/`](design/orca-studio/) and are **not final art**. An earlier commit message calls Concept A approved, but the later [Studio handoff](docs/ORCA_STUDIO_HANDOFF.md) supersedes that.
 
 The Living Workspace design explores a cozy isometric office. **Concept C, Walnut Developer Studio**, uses warm greige walls, walnut desks, an oak floor and a central desk cluster. The [concept art](design/orca-studio/art-track/phase-2.8-a/README.md) is under review.
-
-## Architecture
-
-### Local and supervised workflows
-
-```mermaid
-flowchart TD
-    plan["Task plan + Git worktree"] --> flow["Local flow"]
-    flow --> checks["Local checks"]
-    checks --> review["Review changes and results"]
-    review --> decision["Human approval or hold"]
-    plan --> gate["Supervised session checks"]
-    gate --> worker["Orca Worker"]
-    worker --> handoff["Handoff and verification"]
-    handoff --> cross["Cross-review when required"]
-    cross --> task["Human task decision"]
-```
-
-The diagram shows the successful paths. A failed check, a missing record or an uncertain Worker exit can interrupt a run. Use the [recovery guide](docs/loop-m1.md#사람이-개입하는-지점) before starting another attempt.
-
-### Workspace topology (`main`, experimental)
-
-```mermaid
-flowchart LR
-    orcacli[["Orca CLI<br/>5 read-only commands"]] --> discovery["Discovery<br/>allow-listed commands"]
-    gitwt[["git worktree list"]] --> discovery
-    discovery --> parse["Parse"] --> tracker["Topology tracker<br/>identity · lifecycle · intent"]
-    tracker --> topodoc["topology@1 JSON<br/>no paths, handles or titles"]
-    topodoc --> preview["Topology Preview<br/>rooms · desks · mascots"]
-```
 
 ## Workflow
 

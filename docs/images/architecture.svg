@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="762" viewBox="0 0 1120 762" role="img" aria-labelledby="title desc">
+  <title id="title">Orca Orchestrator architecture</title>
+  <desc id="desc">A task plan and Git worktree feed two paths. The local CLI and TUI run checks directly. The supervised loop dispatches Workers through Orca, then waits for a handoff and a confirmed exit. Both use the same verification core. A person reviews local changes or approves a loop task after any required cross-review. Task records use JSON. Loop state uses JSON or SQLite. Integrity analysis runs separately.</desc>
+  <style>
+    text { font-family: Arial, "Liberation Sans", sans-serif; fill: #f4f7fc }
+    .title { font-size: 30px; font-weight: 700; letter-spacing: -.5px }
+    .label { font-size: 16px; font-weight: 700; letter-spacing: 2px; fill: #aabdd1 }
+    .h { font-size: 24px; font-weight: 700 }
+    .body { font-size: 20px; fill: #c5d3e4 }
+    .code { font: 19px "Liberation Mono", Consolas, monospace }
+    .blue { fill: #82caff }
+    .gold { fill: #ffca83 }
+    .mint { fill: #71e1c7 }
+    .grey { fill: #b5c5da }
+    .violet { fill: #c9b6ff }
+    .box { fill: #182538; stroke: #3d516a; stroke-width: 1.5 }
+    .local { fill: #132c45; stroke: #396891; stroke-width: 1.5 }
+    .loop { fill: #332b26; stroke: #906942; stroke-width: 1.5 }
+    .wire { stroke-width: 2.5; fill: none; stroke-linejoin: round; stroke-linecap: round }
+    .icon { stroke-width: 2.3; fill: none; stroke-linecap: round; stroke-linejoin: round }
+  </style>
+  <rect width="1120" height="762" fill="#0d1726" rx="20"/>
+  <!-- Pixel orca -->
+  <g transform="translate(34 19) scale(3.5)">
+    <path fill="#87cfff" d="M0 7h1V5h2V4h3V3h3V0h2v1h1v3h2v1h2v1h3V4h2v2h-1v2h1v2h-2V8h-3v1h-3v1h-2v2H9v-2H4V9H1V8H0Z"/>
+    <path fill="#0d1726" d="M1 7V5h2V4h6v1h3v1h3v1h-3v1H7V7Z"/>
+    <path fill="#fff" d="M5 5h3v1H7v1H5ZM2 8h7v1h2v1H4V9H2Z"/>
+  </g>
+  <text x="124" y="51" class="title">Orca Orchestrator</text>
+  <text x="1084" y="48" text-anchor="end" class="label">SYSTEM ARCHITECTURE</text>
+  <path stroke="#2a3a4f" d="M34 80H1086"/>
+  <!-- Inputs and standalone analysis -->
+  <rect class="box" x="34" y="104" width="670" height="92" rx="14"/>
+  <g class="icon" stroke="#b5c5da" transform="translate(140 134)">
+    <path d="M4 2h23v28H4zM10 2v28M15 11h7m-7 8h7"/>
+  </g>
+  <text x="186" y="158" class="h">Task plan</text>
+  <text x="331" y="158" class="h grey">+</text>
+  <g class="icon" stroke="#b5c5da" transform="translate(391 134)">
+    <circle cx="6" cy="6" r="4"/><circle cx="6" cy="26" r="4"/><circle cx="25" cy="6" r="4"/>
+    <path d="M6 10v12m0 0c0-9 19-2 19-12"/>
+  </g>
+  <text x="437" y="158" class="h">Git worktree</text>
+  <rect x="776" y="104" width="310" height="92" rx="14" fill="#221f39" stroke="#8370b1" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <g class="icon" stroke="#c9b6ff" transform="translate(798 123)">
+    <circle cx="11" cy="11" r="9"/><path d="m18 18 9 9"/>
+  </g>
+  <text x="838" y="145" class="h violet">Integrity CLI</text>
+  <text x="798" y="176" class="body">Standalone Git + AST scan</text>
+  <!-- Two entry points -->
+  <path class="wire" stroke="#82caff" d="M194 197v33m-7-7 7 7 7-7"/>
+  <path class="wire" stroke="#ffca83" d="M544 197v33m-7-7 7 7 7-7"/>
+  <rect class="local" x="34" y="238" width="320" height="150" rx="14"/>
+  <g class="icon" stroke="#82caff" transform="translate(56 259)">
+    <rect x="1" y="2" width="29" height="24" rx="4"/><path d="m7 9 5 5-5 5m9 0h7"/>
+  </g>
+  <text x="100" y="281" class="h blue">Local CLI / TUI</text>
+  <text x="56" y="323" class="body">Select ready tasks</text>
+  <text x="56" y="357" class="code blue">verify · flow</text>
+  <rect class="loop" x="384" y="238" width="320" height="150" rx="14"/>
+  <g class="icon" stroke="#ffca83" transform="translate(405 257)">
+    <path d="M27 12A12 12 0 0 0 5 8L2 12m0-8v8h8m-7 7a12 12 0 0 0 22 4l3-4m0 8v-8h-8"/>
+  </g>
+  <text x="448" y="281" class="h gold">Supervised loop</text>
+  <text x="406" y="323" class="body">Check session permissions</text>
+  <text x="406" y="357" class="body">Select a provider</text>
+  <!-- Runtime boundary -->
+  <path class="wire" stroke="#ffca83" d="M705 284h63m-7-7 7 7-7 7M775 343h-63m7-7-7 7 7 7"/>
+  <rect x="776" y="238" width="310" height="150" rx="14" class="box"/>
+  <g class="icon" stroke="#d3e2f4" transform="translate(798 258)">
+    <rect x="1" y="2" width="29" height="21" rx="3"/><path d="M16 23v5m-7 0h14M2 9h27"/>
+  </g>
+  <text x="838" y="281" class="h">Orca CLI + Worker</text>
+  <text x="798" y="323" class="body">Claude Code or Codex</text>
+  <text x="798" y="357" class="body">HANDOFF file + exit status</text>
+  <!-- Both paths use the same local checks -->
+  <path class="wire" stroke="#82caff" d="M194 389v33m-7-7 7 7 7-7"/>
+  <path class="wire" stroke="#ffca83" d="M544 389v33m-7-7 7 7 7-7"/>
+  <rect x="34" y="430" width="670" height="114" rx="14" fill="#10312f" stroke="#388376" stroke-width="1.5"/>
+  <g class="icon" stroke="#71e1c7" transform="translate(56 453)">
+    <path d="m15 1 13 5v9q0 10-13 16Q2 25 2 15V6ZM8 15l5 5 9-10"/>
+  </g>
+  <text x="100" y="477" class="h mint">Shared verification</text>
+  <text x="681" y="476" class="code mint" text-anchor="end">tasks/</text>
+  <text x="56" y="516" class="body">Run checks · Match results to code · Inspect protected paths</text>
+  <path class="wire" stroke="#71e1c7" d="M705 487h63m-7-7 7 7-7 7"/>
+  <!-- Decisions -->
+  <path class="wire" stroke="#82caff" d="M194 545v49m-7-7 7 7 7-7"/>
+  <path class="wire" stroke="#ffca83" d="M544 545v49m-7-7 7 7 7-7"/>
+  <rect class="local" x="34" y="602" width="320" height="128" rx="14"/>
+  <text x="56" y="640" class="h blue">Change review</text>
+  <text x="56" y="674" class="body">Human approval or hold</text>
+  <text x="56" y="707" class="code blue">review --approve</text>
+  <rect class="loop" x="384" y="602" width="320" height="128" rx="14"/>
+  <text x="406" y="640" class="h gold">Task approval</text>
+  <text x="406" y="674" class="body">Cross-review if required</text>
+  <text x="406" y="707" class="code gold">loop approve</text>
+  <path class="wire" stroke="#ffca83" d="M705 666h63m-7-7 7 7-7 7"/>
+  <!-- Persistent records -->
+  <rect class="box" x="776" y="430" width="310" height="300" rx="14"/>
+  <g class="icon" stroke="#d3e2f4" transform="translate(798 454)">
+    <path d="M2 2h22v22H2zM8 30h23V9M7 10h12M7 16h8"/>
+  </g>
+  <text x="840" y="477" class="h">Task records</text>
+  <text x="798" y="516" class="body">Results and attempts</text>
+  <text x="798" y="548" class="code grey">JSON files</text>
+  <path stroke="#3d516a" d="M798 574H1064"/>
+  <g class="icon" stroke="#d3e2f4" transform="translate(798 597)">
+    <ellipse cx="15" cy="6" rx="13" ry="5"/><path d="M2 6v18a13 5 0 0 0 26 0V6M2 15a13 5 0 0 0 26 0"/>
+  </g>
+  <text x="840" y="620" class="h">Loop state</text>
+  <text x="798" y="659" class="body">Session and approvals</text>
+  <text x="798" y="691" class="code grey">JSON or SQLite</text>
+</svg>
